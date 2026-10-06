@@ -1,0 +1,94 @@
+@name Sprite Companion E2 (main)
+@persist [SpritePos SpriteVel Goal]:vector OrbitAngle
+@persist Kills NextBoom NextCrush NextScan NextGreet NextSay
+@persist [Carried Crusher]:entity Mode:string
+@persist Threats:array Cfg:table Greeted:table
+@trigger none
+
+#[
+    SPRITE COMPANION ─ Expression 2 edition
+    ───────────────────────────────────────
+    E2's #include works differently from Starfall's --@include:
+      * each include is PASTED into the compile unit (one shared scope)
+      * all files share @persist variables declared across them
+      * execution order = include order
+
+    Performance approach ("highest edge" within E2's constraints):
+      * ONE interval() driving a phase-sliced scheduler: heavy work
+        (findByClass scans) runs on their own timers, cheap motion math
+        runs every tick. E2's ops/tick budget is the limiter, so we
+        amortize expensive calls across ticks.
+      * findExcludePlayer/findByClass results cached in Threats array.
+      * perf() checked before heavy branches → graceful degradation
+        instead of hitting the hard ops cap.
+
+    FILE STRUCTURE (place in e2files/sprite_companion/):
+      sc_main.txt      ← this file (paste/spawn this one)
+      sc_config.txt    ← all tweakables in one table
+      sc_movement.txt  ← spring-damped hover motion
+      sc_combat.txt    ← explosive + prop-crush strikes
+      sc_interact.txt  ← greetings, pickup, chat commands
+]]
+
+#include "sprite_companion/sc_config"
+#include "sprite_companion/sc_movement"
+#include "sprite_companion/sc_combat"
+#include "sprite_companion/sc_interact"
+
+if(first() | dupefinished()) {
+    runOnTick(1)
+    runOnChat(1)
+
+    SpritePos = entity():pos() + vec(0, 0, 60)
+    SpriteVel = vec()
+    Goal = SpritePos
+    Mode = "follow"
+    Kills = 0
+
+    scConfigInit()
+
+    # Visual body: one hologram core + two rings.
+    holoCreate(1, SpritePos, vec(Cfg["size", number] / 12))
+    holoModel(1, "hq_sphere")
+    holoMaterial(1, "models/debug/debugwhite")
+    holoColor(1, Cfg["color", vector])
+
+    holoCreate(2, SpritePos, vec(Cfg["size", number] / 8))
+    holoModel(2, "hq_torus_thin")
+    holoColor(2, Cfg["color2", vector])
+
+    holoCreate(3, SpritePos, vec(Cfg["size", number] / 6))
+    holoModel(3, "hq_torus_thin")
+    holoColor(3, Cfg["color2", vector])
+
+    print("[Sprite] Online! Say " + Cfg["prefix", string] + " help for commands.")
+}
+
+if(tick()) {
+    # ── cheap per-tick work ──
+    scMovementTick()
+
+    # ── phase-sliced heavy work ──
+    if(curtime() >= NextScan & perf(60)) {
+        NextScan = curtime() + 1 / Cfg["scanRate", number]
+        scScanThreats()
+    }
+
+    if(Threats:count() > 0 & Mode != "passive" & perf(70)) {
+        scCombatTick()
+    }
+
+    scInteractTick()
+
+    # Hologram follow.
+    holoPos(1, SpritePos)
+    local A = curtime() * 90
+    holoPos(2, SpritePos)
+    holoAng(2, ang(A, A * 1.3, 0))
+    holoPos(3, SpritePos)
+    holoAng(3, ang(-A * 0.7, A, 45))
+}
+
+if(chatClk(owner())) {
+    scHandleChat(owner():lastSaid())
+}

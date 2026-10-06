@@ -1,0 +1,60 @@
+@name Sprite Companion E2 (movement)
+@persist [SpritePos SpriteVel Goal]:vector OrbitAngle
+@persist Mode:string Cfg:table Threats:array StayPos:vector
+@trigger none
+
+#[
+    MOVEMENT ─ spring-damped hover. Pure math per tick (cheap in ops).
+]]
+
+function void scMovementTick() {
+    local Dt = tickInterval()
+    local Me = owner()
+    if(!Me:isAlive()) { return }
+
+    # ── choose goal ──
+    if(Threats:count() > 0 & Mode != "passive") {
+        # Combat: hover between owner and nearest threat.
+        local T = Threats[1, entity]
+        if(T:isValid()) {
+            local Tp = T:pos()
+            local Op = Me:pos()
+            Goal = Op + (Tp - Op) * 0.6 + vec(0, 0, Cfg["hoverHeight", number] + 30)
+        }
+    }
+    elseif(Mode == "stay" | Mode == "guard") {
+        Goal = StayPos
+    }
+    elseif(Me:vel():length() > 40) {
+        # Follow: trail behind movement direction.
+        Goal = Me:pos() + vec(0, 0, Cfg["hoverHeight", number])
+             - Me:vel():normalized() * Cfg["followDist", number]
+    }
+    else {
+        # Idle: orbit the owner.
+        OrbitAngle += Dt * 0.8
+        local R = Cfg["orbitRadius", number]
+        Goal = Me:pos() + vec(cos(toDeg(OrbitAngle)) * R, sin(toDeg(OrbitAngle)) * R,
+                              Cfg["hoverHeight", number])
+    }
+
+    # Bob.
+    local Target = Goal + vec(0, 0, sin(curtime() * Cfg["bobSpeed", number] * 60)
+                                     * Cfg["bobAmp", number])
+
+    # Teleport catch-up.
+    if(SpritePos:distance(Target) > Cfg["teleportDist", number]) {
+        SpritePos = Target
+        SpriteVel = vec()
+        return
+    }
+
+    # Spring integration.
+    local Accel = (Target - SpritePos) * Cfg["stiffness", number]
+                - SpriteVel * Cfg["damping", number]
+    SpriteVel += Accel * Dt
+    if(SpriteVel:length() > Cfg["maxSpeed", number]) {
+        SpriteVel = SpriteVel:normalized() * Cfg["maxSpeed", number]
+    }
+    SpritePos += SpriteVel * Dt
+}

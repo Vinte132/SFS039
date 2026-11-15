@@ -116,7 +116,7 @@ local CFG = {
     maxWaypoints = 24,
     -- 01 DEFENSIVE WALL (Deploy tab): ring / arc / line of frozen Combine barricades
     wallRadius = 200,         -- default radius (64-1500)
-    wallOverlap = 1,          -- spacing = width * overlap (0.80-1.00)
+    wallOverlap = 0.95,          -- spacing = width * overlap (0.80-1.00)
     wallGapDeg = 60,          -- entrance gap width in degrees (30-120)
     wallMaxBatches = 10,      -- walls kept for undo; the oldest is removed beyond this
     wallModel = 1,            -- default index into wallModels

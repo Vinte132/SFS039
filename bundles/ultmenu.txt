@@ -123,7 +123,7 @@ local CFG = {
     wallFly = true,           -- segments fly in like drop pods (chat "instant" or the toggle off = spawn at once)
     wallDoorW = 120,          -- square: width of the single entrance in units (60-250)
     wallStagger = 0.3,        -- fly-in: seconds between segment launches (0.1-0.6)
-    wallCleanOnRemove = false, -- true: also delete the finished wall props when the chip is removed (prop clean mode may keep them otherwise)
+    wallCleanOnRemove = true,  -- delete the wall props when the chip is removed (false: walls outlive the chip)
     wallFlyTime = 1.4,        -- fly-in: seconds one segment takes from the sky to its spot
     wallModels = {            -- widths are fallbacks only: the real obbSize wins once a segment spawns
         { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl",   64 },

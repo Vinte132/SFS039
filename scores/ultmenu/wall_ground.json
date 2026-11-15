@@ -75,5 +75,8 @@
    "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8",
    "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if e.pos.x>=160 and abs(e.pos.z-40)>3 then return false end if e.pos.x<140 and abs(e.pos.z)>3 then return false end end return true end)()"
   ]
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
  }
 }

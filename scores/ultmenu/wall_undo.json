@@ -63,5 +63,8 @@
    "maxv(track.n) >= 8",
    "last(track.n) == 0"
   ]
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
  }
 }

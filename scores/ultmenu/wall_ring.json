@@ -62,5 +62,8 @@
    "return (function() local a={} for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do a[#a+1]=math.deg(math.atan2(e.pos.y,e.pos.x))%360 end table.sort(a) if #a<2 then return false end local g=0 for i=1,#a do local d=(a[i%#a+1]-a[i])%360 if d>g then g=d end end return g <= 1.6*360/#a end)()",
    "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if e.vel:getLength() > 1 or abs(e.pos.z) > 2 then return false end end return true end)()"
   ]
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
  }
 }

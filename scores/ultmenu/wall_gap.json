@@ -43,7 +43,8 @@
   }
  },
  "cfg": {
-  "wallGapDeg": 60
+  "wallGapDeg": 60,
+  "wallCleanOnRemove": false
  },
  "events": [
   {

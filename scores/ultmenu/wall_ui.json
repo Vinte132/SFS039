@@ -91,5 +91,8 @@
   "asserts": [
    "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8"
   ]
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
  }
 }

@@ -13,13 +13,15 @@ Still not pinned: StarfallEx version; public server addons (it runs at least a C
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
 | pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
-| Map geometry | dumped, not used — probe lanes >~1000 u from the harness spot slide off a slope in game | map_gm_flatgrass.json in gamedata | step 4 |
-| Gravity, drag, speed cap, friction (per surface material) | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
+| Map geometry (gm_flatgrass) | **real mesh, opt-in** `world.map` | map_probe on public server: 324/324 ground, 16/16 walls | map entities, static props |
+| Gravity, drag, speed cap, friction (per surface), landing friction | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
 | Prop→NPC impact damage | **Source rule, calibrated** | impact_probe: 6/8 exact, 8/8 within one step | player damage table |
 | Entity:setVelocity on props | **matches game (no effect + warning)** | physics_probe | — |
 | physenv library | **real values** | physics_probe | — |
-| Chip spawn height | GAP | game chip origin ~4 u above ground, sim at ground | check |
+| Chip spawn height | harness only | test harness places chips 4 u up; a placed chip sits on the ground (sim uses real sfchip bounds) | — |
 | CPU per function | partial (chips/sfsim_fixes) | — | step 5 |
 | NPC AI, effect visuals | approximate by design | — | check in game |
+
+Trace masks: brush-only masks skip players/NPCs, hit props (measured).
 
 Refresh data: `~/gmodds/cmd.sh "sfsim_dump_sv all"` then `python3 sfsim-iterate/scripts/sfsim.py import-dump`.

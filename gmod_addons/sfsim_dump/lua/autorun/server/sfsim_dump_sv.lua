@@ -241,18 +241,23 @@ local heightfield -- defined below parts.map
 -- World brush faces (skipping sky/nodraw), else a heightfield of downward traces.
 function parts.map()
 	local world = game.GetWorld()
-	local polys, skipped = {}, 0
+	-- polys: visible solid faces; polys_nodraw: invisible but solid; polys_sky: sky faces (traces hit them, HitSky)
+	local polys, nodraw, sky, skipped = {}, {}, {}, 0
 	local surfs = world.GetBrushSurfaces and world:GetBrushSurfaces()
 	if istable(surfs) and #surfs > 0 then
 		for i, s in ipairs(surfs) do
-			if s:IsSky() or s:IsNoDraw() or (s.IsWater and s:IsWater()) then
+			local list = polys
+			if s.IsWater and s:IsWater() then list = nil
+			elseif s:IsSky() then list = sky
+			elseif s:IsNoDraw() then list = nodraw end
+			if not list then
 				skipped = skipped + 1
 			else
 				local vs = s:GetVertices()
 				if vs and #vs >= 3 then
 					local p = {}
 					for _, v in ipairs(vs) do p[#p + 1] = r1(v.x) p[#p + 1] = r1(v.y) p[#p + 1] = r1(v.z) end
-					polys[#polys + 1] = p
+					list[#list + 1] = p
 				end
 			end
 			if i % 500 == 0 then coroutine.yield() end
@@ -260,7 +265,7 @@ function parts.map()
 		-- displacements (terrain) aren't brush surfaces and have no Lua geometry API: sample them
 		-- top-down and keep only the points whose trace hit a displacement
 		local disp = heightfield(world, true)
-		write("map", { map = game.GetMap(), source = "brush", polys = polys, skipped = skipped, disp_heights = disp })
+		write("map", { map = game.GetMap(), source = "brush", polys = polys, polys_nodraw = nodraw, polys_sky = sky, skipped = skipped, disp_heights = disp })
 		return
 	end
 	write("map", { map = game.GetMap(), source = "heightfield", heights = heightfield(world, false) })

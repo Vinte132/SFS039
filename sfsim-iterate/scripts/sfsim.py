@@ -742,8 +742,21 @@ def cmd_import_dump(args):
         done.append("surfaces %d (ground: %s)" % (len(sf["surfaces"]), sf.get("ground")))
     mp = load("map")
     if mp:
-        done.append("map %s (stored as-is, not used yet)" % mp.get("map"))
-        shutil.copyfile(os.path.join(src, "map_sv.txt"), os.path.join(out, "map_%s.json" % mp.get("map", "unknown")))
+        # brush polygons -> triangle fans, one triangle per line (9 numbers)
+        name = mp.get("map", "unknown")
+        n = 0
+        with open(os.path.join(out, "map_%s.tri" % name), "w") as f:
+            # 10th number: 0 solid face, 1 sky face (solid, traces report HitSky)
+            for flag, key in ((0, "polys"), (0, "polys_nodraw"), (1, "polys_sky")):
+                for p in mp.get(key, []):
+                    v = [p[i:i + 3] for i in range(0, len(p) - 2, 3)]
+                    for k in range(1, len(v) - 1):
+                        f.write(" ".join(num(c) for c in v[0] + v[k] + v[k + 1]) + " %d\n" % flag)
+                        n += 1
+        stale = os.path.join(out, "map_%s.json" % name)
+        if os.path.exists(stale):
+            os.remove(stale)
+        done.append("map %s: %d triangles (scenario: \"world\": {\"map\": \"%s\"})" % (name, n, name))
     print("import-dump -> %s\n  " % out + "\n  ".join(done))
     return 0
 

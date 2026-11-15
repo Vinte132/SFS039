@@ -37,7 +37,7 @@ local function setupWorld()
   R.owner = R.players[1]
   local ca = cfg.chip_ang
   local chip = S.newRec("starfall_processor", "models/spacecode/sfchip.mdl", vec(cfg.chip_pos, V(0, 0, 0)), ca and A(ca[1], ca[2], ca[3]) or A(0, 0, 0))
-  chip.bounds = { -6, -6, 0, 6, 6, 2 }
+  chip.bounds = S.GD.bounds("models/spacecode/sfchip.mdl") or { -6, -6, 0, 6, 6, 2 }
   chip.owner = R.owner
   chip.frozen = true
   R.chip = chip
@@ -289,6 +289,7 @@ end
 -------------------------------------------------------------------------------- physics
 local GRAV = 600
 local DRAG_C = 1.62e-5  -- fitted (fidelity/physics.md)
+local LAND_K = 0.55     -- fitted (fidelity/physics.md)
 local FRICTION = 0.64   -- default*default surface friction (0.8 * 0.8), measured 0.63 (fidelity/physics.md)
 -- sliding friction = friction(prop surface) * friction(ground surface), like VPhysics
 local function frictionOf(e, w)
@@ -303,6 +304,7 @@ local function physStep(dt)
   local w = R.cfg.world or {}
   local boxes = w.boxes
   local floorZ = S.groundZ()
+  local mapOn = S.WM.cur() ~= nil
   local g = (w.gravity or GRAV)
   for _, e in ipairs(R.entList) do
     if e.valid then
@@ -351,6 +353,21 @@ local function physStep(dt)
             p.x, p.y, p.z = ox + dx * fh, oy + dy * fh, oz + dz * fh
           end
         end
+        if not hitF and mapOn and (dx ~= 0 or dy ~= 0 or dz ~= 0) then
+          -- map walls: sweep the prop's box against steep map faces (floors are handled below)
+          local bx1, by1, bz1, bx2, by2, bz2 = S.obb(e)
+          local mf, nx, ny, nz = S.WM.trace(ox, oy, oz, dx, dy, dz, { x = bx1, y = by1, z = bz1 + 2 }, { x = bx2, y = by2, z = bz2 }, true)
+          if mf then
+            hitF = mf
+            local fh = max(0, mf - 1e-3)
+            p.x, p.y, p.z = ox + dx * fh, oy + dy * fh, oz + dz * fh
+            local vn = e.vel.x * nx + e.vel.y * ny + e.vel.z * nz
+            if vn < 0 then
+              local k = 1 + (e.elasticity or 0.15)
+              e.vel.x, e.vel.y, e.vel.z = e.vel.x - k * vn * nx, e.vel.y - k * vn * ny, e.vel.z - k * vn * nz
+            end
+          end
+        end
         if not hitF then p.x, p.y, p.z = ox + dx, oy + dy, oz + dz end
         local av = e.angvel
         if av.x ~= 0 or av.y ~= 0 or av.z ~= 0 then
@@ -359,10 +376,23 @@ local function physStep(dt)
           e.ang = T.m2a(m)
         end
         local x1, y1, z1, x2, y2, z2 = S.obb(e)
-        -- floor
-        if floorZ > -math.huge and p.z + z1 < floorZ then
-          p.z = floorZ - z1
-          if e.vel.z < 0 then e.vel.z = -e.vel.z * (e.elasticity or 0.15) if abs(e.vel.z) < 20 then e.vel.z = 0 end end
+        -- floor (map: the highest surface under the prop's centre)
+        local fz = floorZ
+        if mapOn then fz = S.WM.ground(p.x, p.y, p.z + z2) end
+        if fz > -math.huge and p.z + z1 < fz then
+          p.z = fz - z1
+          if e.vel.z < 0 then
+            local vz0 = e.vel.z
+            e.vel.z = -e.vel.z * (e.elasticity or 0.15) if abs(e.vel.z) < 20 then e.vel.z = 0 end
+            -- impact friction: landing removes sideways speed in proportion to the vertical speed lost
+            -- (fitted: cube off a 512 u ledge, 342 -> 112 u/s; LAND_K * mu * dvn)
+            local hs0 = sqrt(e.vel.x * e.vel.x + e.vel.y * e.vel.y)
+            if hs0 > 0 and vz0 < -50 then -- real impacts only, not the per-tick gravity contact
+              local dvn = e.vel.z - vz0
+              local f = max(0, hs0 - LAND_K * frictionOf(e, w) * dvn) / hs0
+              e.vel.x, e.vel.y = e.vel.x * f, e.vel.y * f
+            end
+          end
           -- sliding friction: constant deceleration mu*g (fitted: cube on flatgrass, mu 0.63)
           local hs = sqrt(e.vel.x * e.vel.x + e.vel.y * e.vel.y)
           if hs > 0 then
@@ -392,7 +422,7 @@ local function physStep(dt)
           end
         end
       elseif e.npc then
-        npcStep(e, dt, g, floorZ)
+        npcStep(e, dt, g, mapOn and S.WM.ground(e.pos.x, e.pos.y, e.pos.z + 72) or floorZ)
       elseif e.isHolo and (e.kvel or e.kangvel) then
         if e.kvel then local _, a = S.wpos(e) local x, y, z = T.mvec3(T.a2m(a), e.kvel.x, e.kvel.y, e.kvel.z) e.pos.x, e.pos.y, e.pos.z = e.pos.x + x * dt, e.pos.y + y * dt, e.pos.z + z * dt end
         if e.kangvel then e.ang.p, e.ang.y, e.ang.r = e.ang.p + e.kangvel.p * dt, e.ang.y + e.kangvel.y * dt, e.ang.r + e.kangvel.r * dt end

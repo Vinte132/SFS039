@@ -1,0 +1,28 @@
+--@name Fidelity map probe
+--@author sfsim
+--@server
+-- Map geometry seen by traces: ground height profiles and wall distances around the chip.
+-- Output: "GROUND <json>" (4 lines of 81 heights, step 100), "WALLS <json>" (16 directions).
+local base = chip():getPos()
+local function r(x) return math.round(x, 1) end
+
+local dirs = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+for di, d in ipairs(dirs) do
+    local hs = {}
+    for k = 0, 80 do
+        local p = base + Vector(d[1] * k * 100, d[2] * k * 100, 0)
+        local tr = trace.line(p + Vector(0, 0, 3000), p + Vector(0, 0, -3000), nil, MASK_SOLID_BRUSHONLY)
+        hs[#hs + 1] = tr.Hit and r(tr.HitPos.z - base.z) or "x"
+    end
+    print("GROUND " .. json.encode({ dir = di, h = hs }))
+end
+
+local walls = {}
+for k = 0, 15 do
+    local a = math.rad(k * 22.5)
+    local p = base + Vector(0, 0, 60)
+    local tr = trace.line(p, p + Vector(math.cos(a), math.sin(a), 0) * 30000, nil, MASK_SOLID_BRUSHONLY)
+    walls[#walls + 1] = tr.Hit and r(tr.Fraction * 30000) or -1
+end
+print("WALLS " .. json.encode(walls))
+print("BASE " .. json.encode({ x = r(base.x), y = r(base.y), z = r(base.z) }))

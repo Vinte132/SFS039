@@ -7,6 +7,7 @@ dofile(DIR .. "gamedata.lua")(S)
 dofile(DIR .. "libs.lua")(S)
 dofile(DIR .. "render.lua")(S)
 dofile(DIR .. "rules.lua")(S)
+dofile(DIR .. "worldmesh.lua")(S)
 dofile(DIR .. "sim.lua")(S)
 local J = S.J
 do

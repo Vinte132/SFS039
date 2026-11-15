@@ -15,6 +15,7 @@ local TESTS = {
     { name = "slide_ice",  model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 150, 25),  vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "gmod_ice" },
     { name = "slide_rubber",model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 300, 25),   vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "phx_rubbertire2" },
     { name = "slide_glass",model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 450, 25),  vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "combine_glass" },
+    { name = "ledge",      model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(1250, 0, 25),   vel = Vector(700, 0, 0),   grav = true,  drag = true,  dur = 2.5 },
     { name = "bounce",     model = "models/props_c17/oildrum001.mdl",    off = Vector(750, 0, 300),   vel = Vector(0, 0, 0),     grav = true,  drag = true,  dur = 2.5 },
 }
 

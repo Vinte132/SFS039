@@ -707,8 +707,12 @@ function PRP.setPropClean() end
 function PRP.setPropUndo() end
 
 -------------------------------------------------------------------------------- world / traces
-function S.groundZ(p)
+function S.groundZ(p, zTop)
   local w = R.cfg.world or {}
+  if p and w.map then
+    local z = S.WM.ground(p.x, p.y, zTop or (p.z + 1))
+    if z then return z end
+  end
   if w.floor == false then return -huge end
   return w.floor or 0
 end
@@ -746,7 +750,8 @@ local function filterHit(filter, rec, inst)
   return not filter[rec]
 end
 
--- NPCs live in CONTENTS_MONSTER (0x2000000); masks without it (MASK_SOLID_BRUSHONLY, MASK_OPAQUE, ...) pass through them
+-- NPCs and players live in CONTENTS_MONSTER (0x2000000); masks without it (MASK_SOLID_BRUSHONLY, MASK_OPAQUE, ...) pass
+-- through them but still hit props (measured: brush-only trace hits a placed chip, passes through a bot player)
 local function npcMask(mask)
   if mask == nil then return true end
   return floor(mask / 33554432) % 2 == 1
@@ -756,12 +761,16 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld, ma
   local sx, sy, sz = start.x, start.y, start.z
   local dx, dy, dz = endpos.x - sx, endpos.y - sy, endpos.z - sz
   local best, bestN, bestRec, startSolid = 1, nil, nil, false
+  local hitSky = false
   local hmn = hullMin or { x = 0, y = 0, z = 0 }
   local hmx = hullMax or { x = 0, y = 0, z = 0 }
-  -- floor plane
+  -- floor plane, or the real map mesh
   if not ignoreWorld then
     local fz = S.groundZ() - hmn.z
-    if fz > -huge then
+    if S.WM.cur() then
+      local f, nx, ny, nz, sky = S.WM.trace(sx, sy, sz, dx, dy, dz, hullMin and hmn, hullMin and hmx)
+      if f and f < best then best = f; bestN = { nx, ny, nz }; bestRec = R.world; hitSky = sky end
+    elseif fz > -huge then
       if sz < fz then startSolid = true; best = 0; bestN = { 0, 0, 1 }; bestRec = R.world
       elseif dz < 0 and sz + dz < fz then
         local f = (fz - sz) / dz
@@ -776,7 +785,7 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld, ma
     end
   end
   for _, e in ipairs(R.entList) do
-    if e.valid and not e.isHolo and not e.isWorld and not e.nosolid and visible(e, inst) and (not e.npc or npcMask(mask)) and (filterSet == nil or filterHit(filterSet, e, inst)) then
+    if e.valid and not e.isHolo and not e.isWorld and not e.nosolid and visible(e, inst) and (not (e.npc or e.isPlayer) or npcMask(mask)) and (filterSet == nil or filterHit(filterSet, e, inst)) then
       local p, a = wpos(e)
       local x1, y1, z1, x2, y2, z2 = obb(e)
       local f, n, inside
@@ -789,7 +798,7 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld, ma
         f, n, inside = rayAABB(lx, ly, lz, ldx, ldy, ldz, { x1, y1, z1 }, { x2, y2, z2 })
         if n then local m = T.a2m(a) local wx, wy, wz = T.mvec3(m, n[1], n[2], n[3]) n = { wx, wy, wz } end
       end
-      if f and f < best then best = f; bestN = n; bestRec = e end
+      if f and f < best then best = f; bestN = n; bestRec = e; hitSky = false end
     end
   end
   local hit = best < 1 or startSolid
@@ -799,7 +808,7 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld, ma
     Hit = hit, HitPos = hp, Fraction = best, FractionLeftSolid = 0, StartPos = V(sx, sy, sz),
     Normal = len > 0 and V(dx / len, dy / len, dz / len) or V(0, 0, 0),
     HitNormal = bestN and V(bestN[1], bestN[2], bestN[3]) or V(0, 0, 0),
-    HitWorld = hit and bestRec == R.world, HitNonWorld = hit and bestRec ~= R.world, HitSky = false, HitNoDraw = false,
+    HitWorld = hit and bestRec == R.world, HitNonWorld = hit and bestRec ~= R.world, HitSky = hit and hitSky or false, HitNoDraw = false,
     Entity = hit and S.wrap(bestRec, inst) or S.NULL_ENTITY(), StartSolid = startSolid, AllSolid = startSolid and best == 0,
     HitTexture = hit and (bestRec == R.world and "**displacement**" or "**studio**") or "", MatType = hit and 67 or 0,
     HitGroup = 0, HitBox = 0, PhysicsBone = 0, SurfaceProps = 0, Contents = hit and 1 or 0,

@@ -35,3 +35,4 @@ Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
 - Scenarios that click fixed HUD coordinates break when a tab's layout changes: re-check them after any UI compaction.
 - `Entity:setVelocity` does nothing on physics props in game (sfsim warns). Use `ent:getPhysicsObject():setVelocity(v)`.
 - Prop→NPC impact damage is Source's step table (5/10/50/100/500 per hit; zombie dies at 50). Do not plan on one throw doing hundreds of damage.
+- Real map: add `"world": {"map": "gm_flatgrass"}` to a scenario when the chip traces the world, places things on the ground, or throws props far. The spawn platform ends ~400–1700 u from (0,0) with a 512 u drop.

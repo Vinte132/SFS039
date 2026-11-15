@@ -1,0 +1,30 @@
+# Map geometry (2026-11-15)
+
+Source: `sfsim_dump_sv map` → brush faces (1641 solid, 1265 sky) → `sfsim.py import-dump` → `gamedata/map_gm_flatgrass.tri` (6605 triangles).
+Engine: `engine/worldmesh.lua` (2D grid, 512 u cells). Turn on per scenario:
+
+```json
+"world": {"map": "gm_flatgrass"}                       // ground at (0,0) becomes z = 0 (old scenarios keep working)
+"world": {"map": "gm_flatgrass", "map_offset": 0}      // real game coordinates (z = -12288 on the spawn platform)
+```
+
+Used by: trace.line / trace.hull (walls, ground, sky with HitSky), ground under props and NPCs (ledges, pits),
+prop sweep against walls (no tunnelling), Entity:isOnGround.
+
+gm_flatgrass layout: the spawn area is a raised platform (z -12288); about 400–1700 u from (0,0) it drops 512 u
+to the main floor (z -12800); sky walls at ±15360.
+
+| Check (`chips/fidelity_probes/map_probe.txt`) | Result |
+|---|---|
+| Public server, chip at (-669, -333): 324 ground heights | 324/324 match (within 1 u) |
+| Public server: 16 wall distances | all within 0.1 u |
+| Local server, chip at (0, 0) | 320/324 ground heights (the rest: harness chip is not solid) |
+| Cube sliding off the 512 u ledge (physics_probe "ledge") | path within 0.5 u until landing; final x 770 vs 811 (game bounces more) |
+
+Trace rules found on the way:
+- Brush-only masks (MASK_SOLID_BRUSHONLY …) pass through players and NPCs but hit props (a placed chip is hit).
+- Landing removes sideways speed: dv_side = 0.55 · mu · dv_down (impacts > 50 u/s only).
+
+Limits: hull traces use the box corner per face (exact for big faces, misses box-vs-edge contacts);
+props collide with the map by their centre column (ground) and an upright box (walls), no rotation.
+Map entities (doors, func_brush) and static props are not in the dump yet.

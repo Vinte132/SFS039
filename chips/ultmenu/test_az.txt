@@ -114,6 +114,17 @@ local CFG = {
     -- waypoints / settings file (needs file.write permission; silently skipped otherwise)
     saveFile     = "ultimate_menu.json",
     maxWaypoints = 24,
+    -- 01 DEFENSIVE WALL (Deploy tab): ring / arc / line of frozen Combine barricades
+    wallRadius = 200,         -- default radius (64-1500)
+    wallOverlap = 1,          -- spacing = width * overlap (0.80-1.00)
+    wallGapDeg = 60,          -- entrance gap width in degrees (30-120)
+    wallMaxBatches = 10,      -- walls kept for undo; the oldest is removed beyond this
+    wallModel = 1,            -- default index into wallModels
+    wallModels = {            -- widths are fallbacks only: the real obbSize wins once a segment spawns
+        { "Barricade short",  "models/props_combine/combine_barricade_short01a.mdl", 64 },
+        { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl",   64 },
+        { "Barricade tall",   "models/props_combine/combine_barricade_tall01a.mdl",  64 },
+    },
     -- 01 ANTI-ZOMBIE (Anti-Zombie tab). Ported from your combat/ + base_defense/ chips.
     az = {
         silent = true,            -- Silent mode (default ON for public servers): no chip sounds at all
@@ -1340,6 +1351,115 @@ local function ServerMain()
         toast("Undid copy (" .. n .. " removed)")
     end)
 
+    -- 01 DEFENSIVE WALL: each wall is one batch; segments spawn from a think hook (same gate as um_bspawn)
+    local wallBatches = {}
+    local function wallPlan(b, w, h)
+        -- segment list for width w / height h; the first entry never moves when w changes
+        local ov, r, plan = math.clamp(CFG.wallOverlap, 0.8, 1), b.radius, {}
+        local step = math.max(8, w * ov)
+        local cols = {}
+        if b.shape == 1 then
+            local n = math.max(6, math.ceil(2 * math.pi * r / step))
+            local a0, half = b.yaw + 180, math.clamp(CFG.wallGapDeg, 30, 120) / 2
+            for k = 0, n - 1 do
+                local a = a0 + k * 360 / n
+                if not (b.gap and math.abs(math.normalizeAngle(a - b.yaw)) < half) then
+                    cols[#cols + 1] = { p = b.c + Vector(math.cos(math.rad(a)), math.sin(math.rad(a)), 0) * r, yaw = a }
+                end
+            end
+        elseif b.shape == 2 then
+            local n = math.max(6, math.ceil(math.pi * r / step) + 1)
+            for k = 0, n - 1 do
+                local a = b.yaw - 90 + k * 180 / (n - 1)
+                cols[#cols + 1] = { p = b.c + Vector(math.cos(math.rad(a)), math.sin(math.rad(a)), 0) * r, yaw = a }
+            end
+        else
+            local n = math.max(6, math.ceil(2 * r / step) + 1)
+            local ry = math.rad(b.yaw + 90)
+            for k = 0, n - 1 do
+                local d = -r + k * (2 * r / (n - 1))
+                cols[#cols + 1] = { p = b.c + Vector(math.cos(ry), math.sin(ry), 0) * d, yaw = b.yaw }
+            end
+        end
+        for L = 0, b.layers - 1 do
+            for i, c in ipairs(cols) do
+                plan[#plan + 1] = { col = i, z = L * h, pos = c.p, yaw = c.yaw + (b.alongX and 90 or 0) }
+            end
+        end
+        return plan
+    end
+    local function wallRemove(b)
+        b.dead = true
+        local n = 0
+        for _, e in ipairs(b.ents) do if isValid(e) then e:remove() n = n + 1 end end
+        return n
+    end
+    local function wallStart(c, yaw, shape, radius, mi, layers, gap)
+        local m = CFG.wallModels[math.clamp(math.floor(mi), 1, #CFG.wallModels)]
+        local sh = math.clamp(math.floor(shape), 1, 3)
+        local b = {
+            c = c, yaw = yaw, shape = sh, radius = math.clamp(radius, 64, 1500),
+            layers = math.clamp(math.floor(layers), 1, 2), gap = gap and sh == 1,
+            model = m[2], ents = {}, i = 1, gz = {}, w = m[3], h = 46,
+        }
+        b.plan = wallPlan(b, b.w, b.h)
+        wallBatches[#wallBatches + 1] = b
+        while #wallBatches > math.clamp(CFG.wallMaxBatches, 1, 20) do wallRemove(table.remove(wallBatches, 1)) end
+        toast("Wall: " .. #b.plan .. " segments queued")
+    end
+    local function wallUndo(all)
+        if not wallBatches[1] then return toast("No walls to remove") end
+        local n = 0
+        repeat n = n + wallRemove(table.remove(wallBatches)) until not all or not wallBatches[1]
+        toast("Wall removed (" .. n .. ")")
+    end
+    recv("UM_Wall", function()
+        local c, yaw, shape, radius = net.readVector(), net.readFloat(), net.readUInt(8), net.readUInt(16)
+        local mi, layers, gap = net.readUInt(8), net.readUInt(8), net.readBool()
+        wallStart(c, yaw, shape, radius, mi, layers, gap)
+    end)
+    recv("UM_WallUndo", function() wallUndo(net.readBool()) end)
+    hook.add("think", "um_wall", function()
+        local b
+        for _, x in ipairs(wallBatches) do if not x.done then b = x break end end
+        while b and prop.canSpawn() and cpuAverage() < cpuMax() * 0.4 do
+            local s = b.plan[b.i]
+            if not s then
+                b.done = true
+                toast("Wall done (" .. #b.ents .. ")")
+                break
+            end
+            local gz = b.gz[s.col]
+            if not gz then
+                local g = groundAt(Vector(s.pos.x, s.pos.y, b.c.z), 200)
+                gz = g and g.z or b.c.z
+                b.gz[s.col] = gz
+            end
+            local ok, e = pcall(prop.create, Vector(s.pos.x, s.pos.y, gz + s.z), Angle(0, s.yaw, 0), b.model, true)
+            if ok and isValid(e) then
+                b.ents[#b.ents + 1] = e
+                b.i = b.i + 1
+                if #b.ents == 1 then
+                    -- real size of the first segment decides the spacing of the rest
+                    local okz, sz = pcall(e.obbSize, e)
+                    if okz and sz and math.max(sz.x, sz.y) > 8 then
+                        b.alongX = sz.x > sz.y
+                        b.w, b.h = math.max(sz.x, sz.y), sz.z
+                        local np = wallPlan(b, b.w, b.h)
+                        if b.alongX then pcall(e.setAngles, e, Angle(0, np[1].yaw, 0)) end
+                        for k = 2, #np do b.plan[k] = np[k] end
+                        for k = #b.plan, #np + 1, -1 do b.plan[k] = nil end
+                    end
+                end
+            else
+                toast("Wall failed: " .. tostring(e))
+                for i, x in ipairs(wallBatches) do if x == b then table.remove(wallBatches, i) break end end
+                wallRemove(b)
+                break
+            end
+        end
+    end)
+
     AZServer({
         UP = UP, rnd = rnd, snd = snd, fx = fx, newHolo = newHolo, freeDebris = freeDebris, podApproach = podApproach,
         groundAt = groundAt, flights = flights, debris = debris, setPVS = setPVS, traceLine = traceLine,
@@ -1350,6 +1470,16 @@ local function ServerMain()
         if ply ~= owner() then return end
         if txt == CFG.chatCmd then
             net.start("UM_Toggle") net.send(owner())
+            return ""
+        end
+        local a = string.match(txt, "^" .. CFG.chatCmd .. " wall%s*(.*)$")
+        if a then
+            local words, rad, gap = {}, nil, false
+            for wd in string.gmatch(a, "%S+") do
+                if wd == "gap" then gap = true elseif tonumber(wd) then rad = tonumber(wd) else words[#words + 1] = wd end
+            end
+            if words[1] == "undo" or words[1] == "clear" then wallUndo(words[1] == "clear") return "" end
+            wallStart(owner():getPos(), owner():getEyeAngles().y, 1, math.clamp(rad or CFG.wallRadius, 64, 1500), CFG.wallModel, 1, gap)
             return ""
         end
     end)
@@ -1379,6 +1509,7 @@ local function ClientMain()
         azZone = false, azRing = true, azRadius = CFG.az.zoneRadius, azZSlug = true,
         azWallW = CFG.az.wallW, azWallH = CFG.az.wallH,
         silent = CFG.az.silent,             -- 01: Silent mode, ON by default (public servers)
+        wallModel = CFG.wallModel, wallShape = 1, wallRadius = CFG.wallRadius, wallGap = false, wallLayers = false,
     }
     local Waypoints = {}
     -- shared client state for v2 features (one table keeps the main function under Lua's local/upvalue limits)
@@ -3696,49 +3827,90 @@ local function ClientMain()
 
     do
     --============================================================ TAB: DEPLOY
+    -- 01 defensive wall: segment estimate and the net request (shared by the 4 placement buttons)
+    local function wallEstimate()
+        local m = CFG.wallModels[math.clamp(S.wallModel, 1, #CFG.wallModels)]
+        local step = m[3] * CFG.wallOverlap
+        local r = S.wallRadius
+        local n = S.wallShape == 1 and math.max(6, math.ceil(2 * math.pi * r / step)) or
+            (S.wallShape == 2 and math.max(6, math.ceil(math.pi * r / step) + 1) or math.max(6, math.ceil(2 * r / step) + 1))
+        if S.wallShape == 1 and S.wallGap then n = math.floor(n * (1 - CFG.wallGapDeg / 360)) end
+        return n * (S.wallLayers and 2 or 1)
+    end
+    local function wallAt(pos, label)
+        if not pos then return end
+        net.start("UM_Wall")
+        net.writeVector(pos) net.writeFloat(me:getEyeAngles().y)
+        net.writeUInt(S.wallShape, 8) net.writeUInt(math.floor(S.wallRadius), 16)
+        net.writeUInt(S.wallModel, 8) net.writeUInt(S.wallLayers and 2 or 1, 8) net.writeBool(S.wallGap)
+        net.send()
+        toast("Wall at " .. label)
+    end
     function TAB.deploy(x, y, w, h)
         local p = isValid(Target) and Target or Selected
-        box(12, x, y, w, 58, T.glass2)
+        box(12, x, y, w, 44, T.glass2)
         if isValid(p) then
-            box(5, x + 16, y + 24, 10, 10, teamCol(p))
-            text(x + 36, y + 19, "Deploy target", F_S, T.sub, AL, AC)
-            text(x + 36, y + 39, fit(p:getName(), F_B, w - 60), F_B, T.text, AL, AC)
+            box(5, x + 16, y + 17, 10, 10, teamCol(p))
+            text(x + 36, y + 13, "Deploy target", F_S, T.sub, AL, AC)
+            text(x + 36, y + 31, fit(p:getName(), F_B, w - 60), F_B, T.text, AL, AC)
         else
-            text(x + 16, y + 29, "Select a player in the Players tab, or open the map on yourself", F_B, T.sub, AL, AC)
+            text(x + 16, y + 22, "Select a player in the Players tab, or open the map on yourself", F_B, T.sub, AL, AC)
         end
-        local cy = y + 70
+        local cy = y + 50
         local third = (w - 16) / 3
-        if button("d_map", x, cy, third, 36, "Map on Target", "primary", not isValid(p)) then openMap(p) end
-        if button("d_me", x + third + 8, cy, third, 36, "Map on Me", "ghost") then openMap(me) end
-        if button("d_aim", x + (third + 8) * 2, cy, third, 36, "Map at Crosshair", "ghost", not aim.pos) then X.openMapAt(aim.pos, "Crosshair") end
-        cy = cy + 44
+        if button("d_map", x, cy, third, 32, "Map on Target", "primary", not isValid(p)) then openMap(p) end
+        if button("d_me", x + third + 8, cy, third, 32, "Map on Me", "ghost") then openMap(me) end
+        if button("d_aim", x + (third + 8) * 2, cy, third, 32, "Map at Crosshair", "ghost", not aim.pos) then X.openMapAt(aim.pos, "Crosshair") end
+        cy = cy + 36
         local half = (w - 8) / 2
-        if button("d_spawn", x, cy, half, 34, "Spawn on Player", "ghost", not isValid(p) or p == me) then spawnOn(p) end
-        if button("d_back", x + half + 8, cy, half, 34, "Teleport Back", "ghost") then sendMsg("UM_TpBack") end
+        if button("d_spawn", x, cy, half, 30, "Spawn on Player", "ghost", not isValid(p) or p == me) then spawnOn(p) end
+        if button("d_back", x + half + 8, cy, half, 30, "Teleport Back", "ghost") then sendMsg("UM_TpBack") end
 
-        cy = cy + 48
-        text(x, cy, S.mapFree and "Spawn radius  (free map: no limit)" or "Spawn radius", F_S, T.sub)
-        text(x + w, cy, math.floor(CFG.mapRadius) .. "u", F_S, T.text, AR)
-        CFG.mapRadius = slider("d_rad", x, cy + 22, w, CFG.mapRadius, 300, 6000)
-        cy = cy + 42
-        text(x, cy, "Roof cutaway (above target)  -  PGUP / PGDN on the map", F_S, T.sub)
+        cy = cy + 40
+        text(x, cy, "Spawn radius", F_S, T.sub)
+        text(x + half, cy, math.floor(CFG.mapRadius) .. "u", F_S, T.text, AR)
+        CFG.mapRadius = slider("d_rad", x, cy + 20, half, CFG.mapRadius, 300, 6000)
+        text(x + half + 8, cy, "Roof cutaway", F_S, T.sub)
         text(x + w, cy, math.floor(CFG.mapCut) .. "u", F_S, T.text, AR)
-        CFG.mapCut = math.floor(slider("d_cut", x, cy + 22, w, CFG.mapCut, 50, 4000))
-        cy = cy + 40
-        setFollow(toggle("d_follow", x, cy, half, "Spawn point follows target", mapFollow))
-        PodOn = toggle("d_pod", x + half + 8, cy, half, "Drop pod animation", PodOn)
-        cy = cy + 40
-        S.mapOrtho = toggle("d_ortho", x, cy, half, "Satellite view (orthographic)", S.mapOrtho)
-        S.autoRoof = toggle("d_roof", x + half + 8, cy, half, "Auto roof cut on open", S.autoRoof)
-        cy = cy + 40
-        CFG.podFor.waypoint = toggle("d_podwp", x, cy, half, "Drop pod for waypoint TPs", CFG.podFor.waypoint)
-        CFG.podFor.camera = toggle("d_podcam", x + half + 8, cy, half, "Drop pod for camera TP", CFG.podFor.camera)
-        cy = cy + 40
-        S.mapFree = toggle("d_free", x, cy, half, "Free map (no zoom / range limit)", S.mapFree)
-        S.mapTop = toggle("d_top", x + half + 8, cy, half, "Top view (above the map)", S.mapTop)
+        CFG.mapCut = math.floor(slider("d_cut", x + half + 8, cy + 20, half, CFG.mapCut, 50, 4000))
+        cy = cy + 34
+        setFollow(toggle("d_follow", x, cy, third, "Follow target", mapFollow))
+        PodOn = toggle("d_pod", x + third + 8, cy, third, "Pod animation", PodOn)
+        S.mapOrtho = toggle("d_ortho", x + (third + 8) * 2, cy, third, "Satellite view", S.mapOrtho)
+        cy = cy + 38
+        S.autoRoof = toggle("d_roof", x, cy, third, "Auto roof cut", S.autoRoof)
+        CFG.podFor.waypoint = toggle("d_podwp", x + third + 8, cy, third, "Pod for WP TP", CFG.podFor.waypoint)
+        CFG.podFor.camera = toggle("d_podcam", x + (third + 8) * 2, cy, third, "Pod for cam TP", CFG.podFor.camera)
+        cy = cy + 38
+        S.mapFree = toggle("d_free", x, cy, third, "Free map", S.mapFree)
+        S.mapTop = toggle("d_top", x + third + 8, cy, third, "Top view", S.mapTop)
         if S.mapTop then S.mapFree = true end
-        cy = cy + 42
-        text(x, cy, fit("Map: LMB drop zone  |  click player: retarget  |  RMB clear  |  MMB / WASD pan  |  " .. CFG.deployKey .. " deploy", F_S, w), F_S, T.sub, AL, AT, 0.75)
+        text(x + (third + 8) * 2, cy + 18, fit("LMB zone | RMB clear | " .. CFG.deployKey .. " deploy", F_S, third), F_S, T.sub, AL, AC, 0.75)
+
+        -- 01 defensive wall
+        cy = cy + 44
+        divider(x, cy - 5, w)
+        text(x, cy + 6, "Defensive wall", F_B, T.text, AL, AC)
+        local nseg = wallEstimate()
+        text(x + w, cy + 6, "~" .. nseg .. " segments", F_S, T.sub, AR, AC)
+        cy = cy + 18
+        local mdl = CFG.wallModels[math.clamp(S.wallModel, 1, #CFG.wallModels)]
+        if button("w_model", x, cy, third, 28, mdl[1], "ghost") then S.wallModel = S.wallModel % #CFG.wallModels + 1 end
+        S.wallShape = segmented("w_shape", x + third + 8, cy, third, 28, { { 1, "Ring" }, { 2, "Arc" }, { 3, "Line" } }, S.wallShape)
+        text(x + (third + 8) * 2, cy + 14, "Radius " .. math.floor(S.wallRadius) .. "u", F_S, T.text, AL, AC)
+        cy = cy + 34
+        S.wallGap = toggle("w_gap", x, cy, third, "Entrance gap", S.wallGap)
+        S.wallLayers = toggle("w_lay", x + third + 8, cy, third, "2 layers", S.wallLayers)
+        S.wallRadius = math.floor(slider("w_rad", x + (third + 8) * 2, cy + 14, third, S.wallRadius, 64, 1500))
+        cy = cy + 40
+        local q = (w - 24) / 4
+        if button("w_mk", x, cy, q, 30, "At Marker", "primary", not markerOk) then wallAt(markerPos, "marker") end
+        if button("w_tg", x + (q + 8), cy, q, 30, "At Target", "primary", not isValid(p)) then wallAt(isValid(p) and p:getPos(), "target") end
+        if button("w_me", x + (q + 8) * 2, cy, q, 30, "Wall at Me", "primary") then wallAt(me:getPos(), "you") end
+        if button("w_ch", x + (q + 8) * 3, cy, q, 30, "At Crosshair", "primary", not aim.pos) then wallAt(aim.pos, "crosshair") end
+        cy = cy + 36
+        if button("w_undo", x, cy, half, 28, "Undo wall", "ghost") then net.start("UM_WallUndo") net.writeBool(false) net.send() end
+        if button("w_clear", x + half + 8, cy, half, 28, "Clear walls", "danger") then net.start("UM_WallUndo") net.writeBool(true) net.send() end
     end
     end
 

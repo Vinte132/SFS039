@@ -536,6 +536,15 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Owner: peak 1.9% of quota
 - probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
 - not simulated: Player:getFrags, physenv.getGravity, game.getWindSpeed, Player:getDeaths, team.getName, Player:isAlive
+### Run 64 · run · 01:39:42
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ring.json --story story.md --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.4% of quota
+- CPU client:Owner: peak 0.4% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=30
+- score: -0.0705273
+- not simulated: game.getWindSpeed, team.getName, Player:getDeaths, Player:isAlive, Player:getFrags, Player:getMaxArmor
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product
@@ -601,3 +610,7 @@ Terminal insight (sounds): before swapping a sound file, list every sound source
 - install path: `garrysmod/data/starfall/Ult_menu01.txt`
 - runs logged: 63 · last result: PASS
 - closed: 2026-11-13 19:46
+
+**Follow-up request (defensive wall):** Spec `specs/ultmenu_wall.md`: a Deploy-tab button spawns a closed ring (or arc / line) of frozen Combine barricades around a chosen spot, with undo. The chip already had a build-copy queue (`UM_BSpawn` and the `um_bspawn` think hook). I reused its gate (`prop.canSpawn()` and CPU under 40%) and the `groundAt` helper rather than writing a new spawner. I could not see the models, so the plan took the real spacing from `obbSize()` of the first segment and kept the first segment's position fixed while recomputing the rest. The Deploy tab already filled the 560 px window, so I put pairs of sliders and rows of three toggles side by side to make room. The ring, ground, gap and undo scores passed on the first run. My first UI scenario failed: the click landed, but the button queued its net message behind a build-tab flush that never ran in the sim. I now send the small `UM_Wall` message directly. The optimizer preferred `wallOverlap = 1` by a hair, so I took it, though I would check the corners of small rings in game.
+
+Terminal insight (wall): when a message must leave on a click, do not park it in a queue owned by another feature. Send it directly if it is tiny.

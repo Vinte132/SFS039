@@ -1,0 +1,102 @@
+{
+ "duration": 9,
+ "players": 3,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Leaver",
+   "pos": [
+    -400,
+    -300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    900,
+    0,
+    0
+   ],
+   "health": 100,
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.2,
+   "key": "W",
+   "dur": 3
+  },
+  {
+   "t": 1.4,
+   "key": "LSHIFT",
+   "dur": 2
+  },
+  {
+   "t": 2.4,
+   "leave": true,
+   "player": 3
+  },
+  {
+   "t": 5.0,
+   "key": "MOUSE2",
+   "dur": 1.0
+  },
+  {
+   "t": 6.4,
+   "key": "F"
+  },
+  {
+   "t": 6.8,
+   "key": "W",
+   "dur": 1.5
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return #left == 1"
+  ]
+ },
+ "prop_protection_owneraccess": true
+}

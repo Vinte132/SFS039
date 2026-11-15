@@ -1,0 +1,86 @@
+{
+ "duration": 7,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    140,
+    0,
+    0
+   ],
+   "health": 1000,
+   "owner": "world"
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.5,
+   "key": "MOUSE1",
+   "dur": 0.08
+  },
+  {
+   "t": 2.1,
+   "key": "MOUSE1",
+   "dur": 0.08
+  },
+  {
+   "t": 2.8,
+   "key": "MOUSE1",
+   "dur": 1.1
+  }
+ ],
+ "track": {
+  "chunks": "return (function() local n=0 for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model or '','props_debris',1,true) then n=n+1 end end return n end)()",
+  "invis": "return (function() local n=0 for _,e in ipairs(ents) do if e.class=='prop_physics' and not e.visible then n=n+1 end end return n end)()"
+ },
+ "track_every": 0.05,
+ "probes": {
+  "hp": "npcs[1].health",
+  "hits": "npcs[1].hits"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "npcs[1].health < 1000",
+   "maxv(track.chunks) >= 1",
+   "last(track.chunks) == 0",
+   "maxv(track.invis) == 0"
+  ]
+ },
+ "prop_protection_owneraccess": true
+}

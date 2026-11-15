@@ -472,8 +472,30 @@ function PL.isTyping(self) return false end
 function PL.isBot(self) return false end
 function PL.isNoclipped(self) return false end
 function PL.isFrozen(self) return false end
-function PL.inVehicle(self) return false end
-function PL.getVehicle(self) return S.NULL_ENTITY() end
+-- vehicles: seating only (no driving physics). enterVehicle/exitVehicle/ejectDriver set the seat and fire
+-- PlayerEnteredVehicle / PlayerLeaveVehicle on the server, as GMod does synchronously inside the call.
+local function seatOf(p) local v = p.vehicle if v and v.valid then return v end p.vehicle = nil return nil end
+local function leaveSeat(p)
+  local v = seatOf(p)
+  if not v then return end
+  p.vehicle, v.driver = nil, nil
+  S.runHook(R.server, "playerleavevehicle", S.wrap(p, R.server), S.wrap(v, R.server))
+end
+function PL.inVehicle(self) return seatOf(pr(self)) ~= nil end
+function PL.getVehicle(self) local v = seatOf(pr(self)) return v and S.wrap(v) or S.NULL_ENTITY() end
+function PL.enterVehicle(self, veh)
+  local p, v = pr(self), getent(veh)
+  if not v.isVehicle then error("Entity is not a vehicle", 2) end
+  if v.driver and v.driver ~= p and v.driver.valid then return end
+  if seatOf(p) == v then return end
+  leaveSeat(p)
+  p.vehicle, v.driver = v, p
+  S.runHook(R.server, "playerenteredvehicle", S.wrap(p, R.server), S.wrap(v, R.server), 1)
+end
+function PL.exitVehicle(self) leaveSeat(pr(self)) end
+local VH = typ("Vehicle")
+function VH.getDriver(self) local v = getent(self) local d = v.driver if d and d.valid and d.vehicle == v then return S.wrap(d) end return S.NULL_ENTITY() end
+function VH.ejectDriver(self) local v = getent(self) local d = v.driver if d and d.valid and d.vehicle == v then leaveSeat(d) end end
 function PL.getActiveWeapon(self) return S.NULL_ENTITY() end
 function PL.getPing(self) return 30 end
 function PL.getFOV(self) return 90 end

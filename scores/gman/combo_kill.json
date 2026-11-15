@@ -1,0 +1,99 @@
+{
+ "duration": 8,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    700,
+    100,
+    0
+   ],
+   "health": 10,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    1100,
+    -500,
+    0
+   ],
+   "health": 1000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -900,
+    900,
+    0
+   ],
+   "health": 1000,
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.0,
+   "key": "K",
+   "dur": 1.2
+  }
+ ],
+ "track": {
+  "gx": "return CL.ST and CL.ST.px or 0",
+  "gy": "return CL.ST and CL.ST.py or 0"
+ },
+ "track_every": 0.1,
+ "probes": {
+  "kills": "kills",
+  "h2": "npcs[2].health",
+  "h3": "npcs[3].health"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "kills >= 1",
+   "npcs[2].health < 1000",
+   "npcs[3].health < 1000",
+   "abs(last(track.gx) - track.gx[9]) < 60 and abs(last(track.gy) - track.gy[9]) < 60"
+  ]
+ },
+ "prop_protection_owneraccess": true
+}

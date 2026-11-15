@@ -1,0 +1,103 @@
+{
+ "duration": 7,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    0,
+    50
+   ],
+   "owner": 1,
+   "frozen": true,
+   "mass": 40
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    600,
+    0,
+    0
+   ],
+   "health": 1000,
+   "owner": "world"
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.6,
+   "key": "H"
+  },
+  {
+   "t": 2.6,
+   "key": "H"
+  }
+ ],
+ "track": {
+  "px": "return (function() for _,e in ipairs(ents) do if e.model=='models/props_junk/wood_crate001a.mdl' then return e.pos.x end end return 0 end)()"
+ },
+ "track_every": 0.02,
+ "probes": {
+  "hp": "npcs[1].health",
+  "hits": "npcs[1].hits"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "npcs[1].hits >= 1",
+   "npcs[1].health < 1000",
+   "maxv(track.px) < 640"
+  ]
+ },
+ "prop_protection_owneraccess": true,
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -20,
+    -20,
+    -20
+   ],
+   "maxs": [
+    20,
+    20,
+    20
+   ]
+  }
+ }
+}

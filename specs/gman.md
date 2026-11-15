@@ -49,6 +49,7 @@ a. **No silent failures.** Every damage/force call reports whether it worked. Wh
    false; prop-protection message), show the owner a HUD notice, at most once per 10 s:
    "Server prop protection blocks direct hits on NPCs you don't own — thrown props still hurt them".
    Count blocked vs landed hits in a small debug readout (toggle, off by default) so the user can see which is which.
+   Also `print()` the notice to the owner's console (once per 10 s), containing the words "prop protection".
 b. **Punch registration** (when damage is allowed): the server traces from a fist position the owner's client sent
    ~ping ago, against NPCs that kept moving. Replace "line + 9u hull" with a lag-tolerant target pick: candidates
    are NPCs/players whose OBB is within `reach + slack` of the fist segment, where
@@ -98,6 +99,12 @@ All current effects are `models/debug/debugwhite` hologram primitives (spheres/c
   `particle.particleEmittersLeft()`; reuse a few emitters instead of creating one per burst.
 - Remove the debugwhite pieces you replaced (don't draw both). Hologram count must go down or stay equal.
 
+## 3b. Boarding
+- `!gman` uses `Player:enterVehicle`, which is admin-only AND an entity-provider check on the owner's own player
+  (`sf_permissions_entity_owneraccess` 0 by default), so on most servers it silently fails. Keep trying it, but
+  when it fails, tell the owner (HUD notice + print): "Press E on G-Man to board (this server blocks !gman seating)".
+  Boarding by E on the seat (the engine's own use) is unchanged.
+
 ## 4. Overall upgrade (bounded)
 - Flesh-hit realism: NPC/player punches get blood + a heavier body-impact sound layer; props/world keep theirs.
 - HUD: the existing HUD shows the hit/blocked notice (2a) and the lock brackets keep working.
@@ -119,6 +126,10 @@ All current effects are `models/debug/debugwhite` hologram primitives (spheres/c
 | beamImpactEvery | 0.2 | 2 | 0.6 |
 
 ## Pass criteria (scores/gman/, written by the orchestrator against the patched sfsim)
+Baseline on v5 (patched sfsim; scenarios use an admin owner with owner-access so `!gman` can seat): leave_drive
+reproduces the exact `trace.lua:75` crash; punch_owned lands only the first jab (120 of 3 punches); punch_moving
+lands 0 of 6 at 0.15 s latency; punch_world_blocked gives no feedback; throw_world sails over the zombie's head
+(released from the overhead hold along the flat aim). Make them pass; don't edit their asserts.
 - A player leaves mid-drive (stale filter + net.send paths) → 0 errors on every instance.
 - Owner-owned NPCs: jab / haymaker / K combo / beam land on moving NPCs at 0.15 s latency (hit-rate score).
 - World-owned NPCs with prop protection on: 0 errors; with `impactProps` off the owner sees the notice and

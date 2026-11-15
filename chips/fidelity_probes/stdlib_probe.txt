@@ -1,0 +1,106 @@
+--@name Fidelity stdlib probe
+--@author sfsim
+--@server
+-- Edge cases of the string / math / table functions StarfallEx takes from GMod's Lua.
+-- Output: "STD <json>" lines {test = result as text}. Spawns nothing.
+local function show(v)
+    local t = type(v)
+    if t == "table" then
+        local ok, s = pcall(json.encode, v)
+        return ok and s or "table?"
+    elseif t == "number" then
+        return string.format("%.10g", v)
+    end
+    return t .. ":" .. tostring(v)
+end
+local function run(f)
+    local ok, a, b, c = pcall(f)
+    if not ok then return "ERR:" .. tostring(type(a) == "table" and (a.message or "?") or a):gsub("^.-:%d+: ", "") end
+    local out = show(a)
+    if b ~= nil then out = out .. " | " .. show(b) end
+    if c ~= nil then out = out .. " | " .. show(c) end
+    return out
+end
+local T = {
+    explode_basic = function() return string.explode(",", "a,b,,c") end,
+    explode_pattern = function() return string.explode("%s+", "a  b c", true) end,
+    explode_empty_sep = function() return string.explode("", "abc") end,
+    explode_dot = function() return string.explode(".", "a.b") end,
+    split = function() return string.split("a b c", " ") end,
+    trim = function() return string.trim("  hi  ") end,
+    trim_char = function() return string.trim("xxhixx", "x") end,
+    trimLeft = function() return string.trimLeft("  hi  ") end,
+    trimRight_char = function() return string.trimRight("hi..", ".") end,
+    startsWith = function() return string.startsWith("hello", "he"), string.startsWith("hello", "") end,
+    endsWith = function() return string.endsWith("hello", "lo"), string.endsWith("hello", "") end,
+    replace = function() return string.replace("a.b.c", ".", "%") end,
+    comma = function() return string.comma(1234567.891), string.comma(-1000) end,
+    niceSize = function() return string.niceSize(1536), string.niceSize(0), string.niceSize(1073741824) end,
+    niceTime = function() return string.niceTime(59), string.niceTime(3600), string.niceTime(100000) end,
+    formattedTime = function() return string.formattedTime(3725.5, "%02i:%02i:%02i") end,
+    formattedTime_tbl = function() return string.formattedTime(3725.5) end,
+    getExtension = function() return string.getExtensionFromFilename("a/b.c.txt"), string.getExtensionFromFilename("noext") end,
+    getPath = function() return string.getPathFromFilename("a/b/c.txt") end,
+    getFileFromFilename = function() return string.getFileFromFilename("a/b/c.txt") end,
+    stripExtension = function() return string.stripExtension("a/b.c.txt") end,
+    javascriptSafe = function() return string.javascriptSafe("a\"b'\n") end,
+    patternSafe = function() return string.patternSafe("a.b*c") end,
+    toTable = function() return string.toTable("abc") end,
+    left_right = function() return string.left("hello", 2), string.right("hello", 2) end,
+    setChar = function() return string.setChar("hello", 2, "a") end,
+    getChar = function() return string.getChar("hello", 2) end,
+    toMinutesSeconds = function() return string.toMinutesSeconds(125) end,
+    toMinutesSecondsMs = function() return string.toMinutesSecondsMilliseconds(125.5) end,
+    fromColor = function() return string.fromColor(Color(1, 2, 3, 4)) end,
+    toColor = function() local c = string.toColor("1 2 3 4") return c.r, c.g, c.a end,
+    cardinal = function() return string.cardinalToOrdinal and string.cardinalToOrdinal(22) end,
+    round_neg = function() return math.round(-2.5), math.round(2.5), math.round(1.005, 2) end,
+    clamp = function() return math.clamp(5, 1, 3), math.clamp(-1, 1, 3) end,
+    remap = function() return math.remap(5, 0, 10, 100, 200) end,
+    approach = function() return math.approach(0, 10, 3), math.approach(10, 0, 30) end,
+    approachAngle = function() return math.approachAngle(350, 10, 5) end,
+    normalizeAngle = function() return math.normalizeAngle(540), math.normalizeAngle(-190) end,
+    angleDifference = function() return math.angleDifference(350, 10), math.angleDifference(10, 350) end,
+    lerp = function() return math.lerp(0.25, 0, 100) end,
+    truncate = function() return math.truncate(3.14159, 2), math.truncate(-3.7) end,
+    binToInt = function() return math.binToInt("1011") end,
+    intToBin = function() return math.intToBin(11) end,
+    dist = function() return math.distance(0, 0, 3, 4) end,
+    easeInOut = function() return math.easeInOut(0.3, 0.2, 0.2) end,
+    ease_inQuad = function() return math.easeInQuad and math.easeInQuad(0.5) end,
+    ease_outBounce = function() return math.easeOutBounce and math.easeOutBounce(0.7) end,
+    snapTo = function() return math.snapTo and math.snapTo(13, 5) end,
+    timeFraction = function() return math.timeFraction(1, 3, 2) end,
+    bSplinePoint = function() return math.bSplinePoint and math.bSplinePoint(0.5, { Vector(0, 0, 0), Vector(10, 0, 0), Vector(20, 10, 0), Vector(30, 0, 0) }, 1) end,
+    count = function() return table.count({ 1, 2, x = 3 }) end,
+    getKeys_n = function() return #table.getKeys({ a = 1, b = 2, 3 }) end,
+    reverse = function() return table.reverse({ 1, 2, 3 }) end,
+    flip = function() return table.flip({ "a", "b" }) end,
+    hasValue = function() return table.hasValue({ 1, "2" }, 2), table.hasValue({ 1, "2" }, "2") end,
+    keyFromValue = function() return table.keyFromValue({ a = 5 }, 5) end,
+    isSequential = function() return table.isSequential({ 1, 2, 3 }), table.isSequential({ 1, nil, 3 }), table.isSequential({ x = 1 }) end,
+    isEmpty = function() return table.isEmpty({}), table.isEmpty({ x = false }) end,
+    add = function() local t = { 1 } table.add(t, { 2, 3 }) return t end,
+    copy_vec = function() local c = table.copy({ v = Vector(1, 2, 3) }) return c.v.x, type(c.v) end,
+    sortByMember = function() local t = { { n = 2 }, { n = 1 }, { n = 3 } } table.sortByMember(t, "n", true) return t[1].n, t[3].n end,
+    sortDesc = function() local t = { 3, 1, 2 } table.sortDesc(t) return t end,
+    lowerKeyNames = function() return table.lowerKeyNames({ ABC = 1 }) end,
+    collapseKeyValue = function() return table.collapseKeyValue({ { Key = "a", Value = 1 } }) end,
+    clearKeys = function() return table.clearKeys({ a = 5, b = 6 }) end,
+    toString = function() return table.toString and table.toString({ 1, "a" }, "n", false) end,
+    inherit = function() local t = table.inherit({}, { x = 1 }) return t.x, t.BaseClass ~= nil end,
+    removeByValue = function() local t = { 1, 2, 3 } table.removeByValue(t, 2) return t end,
+    getWinningKey = function() return table.getWinningKey({ a = 1, b = 5, c = 2 }) end,
+    member_sortedPairs = function() local o = {} for k, v in SortedPairs({ c = 1, a = 2, b = 3 }) do o[#o + 1] = k end return table.concat(o) end,
+}
+local names = {}
+for k in pairs(T) do names[#names + 1] = k end
+table.sort(names)
+local out, n = {}, 0
+for _, k in ipairs(names) do
+    out[k] = run(T[k])
+    n = n + 1
+    if n % 15 == 0 then print("STD " .. json.encode(out)) out = {} end
+end
+print("STD " .. json.encode(out))
+print("STDDONE " .. n)

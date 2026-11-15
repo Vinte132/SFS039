@@ -66,7 +66,8 @@ VMeta.__div = function(a, b)
   return V(a.x / b.x, a.y / b.y, a.z / b.z)
 end
 VMeta.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end
-VMeta.__tostring = function(a) return fmt("%g %g %g", a.x, a.y, a.z) end
+-- SF: table.concat(a, " ", 1, 3) = Lua number format (%.14g), not %g
+VMeta.__tostring = function(a) return a.x .. " " .. a.y .. " " .. a.z end
 VMeta.__tojson = function(a) return { a.x, a.y, a.z } end
 
 function VM.clone(a) return V(a.x, a.y, a.z) end
@@ -128,7 +129,7 @@ AMeta.__mul = function(a, b)
 end
 AMeta.__div = function(a, b) if type(b) == "number" then return A(a.p / b, a.y / b, a.r / b) end return A(a.p / b.p, a.y / b.y, a.r / b.r) end
 AMeta.__eq = function(a, b) return a.p == b.p and a.y == b.y and a.r == b.r end
-AMeta.__tostring = function(a) return fmt("%g %g %g", a.p, a.y, a.r) end
+AMeta.__tostring = function(a) return a.p .. " " .. a.y .. " " .. a.r end
 AMeta.__tojson = function(a) return { a.p, a.y, a.r } end
 
 -- basis vectors of an angle (Source AngleVectors): forward, right, up
@@ -226,7 +227,7 @@ CMeta.__mul = function(a, b)
 end
 CMeta.__div = function(a, b) if type(b) == "number" then return C(a.r / b, a.g / b, a.b / b, a.a / b) end return C(a.r / b.r, a.g / b.g, a.b / b.b, a.a / b.a) end
 CMeta.__eq = function(a, b) return a.r == b.r and a.g == b.g and a.b == b.b and a.a == b.a end
-CMeta.__tostring = function(c) return fmt("%g %g %g %g", c.r, c.g, c.b, c.a) end
+CMeta.__tostring = function(c) return c.r .. " " .. c.g .. " " .. c.b .. " " .. c.a end
 CMeta.__concat = function(a, b) return tostring(a) .. tostring(b) end
 CMeta.__tojson = function(c) return { c.r, c.g, c.b, c.a } end
 function CM.clone(c) return C(c.r, c.g, c.b, c.a) end

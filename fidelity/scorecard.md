@@ -12,6 +12,7 @@ Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1500 µ
 | Bones | **real data** (838 models) | gdtest: gman_high 70 bones, head = 6, sim = game | bone positions still approximate |
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
+| string / math / table libraries | **real GMod + SF code** | stdlib_probe 70/70 | — |
 | pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
 | Map geometry (gm_graveltown, public) | **real mesh + terrain + static props + brush entities** | map_probe on public server: 319/324 ground, 16/16 walls | doors move (static in sim) |
 | Map geometry (gm_flatgrass) | **real mesh, opt-in** `world.map` | map_probe in user's game: 324/324 ground, 16/16 walls | map entities, static props |

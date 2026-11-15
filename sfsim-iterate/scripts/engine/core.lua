@@ -275,7 +275,7 @@ function S.call(inst, label, fn, ...)
   local t0
   if outer then
     t0 = clock(); inst.callStart = t0; inst.charge = 0
-    if R.cfg.cpu_hook ~= false then debug.sethook(cpuHook, "", 20000) end
+    if R.cfg.cpu_hook ~= false then debug.sethook(cpuHook, "", R.cfg.cpu_hook_count or 20000) end
   end
   local res = { xpcall(fn, errHandler, ...) }
   inst.depth = inst.depth - 1

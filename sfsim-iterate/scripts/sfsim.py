@@ -12,6 +12,7 @@
   sfsim.py lua                                                        (which Lua is used; builds LuaJIT if missing)
   sfsim.py selftest
   sfsim.py build-api <StarfallEx>/lua/starfall                        (regenerate the API index from SF source)
+  sfsim.py cpu-profile <name> <cpu_probe output.txt> [--quota us]      (measured CPU costs of a game environment)
   sfsim.py import-dump [garrysmod/data/sfsim_dump]                    (real model sizes/mass/bones + asset lists from GMod)
 
 CHIP is a .txt file (its folder is the starfall root for --@include) or a folder containing main.txt.
@@ -753,11 +754,73 @@ def cmd_import_dump(args):
                     for k in range(1, len(v) - 1):
                         f.write(" ".join(num(c) for c in v[0] + v[k] + v[k + 1]) + " %d\n" % flag)
                         n += 1
+        if mp.get("bounds"):
+            with open(os.path.join(out, "map_%s.bounds" % name), "w") as f:
+                f.write(" ".join(num(c) for c in mp["bounds"]) + "\n")
         stale = os.path.join(out, "map_%s.json" % name)
         if os.path.exists(stale):
             os.remove(stale)
         done.append("map %s: %d triangles (scenario: \"world\": {\"map\": \"%s\"})" % (name, n, name))
     print("import-dump -> %s\n  " % out + "\n  ".join(done))
+    return 0
+
+
+CPU_LUA_TESTS = ["lua_arith", "lua_table_rw", "lua_closure_call", "math_sin", "bit_band", "Vector_new", "Vector_add", "Vector_mul",
+                 "Vector_getLength", "Vector_dot", "Vector_getNormalized", "Vector_index", "Angle_new", "Angle_getForward",
+                 "string_format", "table_insert"]
+CPU_CHARGED = {"Entity_getPos": "Entity.getPos", "Entity_getAngles": "Entity.getAngles", "Entity_localToWorld": "Entity.localToWorld",
+               "Entity_getVelocity": "Entity.getVelocity", "Entity_getClass": "Entity.getClass", "Holo_setPos": "Hologram.setPos",
+               "Holo_setAngles": "Hologram.setAngles", "Holo_setColor": "Hologram.setColor", "physobj_getMass": "PhysObj.getMass",
+               "find_inSphere": "find.inSphere", "find_byClass": "find.byClass", "trace_line": "trace.line", "trace_hull": "trace.hull",
+               "json_encode": "json.encode", "localToWorld": "builtins.localToWorld", "isValid": "builtins.isValid",
+               "timer_curtime": "timer.curtime", "prop_create": "prop.create", "holo_create": "hologram.create"}
+
+
+def cmd_cpu_profile(args):
+    """Build engine/gamedata/cpu_<name>.json from cpu_probe.txt output measured in game."""
+    import statistics
+    game = {}
+    with open(args.probe_output, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith("CPU {"):
+                game.update(json.loads(line[4:]))
+    if not game:
+        sys.exit("no 'CPU {...}' lines in " + args.probe_output)
+    probe = os.path.join(os.path.dirname(HERE), "..", "chips", "fidelity_probes", "cpu_probe.txt")
+    probe = args.probe or os.path.normpath(probe)
+    runs = []
+    with tempfile.TemporaryDirectory() as td:
+        scen = os.path.join(td, "s.json")
+        with open(scen, "w") as f:
+            json.dump({"duration": 27, "capture": False, "engine_costs": False, "cpu_profile": False, "cpu_scale": 1}, f)
+        for i in range(args.runs):
+            out = os.path.join(td, "o%d" % i)
+            subprocess.run([sys.executable, os.path.join(HERE, "sfsim.py"), "run", probe, "-s", scen, "--no-story", "-o", out],
+                           capture_output=True, text=True, timeout=300)
+            rep = json.load(open(os.path.join(out, "report.json")))
+            r = {}
+            for p in rep["prints"]:
+                m = p[2] if isinstance(p, list) else p
+                if m.startswith("CPU {"):
+                    r.update(json.loads(m[4:]))
+            runs.append(r)
+    sim = {k: statistics.median(r[k] for r in runs if k in r) for k in game if any(k in r for r in runs)}
+    ratios = [game[k] / sim[k] for k in CPU_LUA_TESTS if k in game and sim.get(k, 0) > 0.003]
+    scale = round(statistics.median(ratios), 3)
+    charges = {}
+    for t, key in CPU_CHARGED.items():
+        if t in game and t in sim:
+            charges[key] = round(game[t] - scale * sim[t], 4)
+    prof = {"name": args.name, "lua_scale": scale, "charges": charges, "source": os.path.basename(args.probe_output),
+            "game_us": game, "sim_us": {k: round(v, 4) for k, v in sim.items()}}
+    if args.quota:
+        prof["quota_us"] = args.quota
+    out = os.path.join(HERE, "engine", "gamedata", "cpu_%s.json" % args.name)
+    with open(out, "w") as f:
+        json.dump(prof, f, indent=1, sort_keys=True)
+    print("cpu-profile %s -> %s\n  lua_scale %.2f (median of %d Lua tests)\n  %d charged functions%s" % (
+        args.name, out, scale, len(ratios), len(charges), ("\n  quota %dus" % args.quota) if args.quota else ""))
     return 0
 
 
@@ -809,6 +872,8 @@ def main():
     sp.add_parser("lua").set_defaults(fn=cmd_lua)
     sp.add_parser("selftest").set_defaults(fn=cmd_selftest)
     p = sp.add_parser("build-api"); p.add_argument("sfdir"); p.set_defaults(fn=cmd_build_api)
+    p = sp.add_parser("cpu-profile"); p.add_argument("name"); p.add_argument("probe_output"); p.add_argument("--quota", type=int, help="server CPU quota in us")
+    p.add_argument("--runs", type=int, default=3); p.add_argument("--probe"); p.set_defaults(fn=cmd_cpu_profile)
     p = sp.add_parser("import-dump"); p.add_argument("dumpdir", nargs="?", default="~/gmodds/garrysmod/data/sfsim_dump"); p.set_defaults(fn=cmd_import_dump)
     import story
     story.add_parser(sp)

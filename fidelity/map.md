@@ -16,8 +16,8 @@ to the main floor (z -12800); sky walls at ±15360.
 
 | Check (`chips/fidelity_probes/map_probe.txt`) | Result |
 |---|---|
-| Public server, chip at (-669, -333): 324 ground heights | 324/324 match (within 1 u) |
-| Public server: 16 wall distances | all within 0.1 u |
+| User's game (singleplayer), chip at (-669, -333): 324 ground heights | 324/324 match (within 1 u) |
+| User's game: 16 wall distances | all within 0.1 u |
 | Local server, chip at (0, 0) | 320/324 ground heights (the rest: harness chip is not solid) |
 | Cube sliding off the 512 u ledge (physics_probe "ledge") | path within 0.5 u until landing; final x 770 vs 811 (game bounces more) |
 

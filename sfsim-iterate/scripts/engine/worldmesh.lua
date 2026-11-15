@@ -37,7 +37,10 @@ local function load(name)
       end
     end
   end
-  local m = { tris = tris, x0 = bx1, y0 = by1, nx = floor((bx2 - bx1) / CELL) + 1, ny = floor((by2 - by1) / CELL) + 1, cells = {} }
+  local bf = io.open(S.DIR .. "gamedata/map_" .. name .. ".bounds", "rb")
+  local wb
+  if bf then wb = {} for n in bf:read("*a"):gmatch("%S+") do wb[#wb + 1] = tonumber(n) end bf:close() end
+  local m = { wb = wb, tris = tris, x0 = bx1, y0 = by1, nx = floor((bx2 - bx1) / CELL) + 1, ny = floor((by2 - by1) / CELL) + 1, cells = {} }
   for i, t in ipairs(tris) do
     for cy = floor((t[14] - m.y0) / CELL), floor((t[17] - m.y0) / CELL) do
       for cx = floor((t[13] - m.x0) / CELL), floor((t[16] - m.x0) / CELL) do
@@ -51,6 +54,8 @@ local function load(name)
   cache[name] = m
   return m
 end
+
+function WM.preload(name) load(type(name) == "string" and name or "gm_flatgrass") end
 
 -- current run's mesh + z offset (nil when the scenario has no map)
 local function cur()
@@ -157,6 +162,44 @@ function WM.trace(sx, sy, sz, dx, dy, dz, hmn, hmx, steepOnly)
     walk(m, sx, sy, dx, dy, test)
   end
   if bn then return best, bn[1], bn[2], bn[3], bn[4] == true end
+end
+
+-- first face straight up/down from a map point: returns its raw (into-solid) normal z, or nil
+local function vertHit(m, x, y, z, dir)
+  local c = m.cells[floor((y - m.y0) / CELL) * m.nx + floor((x - m.x0) / CELL)]
+  if not c then return nil end
+  local best, bnz
+  for _, i in ipairs(c) do
+    local t = m.tris[i]
+    local f = rayTri(t, x, y, z, 0, 0, dir * 1e5)
+    if f and (not best or f < best) then best, bnz = f, t[12] end
+  end
+  return bnz
+end
+
+-- open air (0) or solid/void (1) at a run-coordinate point. Brush faces wind clockwise, so the raw
+-- normal points into the solid: from open air, the face above has normal +z and the face below -z.
+function WM.contents(x, y, z)
+  local m, off = cur()
+  if not m then return nil end
+  z = z - off
+  local up, down = vertHit(m, x, y, z, 1), vertHit(m, x, y, z, -1)
+  if up and down and up > 0 and down < 0 then return 0 end
+  return 1
+end
+
+-- map bounds in run coordinates
+function WM.bounds()
+  local m, off = cur()
+  if not m then return nil end
+  if not m.bz and m.wb and #m.wb == 6 then m.bz = m.wb end
+  if not m.bz then
+    local z1, z2, x2, y2 = huge, -huge, -huge, -huge
+    for _, t in ipairs(m.tris) do z1, z2 = min(z1, t[15]), max(z2, t[18]) x2, y2 = max(x2, t[16]), max(y2, t[17]) end
+    m.bz = { m.x0, m.y0, z1, x2, y2, z2 }
+  end
+  local b = m.bz
+  return b[1], b[2], b[3] + off, b[4], b[5], b[6] + off
 end
 
 -- highest upward-facing surface at (x,y) below height zTop (map coordinates)

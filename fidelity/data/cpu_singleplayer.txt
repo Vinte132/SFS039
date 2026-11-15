@@ -1,0 +1,4 @@
+CPU {"localToWorld":5.4292,"trace_hull":15.792,"Entity_getPos":2.6432,"Vector_mul":0.9109,"Vector_new":1.4217,"Holo_setAngles":13.0505,"Vector_dot":0.9978,"Holo_setPos":17.2515,"Entity_getClass":1.9743,"Holo_getPos":3.9529,"Angle_new":1.2158,"table_insert":0.8678}
+CPU {"Entity_localToWorld":4.8906,"string_format":1.5944,"find_inSphere":58.311,"Vector_index":0.7491,"bit_band":0.2988,"json_encode":120.1627,"Vector_add":0.8045,"Holo_setColor":22.3739,"Entity_getVelocity":3.1458,"trace_line":12.2583,"physobj_getMass":6.206,"isValid":1.664}
+CPU {"Vector_getNormalized":1.4516,"lua_table_rw":0.4751,"lua_closure_call":0.4312,"lua_arith":0.4316,"timer_curtime":0.4445,"find_byClass":11.0237,"Vector_getLength":1.1426,"Entity_getAngles":3.0096,"math_sin":0.3945,"loop_empty":0.1832,"Angle_getForward":3.011}
+CPUDONE cpuMax=0.0049999998882413

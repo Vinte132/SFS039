@@ -1,0 +1,116 @@
+--@name Fidelity CPU probe
+--@author sfsim
+--@server
+-- Microseconds per call of common StarfallEx functions, in the engine this runs in.
+-- One test per 0.2 s (keeps the average far under the quota). Each test: N calls, minus an
+-- empty loop of the same shape. Output: "CPU <json>" lines {name = us per call}, then "CPUDONE".
+-- Safe on public servers: at most 41 holograms and 9 frozen props for ~3 s, all removed at the end.
+
+local base = chip():getPos()
+local me = chip()
+local holo = hologram.create(base + Vector(0, 0, 40), Angle(), "models/holograms/cube.mdl")
+local prp = prop.create(base + Vector(60, 0, 30), Angle(), "models/props_junk/wood_crate001a.mdl", true)
+local V1, A1 = Vector(1, 2, 3), Angle(10, 20, 30)
+local tbl = {}
+local function noop() end
+
+local TESTS = {
+    -- name, N, function(i)
+    { "loop_empty",       4000, function(i) end },
+    { "lua_arith",        4000, function(i) local x = i * 3 + 7 / (i + 1) - i % 5 end },
+    { "lua_table_rw",     4000, function(i) tbl[i % 64 + 1] = i local y = tbl[(i + 1) % 64 + 1] end },
+    { "lua_closure_call", 4000, function(i) noop(i, i) end },
+    { "Vector_new",       3000, function(i) local v = Vector(i, 0, 0) end },
+    { "Vector_add",       3000, function(i) local v = V1 + V1 end },
+    { "Vector_mul",       3000, function(i) local v = V1 * 2 end },
+    { "Vector_getLength", 3000, function(i) local l = V1:getLength() end },
+    { "Vector_dot",       3000, function(i) local d = V1:dot(V1) end },
+    { "Vector_getNormalized", 3000, function(i) local v = V1:getNormalized() end },
+    { "Vector_index",     3000, function(i) local x = V1.x + V1[2] end },
+    { "Angle_new",        3000, function(i) local a = Angle(0, i, 0) end },
+    { "Angle_getForward", 3000, function(i) local f = A1:getForward() end },
+    { "localToWorld",     2000, function(i) local p, a = localToWorld(V1, A1, V1, A1) end },
+    { "math_sin",         4000, function(i) local s = math.sin(i) end },
+    { "string_format",    2000, function(i) local s = string.format("%d:%0.2f", i, i * 0.5) end },
+    { "table_insert",     3000, function(i) local t = {} table.insert(t, i) end },
+    { "timer_curtime",    3000, function(i) local t = timer.curtime() end },
+    { "isValid",          3000, function(i) local b = isValid(me) end },
+    { "Entity_getPos",    3000, function(i) local p = me:getPos() end },
+    { "Entity_getAngles", 3000, function(i) local a = me:getAngles() end },
+    { "Entity_localToWorld", 2000, function(i) local p = me:localToWorld(V1) end },
+    { "Entity_getVelocity", 2000, function(i) local v = prp:getVelocity() end },
+    { "Entity_getClass",  2000, function(i) local c = prp:getClass() end },
+    { "Holo_setPos",      1500, function(i) holo:setPos(base + Vector(0, 0, 40 + i % 10)) end },
+    { "Holo_setAngles",   1500, function(i) holo:setAngles(Angle(0, i % 360, 0)) end },
+    { "Holo_setColor",    1500, function(i) holo:setColor(Color(i % 255, 0, 0)) end },
+    { "Holo_getPos",      2000, function(i) local p = holo:getPos() end },
+    { "find_inSphere",     300, function(i) local t = find.inSphere(base, 300) end },
+    { "find_byClass",      300, function(i) local t = find.byClass("prop_physics") end },
+    { "trace_line",        600, function(i) local t = trace.line(base + Vector(0, 0, 100), base + Vector(i % 50, 0, -100)) end },
+    { "trace_hull",        400, function(i) local t = trace.hull(base + Vector(0, 0, 100), base + Vector(0, 0, -100), Vector(-8, -8, 0), Vector(8, 8, 8)) end },
+    { "json_encode",       400, function(i) local s = json.encode({ 1, 2, 3, a = i }) end },
+    { "bit_band",         4000, function(i) local b = bit.band(i, 255) end },
+    { "physobj_getMass",  2000, function(i) local m = prp:getPhysicsObject():getMass() end },
+}
+
+local results, k = {}, 0
+local function run(T)
+    local N, f = T[2], T[3]
+    local t0 = timer.systime()
+    for i = 1, N do f(i) end
+    local t1 = timer.systime()
+    for i = 1, N do noop(i) end
+    local t2 = timer.systime()
+    return ((t1 - t0) - (t2 - t1)) / N * 1e6
+end
+
+-- every test runs 3 times (spread over time); the median is reported
+local ROUNDS = 3
+local samples = {}
+timer.create("cpuprobe", 0.2, #TESTS * ROUNDS, function()
+    k = k + 1
+    local ti = (k - 1) % #TESTS + 1
+    local T = TESTS[ti]
+    samples[T[1]] = samples[T[1]] or {}
+    table.insert(samples[T[1]], run(T))
+    if k == #TESTS * ROUNDS then
+        local out, n = {}, 0
+        for name, s in pairs(samples) do
+            table.sort(s)
+            out[name] = math.round(s[math.ceil(#s / 2)], 4)
+            n = n + 1
+            if n % 12 == 0 then print("CPU " .. json.encode(out)) out = {} end
+        end
+        print("CPU " .. json.encode(out))
+        if isValid(holo) then holo:remove() end
+        if isValid(prp) then prp:remove() end
+        timer.simple(0.5, spawnTests)
+    end
+end)
+
+-- spawn costs: one create per call, timed alone (prop burst: 4, then 4/s)
+function spawnTests()
+    local pt, ht, made = {}, {}, {}
+    local n = 0
+    timer.create("cpuspawn", 0.35, 8, function()
+        n = n + 1
+        local t0 = timer.systime()
+        local p = prop.create(base + Vector(80 + n * 50, 80, 30), Angle(), "models/props_junk/wood_crate001a.mdl", true)
+        local t1 = timer.systime()
+        made[#made + 1] = p
+        table.insert(pt, (t1 - t0) * 1e6)
+        for k = 1, 5 do
+            local t2 = timer.systime()
+            local h = hologram.create(base + Vector(k * 10, -80, 30 + n * 5), Angle(), "models/holograms/cube.mdl")
+            local t3 = timer.systime()
+            made[#made + 1] = h
+            table.insert(ht, (t3 - t2) * 1e6)
+        end
+        if n == 8 then
+            table.sort(pt) table.sort(ht)
+            print("CPU " .. json.encode({ prop_create = math.round(pt[math.ceil(#pt / 2)], 2), holo_create = math.round(ht[math.ceil(#ht / 2)], 2) }))
+            print("CPUDONE cpuMax=" .. cpuMax())
+            for _, e in ipairs(made) do if isValid(e) then e:remove() end end
+        end
+    end)
+end

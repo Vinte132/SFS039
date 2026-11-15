@@ -9,6 +9,7 @@ dofile(DIR .. "render.lua")(S)
 dofile(DIR .. "rules.lua")(S)
 dofile(DIR .. "worldmesh.lua")(S)
 dofile(DIR .. "sim.lua")(S)
+dofile(DIR .. "cpuprofile.lua")(S)
 local J = S.J
 do
   local f = io.open(DIR .. "sfapi_meta.json")
@@ -23,6 +24,11 @@ if not mode or not jobPath then
   os.exit(2)
 end
 local job = S.prepareJob(J.decode(readFile(jobPath)))
+if job.jit == false and jit then jit.off() end
+S.GD.preload()
+if job.world and job.world.map then S.WM.preload(job.world.map) end
+-- one hidden warm-up run: sfsim's own first-time work (type tables, JIT warm-up) must not count as chip CPU
+if job.warmup ~= false then pcall(S.execute, job, job.variant) end
 
 local function compact(rep, i)
   local e1 = rep.errors[1]

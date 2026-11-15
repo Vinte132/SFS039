@@ -265,7 +265,8 @@ function parts.map()
 		-- displacements (terrain) aren't brush surfaces and have no Lua geometry API: sample them
 		-- top-down and keep only the points whose trace hit a displacement
 		local disp = heightfield(world, true)
-		write("map", { map = game.GetMap(), source = "brush", polys = polys, polys_nodraw = nodraw, polys_sky = sky, skipped = skipped, disp_heights = disp })
+		write("map", { map = game.GetMap(), source = "brush", polys = polys, polys_nodraw = nodraw, polys_sky = sky, skipped = skipped, disp_heights = disp,
+			bounds = (function() local a, b = world:GetModelBounds() return a and { a.x, a.y, a.z, b.x, b.y, b.z } end)() })
 		return
 	end
 	write("map", { map = game.GetMap(), source = "heightfield", heights = heightfield(world, false) })

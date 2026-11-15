@@ -335,7 +335,23 @@ function E.getMassCenter(self) return E.obbCenter(self) end
 function E.getMassCenterW(self) return E.obbCenterW(self) end
 function E.getBoundingRadius(self) local x1, y1, z1, x2, y2, z2 = obb(getent(self)) return sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2 + (z2 - z1) ^ 2) / 2 end
 E.getModelRadius = E.getBoundingRadius
-function E.getModelBounds(self) local e = getent(self) local b = e.bounds return V(b[1], b[2], b[3]), V(b[4], b[5], b[6]) end
+-- PVS: with a real map, two points see each other when both are in the map's open air (exact for open
+-- maps like gm_flatgrass; rooms sealed by walls would need the BSP's visibility data). No map: stub.
+function E.testPVS(self, other)
+  local e = getent(self, "testPVS")
+  local p = W2R[other] and wpos(W2R[other]) or other
+  if not S.WM.cur() or not isV(p) then S.unsim("Entity:testPVS") return false end
+  local ep = wpos(e)
+  return S.WM.contents(ep.x, ep.y, ep.z + 40) == 0 and S.WM.contents(p.x, p.y, p.z) == 0
+end
+function E.getModelBounds(self)
+  local e = getent(self)
+  if e.isWorld then
+    local x1, y1, z1, x2, y2, z2 = S.WM.bounds()
+    if x1 then return V(x1, y1, z1), V(x2, y2, z2) end
+  end
+  local b = e.bounds return V(b[1], b[2], b[3]), V(b[4], b[5], b[6])
+end
 E.getCollisionBounds = E.getModelBounds
 function E.worldSpaceAABB(self)
   local e = getent(self) local p, a = wpos(e) local x1, y1, z1, x2, y2, z2 = obb(e)
@@ -594,6 +610,7 @@ local HOLO_COST = {
 }
 S.HOLO_COST = HOLO_COST
 local function holoCharge(e, name, a, b, c, d)
+  if R.noHoloCharge then return end -- a CPU profile charges these setters
   local cost = HOLO_COST[name]
   if not cost then return end
   local last = e._set
@@ -854,7 +871,12 @@ function TR.intersectRayWithPlane(o, d, po, pn)
   if t < 0 then return nil end
   return o + d * t
 end
-function TR.pointContents(p) if p.z < S.groundZ() then return 1 end return 0 end
+function TR.pointContents(p)
+  ckV(p, 1, "pointContents")
+  local c = S.WM.contents(p.x, p.y, p.z)   -- real map: void and brushes are CONTENTS_SOLID
+  if c then return c end
+  if p.z < S.groundZ() then return 1 end return 0
+end
 -- util.AimVector: inverse of the screen projection (same 4:3 fov rule as S.focal; GMod's C++ isn't public)
 function TR.aimVector(ang, fov, x, y, w, h)
   local k = S.focal(fov, h)
@@ -911,7 +933,8 @@ function F.playerBySteamID64(id) for _, p in ipairs(R.players) do if p.steamid64
 local TM = lib("timer")
 function TM.curtime() return R.t end
 function TM.realtime() return R.t end
-function TM.systime() return R.t end
+-- GMod SysTime is a real clock: inside a call it moves forward with the chip's own CPU use (scaled + charges)
+function TM.systime() local inst = S.cur return R.t + (inst and S.liveTick(inst) or 0) end
 function TM.frametime() local inst = S.cur return inst.isServer and R.dtServer or R.dtClient end
 local function timerLimit(inst)
   local n = 0 for _, t in ipairs(inst.timers) do if not t.removed then n = n + 1 end end
@@ -1231,6 +1254,7 @@ function B.entity(i) ck(i, "number", 1, "entity") local e = R.ents[i] if e and v
 function B.isValid(x) if x == nil then return false end local e = W2R[x] if e then return e.valid == true end if realtype(x) == "table" and x.isValid then local ok, r = pcall(x.isValid, x) return ok and r end return false end
 local clock = os.clock
 local function liveTick(inst) return inst.cpuTick + (inst.callStart and ((clock() - inst.callStart) * R.cpuScale + (inst.charge or 0)) or 0) end
+S.liveTick = liveTick
 function B.cpuUsed() return liveTick(S.cur) end
 function B.cpuAverage() local inst = S.cur return inst.cpuAvg + (liveTick(inst) - inst.cpuAvg) / R.cpuN end
 function B.cpuTotalUsed() local s = 0 for _, i in ipairs(R.instances) do s = s + i.cpuTick end return s end

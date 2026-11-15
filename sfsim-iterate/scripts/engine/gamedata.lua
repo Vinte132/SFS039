@@ -42,6 +42,14 @@ local function normModel(m) return ((m or ""):lower():gsub("\\", "/")) end
 
 function GD.loaded() return modelTable() ~= nil end
 
+-- load everything up front, outside chip calls (lazy loading inside a call was charged as chip CPU)
+function GD.preload()
+  modelTable()
+  for _, k in ipairs({ "models", "materials", "sounds", "soundscripts" }) do set(k) end
+  GD.bones("")
+  GD.surface("default")
+end
+
 -- real record for a model: { x1,y1,z1,x2,y2,z2, mass=, mat= } or nil
 function GD.model(m)
   local t = modelTable()

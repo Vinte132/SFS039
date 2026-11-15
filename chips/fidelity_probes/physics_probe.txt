@@ -1,4 +1,4 @@
---@name Fidelity: physics probe
+--@name Fidelity physics probe
 --@author sfsim
 --@server
 -- Runs the same physics tests in sfsim and in GMod. Prints one "PHYS <json>" line per test.

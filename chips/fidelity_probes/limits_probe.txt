@@ -1,4 +1,4 @@
---@name Fidelity: limits probe
+--@name Fidelity limits probe
 --@author sfsim
 --@server
 -- Place once on the server. It prints the real server limits as one line.

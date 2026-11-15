@@ -13,11 +13,11 @@ Run in game: `python3 ~/gmodds/sftest.py <probe> --seconds 6`. Run in sim: `sfsi
 | Entity:setVelocity on a prop | **no effect** | moved the prop | no effect + warning; PhysObj:setVelocity works |
 | Prop→NPC impact damage | Source step table 5/10/50/100/500 (zombie mass 100) | 0.5·m·v²/75000 (10–50× too high) | Source rule, c=0.8; 8/8 lanes within one step, 6/8 exact |
 
-Impact lanes (crate 30 kg, cube 64 kg, zombie mass 100), two game runs:
+Impact lanes (crate 30 kg, cube 64 kg, zombie mass 100). Run 1: local server. Run 2: public server (same results within one step):
 
 | Throw | Game run 1 | Game run 2 | sfsim now |
 |---|---|---|---|
-| crate 300 | 0 | – | 0 |
+| crate 300 | 0 | 0 | 0 |
 | crate 500 | 0 | 0 | 0 |
 | crate 800 | 5 | 5 | 5 |
 | crate 1200 | 15 (5+10) | 15 (5+10) | 10 |

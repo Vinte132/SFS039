@@ -1,11 +1,12 @@
 # sfsim fidelity scorecard
 
 Reference: local GMod server (`~/gmodds`), StarfallEx de7b8e1 (2026-11-08), GMod 2026.09.17, gm_flatgrass, 66.7 tick.
-Public server: limits = defaults (client cvarlist, not proven), version and map NOT PINNED.
+Public server (measured 2026-11-15 with limits_probe): limits = StarfallEx defaults, map gm_flatgrass, 66.7 tick — same as the local server.
+Still not pinned: StarfallEx version; public server addons (it runs at least a Custom Chat addon).
 
 | Area | Status | Evidence | Next |
 |---|---|---|---|
-| sf_* limits | match (defaults) | client cvarlist = local defaults | run `chips/fidelity_probes/limits_probe.txt` on public server |
+| sf_* limits, map, tick | **match (measured on public server)** | limits_probe SFLIMITS line = local server | — |
 | Model bounds | **real data** (6614 models) | gdtest: oildrum 29x29x45.56 sim = game | — |
 | Model mass / surface material | **real data** (5465 models) | gdtest: oildrum 30 kg sim = game | — |
 | Bones | **real data** (838 models) | gdtest: gman_high 70 bones, head = 6, sim = game | bone positions still approximate |

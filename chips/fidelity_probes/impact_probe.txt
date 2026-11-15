@@ -1,4 +1,4 @@
---@name Fidelity: impact damage probe
+--@name Fidelity impact damage probe
 --@author sfsim
 --@server
 -- Throws props at NPCs at known speeds and prints the real damage of every hit.

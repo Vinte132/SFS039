@@ -1,0 +1,53 @@
+{
+ "duration": 10,
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -6,
+    -32,
+    0
+   ],
+   "maxs": [
+    6,
+    32,
+    46
+   ]
+  }
+ },
+ "cfg": {
+  "wallGapDeg": 60
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "/um wall 300 gap"
+  }
+ ],
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if abs(math.deg(math.atan2(e.pos.y,e.pos.x))) < 25 then return false end end return true end)()"
+  ]
+ }
+}

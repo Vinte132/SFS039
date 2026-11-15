@@ -1,0 +1,95 @@
+{
+ "duration": 8,
+ "players": 2,
+ "resolution": [
+  1280,
+  720
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -6,
+    -32,
+    0
+   ],
+   "maxs": [
+    6,
+    32,
+    46
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    146,
+    373
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.3,
+   "cursor": [
+    673,
+    513
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.9,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.2,
+   "cursor": [
+    1260,
+    700
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   1.8,
+   4.0
+  ]
+ },
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "no_layout": true,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8"
+  ]
+ }
+}

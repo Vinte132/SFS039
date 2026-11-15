@@ -1,0 +1,54 @@
+{
+ "duration": 10,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -6,
+    -32,
+    0
+   ],
+   "maxs": [
+    6,
+    32,
+    46
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "/um wall 300"
+  }
+ ],
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "score": "return (function() local P=(function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)() local n=#P if n==0 then return -1e6 end local err=0 for _,e in ipairs(P) do err=err+abs(Vector(e.pos.x,e.pos.y,0):getLength()-300) end return -err/n - 0.2*cpu end)()",
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if abs(Vector(e.pos.x,e.pos.y,0):getLength()-300) > 15 then return false end end return true end)()",
+   "return (function() local a={} for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do a[#a+1]=math.deg(math.atan2(e.pos.y,e.pos.x))%360 end table.sort(a) if #a<2 then return false end local g=0 for i=1,#a do local d=(a[i%#a+1]-a[i])%360 if d>g then g=d end end return g <= 1.6*360/#a end)()",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if e.vel:getLength() > 1 or abs(e.pos.z) > 2 then return false end end return true end)()"
+  ]
+ }
+}

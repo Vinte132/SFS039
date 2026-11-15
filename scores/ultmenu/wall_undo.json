@@ -1,0 +1,55 @@
+{
+ "duration": 12,
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -6,
+    -32,
+    0
+   ],
+   "maxs": [
+    6,
+    32,
+    46
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "/um wall 200"
+  },
+  {
+   "t": 9,
+   "chat": "/um wall undo"
+  }
+ ],
+ "track": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "track_every": 0.5,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.n) >= 8",
+   "last(track.n) == 0"
+  ]
+ }
+}

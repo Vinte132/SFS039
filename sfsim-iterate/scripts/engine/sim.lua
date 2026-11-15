@@ -296,7 +296,8 @@ local function frictionOf(e, w)
   local sp = S.GD.surface(e.surfmat or "default")
   local sg = S.GD.surface(w.ground_material or "default")
   if not sp and not sg then return FRICTION end
-  return (sp and sp.friction or 0.8) * (sg and sg.friction or 0.8)
+  -- capped at 1.0: measured on the public server, phx_rubbertire2 (5 x 0.8) slides with mu 0.98
+  return min(1, (sp and sp.friction or 0.8) * (sg and sg.friction or 0.8))
 end
 local function physStep(dt)
   local w = R.cfg.world or {}

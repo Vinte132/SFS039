@@ -1,0 +1,101 @@
+{
+ "duration": 9,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    700,
+    100,
+    0
+   ],
+   "health": 10,
+   "owner": "world"
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    1100,
+    -500,
+    0
+   ],
+   "health": 3000,
+   "owner": "world"
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -900,
+    900,
+    0
+   ],
+   "health": 3000,
+   "owner": "world"
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.0,
+   "key": "K",
+   "dur": 1.2
+  }
+ ],
+ "track": {
+  "chunks": "return (function() local n=0 for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model or '','props_debris',1,true) then n=n+1 end end return n end)()",
+  "invis": "return (function() local n=0 for _,e in ipairs(ents) do if e.class=='prop_physics' and not e.visible then n=n+1 end end return n end)()"
+ },
+ "track_every": 0.05,
+ "track_extra": null,
+ "probes": {
+  "kills": "kills",
+  "h2": "npcs[2].health",
+  "h3": "npcs[3].health"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "kills >= 1",
+   "npcs[2].health < 3000",
+   "npcs[3].health < 3000",
+   "maxv(track.invis) == 0",
+   "last(track.chunks) == 0"
+  ]
+ }
+}

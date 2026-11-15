@@ -1,0 +1,59 @@
+{
+ "duration": 6,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": false
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    600,
+    0,
+    0
+   ],
+   "health": 100,
+   "owner": "world"
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "print_contains": [
+   "Press E on G-Man to board"
+  ]
+ }
+}

@@ -1,0 +1,64 @@
+{
+ "duration": 6,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    0,
+    50
+   ],
+   "owner": "world",
+   "frozen": true,
+   "mass": 40
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.6,
+   "key": "H"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "print_contains": [
+   "only lift props you own"
+  ]
+ }
+}

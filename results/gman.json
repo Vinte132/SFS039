@@ -1,0 +1,19 @@
+{
+ "chip": "chips/gman/gman.txt",
+ "bundle": "bundles/gman.txt",
+ "punch_moving_score": 720,
+ "best_cfg": {"punchSlack": 24, "punchCone": 45, "punchMagnet": 260},
+ "tuning": "punch_moving optimizer: 602 runs, 400 passed, plateau of 6/6 hits (720); defaults picked from the middle of the plateau (slack 16-32, cone 40-50, magnet 200-320 all 720). Other v6 tunables kept at spec defaults (no score measures them).",
+ "peak_cpu_pct": {"server": 1.3, "client_owner": 2.6, "client_viewer": 3.8},
+ "holograms_client_peak": {"v5": 121, "v6": 45},
+ "scenarios": {
+  "scores/gman/*.json (9)": "PASS",
+  "chips/gman drive, combo, punch_wall, stress": "PASS (drive.json keeps its pre-existing stale-track WARN)",
+  "extra (chips/gman): beam_world, combo_world, board_refused, lift_notowned, pve_inway": "PASS"
+ },
+ "notes": [
+  "punch_moving needed more than the spec's slack/cone: the zombie walks 50-280 u off the aim line by punch time, so jabs/haymakers now step toward and aim at the nearest NPC in the cone (CFG.punchMagnet, 0 = off) and a jab nudges living targets instead of launching them (haymaker launches).",
+  "sf_check.py / sf_smoke.lua are not in the installed starfallex-chips skill; lint = sfsim static API check (0 warnings) plus runs.",
+  "Effects (particles, effect.create, beamRingPoint, decals) are UNSIMULATED in sfsim: only checked to not error and respect limits."
+ ]
+}

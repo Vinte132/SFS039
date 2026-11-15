@@ -1,15 +1,16 @@
---@name G-Man Ascendant
+--@name G-Man Ascendant v6
 --@author v
 --@shared
 
 --[[
-    G-MAN ASCENDANT  (upgrade of "Walking G-Man - Blue Eyes")
+    G-MAN ASCENDANT v6  (upgrade of "Walking G-Man - Blue Eyes")
     A G-Man with glowing blue eyes that you ride inside, invisible, in a hidden seat
     (your voice and sounds stay with him).
     Real G-Man animations on the ground; superhero poses (solved offline on the real
     gman_high skeleton) in the air, layered with bone manipulation.
 
     BOARD: press E on G-Man or type !gman.   EXIT: E.   !gman here: call him to your aim.
+    !gman debug: hit readout (direct / impact / blocked).   !gman impact: toggle impact props.
 
     W A S D / arrows  move (camera relative)     F       take off / stop flying
     Space    jump (hold = super jump) / climb    Shift   super speed / boost (hold 1 s in flight: hyper, past Mach 1)
@@ -27,12 +28,23 @@
     sonic boom at Mach 1; a super jump clears a ~30-storey building; punches land at the
     fist's full extension with hit-stop, a vapor ring, a shock cone and layered impact.
 
+    v6: crash-proof when players leave, lag-tolerant punches / combo / beams / throws, impact props for
+    NPCs the server's prop protection won't let you damage directly (visible, owned, NPC-only, cleaned up),
+    real-texture particle / engine effects instead of flat hologram primitives.
+
     PERFORMANCE: the owner's client simulates and streams ~40 byte snapshots (25 Hz moving,
     2 Hz idle). Everyone else interpolates (Hermite). The server only relays, moves your
     seat and applies powers. Bone poses are blended as quaternions and only changed bones are sent.
 ]]
 
 local OWNER, CHIP = owner(), chip()
+-- notices to the owner (HUD + console); the server decides when, the client shows the text
+local NOTES = {
+    [1] = "Server prop protection blocks direct hits on NPCs you don't own - thrown props still hurt them",
+    [2] = "You can only lift props you own (this server's prop protection blocks the rest)",
+    [3] = "Press E on G-Man to board (this server blocks !gman seating)",
+    [4] = "No prop can spawn right now: that hit was skipped (prop limit)",
+}
 local CFG = {
     walkSpeed = 80,
     jogSpeed = 230,         -- Ctrl on foot
@@ -67,6 +79,33 @@ local CFG = {
     stare = true,           -- idle G-Man turns his head to look at you
     bonePoses = true,       -- superhero poses via bone manipulation
     sounds = true,
+    -- v6 hits (tuned against scores/gman)
+    punchSlack = 24,        -- u: how far from the fist a body may be and still be hit (lag allowance, plus ping * relative speed)
+    punchCone = 45,         -- deg: cone around the punch direction for picking a target
+    punchMagnet = 260,      -- u: a jab / haymaker steps toward and aims at an NPC this close to the cone (0 = off)
+    comboSlack = 140,       -- u: K combo strike hits its locked NPC if it is this close to where he struck
+    beamHull = 6,           -- u: radius of the eye-beam trace (a thin hull, not a hairline)
+    throwAssistDeg = 8,     -- deg: thrown props aim at an NPC this close to the crosshair
+    throwSpeed = 2200,      -- u/s: thrown prop speed (3500, Source's cap, tunnels through thin hulls)
+    throwDamage = 60,       -- extra direct damage once per NPC a thrown prop reaches (if the server allows it)
+    impactProps = true,     -- blocked NPC hits are delivered by a visible owned prop (NPCs only, never players)
+    impactSpeed = 2000,     -- u/s at full punch strength
+    impactMass = 40,        -- kg: scales the impact damage
+    impactLife = 1.5,       -- s: every impact prop is removed after this
+    beamImpactEvery = 0.6,  -- s: at most one beam impact per target this often
+    impactModel = "models/props_debris/concrete_chunk05g.mdl",
+    beamImpactModel = "models/props_debris/concrete_chunk03a.mdl",
+    debugHits = false,      -- hit readout on the HUD (also: !gman debug)
+    -- v6 effects: real base-game materials (swap here; a missing one falls back to the glow sprite)
+    particles = true,
+    fxMat = {
+        smoke = "particle/particle_smokegrenade",
+        smokeSprite = "particle/smokesprites_%04d", smokeN = 16,
+        spark = "effects/spark", ember = "effects/fire_embers1",
+        glow = "sprites/light_glow02_add", flare = "effects/blueflare1", warp = "particle/warp1_warp",
+        beamCore = "sprites/bluelaser1", beamGlow = "cable/blue_elec",
+        ghost = "models/props_combine/com_shield001a", eyeCore = "models/effects/comball_sphere",
+    },
 }
 
 local msqrt, mabs, mmin, mmax, msin, mcos, matan2, mexp, mpi, mfloor = math.sqrt, math.abs, math.min, math.max, math.sin, math.cos, math.atan2, math.exp, math.pi, math.floor
@@ -118,19 +157,30 @@ local M_GROUND, M_AIR, M_FLY = 0, 1, 2
 if SERVER then
     local last, lastT, driving, seat = nil, 0, false, nil
     local ready, readyList = {}, {}
+    local function alive(e) return e ~= nil and isValid(e) end
+    -- players who finished loading. Anyone who left (a stale wrapper) is dropped every time the list is used,
+    -- so net.send never sees an invalid player.
+    local function getReady()
+        for i = #readyList, 1, -1 do
+            local p = readyList[i]
+            if not alive(p) then ready[p] = nil table.remove(readyList, i) end
+        end
+        return readyList
+    end
     local function rebuildReady()
         readyList = {}
-        for p in pairs(ready) do if isValid(p) then readyList[#readyList + 1] = p else ready[p] = nil end end
+        for p in pairs(ready) do if alive(p) then readyList[#readyList + 1] = p else ready[p] = nil end end
     end
-    local others, othersT = {}, 0
     local function getOthers()
-        local t = curtime()
-        if t > othersT then
-            othersT = t + 2
-            others = {}
-            for _, p in ipairs(readyList) do if p ~= OWNER and isValid(p) then others[#others + 1] = p end end
-        end
-        return others
+        local o = {}
+        for _, p in ipairs(getReady()) do if p ~= OWNER then o[#o + 1] = p end end
+        return o
+    end
+    -- entities a trace must skip: only ones that still exist
+    local function skipList()
+        local s = { OWNER, CHIP }
+        if alive(seat) then s[3] = seat end
+        return s
     end
     local function hidePlayer(on)
         if not isValid(OWNER) then return end
@@ -139,7 +189,7 @@ if SERVER then
         pcall(OWNER.setDrawShadow, OWNER, not on)
     end
     local function sendSeat(target)
-        if not (seat and isValid(seat)) or #target == 0 then return end
+        if not alive(seat) or #target == 0 then return end
         net.start("gm_seat") net.writeEntity(seat) net.writeBool(driving) net.send(target)
     end
     local function makeSeat()
@@ -151,7 +201,7 @@ if SERVER then
         pcall(s.setRenderMode, s, RENDERMODE.TRANSALPHA)
         pcall(s.setDrawShadow, s, false)
         pcall(s.setNocollideAll, s, true)
-        sendSeat(readyList)
+        sendSeat(getReady())
     end
     timer.simple(0.3, makeSeat)
     timer.create("gm_seatcheck", 2, 0, function()
@@ -160,18 +210,21 @@ if SERVER then
     local function setDriving(on)
         driving = on
         hidePlayer(on)
-        rebuildReady()
-        if #readyList > 0 then net.start("gm_drive") net.writeBool(on) net.send(readyList) end
+        local list = getReady()
+        if #list > 0 then net.start("gm_drive") net.writeBool(on) net.send(list) end
     end
     hook.add("ClientInitialized", "gm_init", function(ply)
         ready[ply] = true
         rebuildReady()
-        othersT = 0
         timer.simple(0.3, function()
-            if not isValid(ply) then return end
+            if not alive(ply) then return end
             sendSeat({ ply })
             if last and ply ~= OWNER then net.start("gm_st") writeState(last) net.send(ply) end
         end)
+    end)
+    hook.add("PlayerDisconnected", "gm_gone", function(ply)
+        ready[ply] = nil
+        rebuildReady()
     end)
     hook.add("PlayerEnteredVehicle", "gm_enter", function(ply, veh)
         if not seat or veh ~= seat then return end
@@ -182,8 +235,42 @@ if SERVER then
     hook.add("PlayerLeaveVehicle", "gm_leave", function(ply, veh)
         if seat and veh == seat and ply == OWNER then setDriving(false) end
     end)
-    local function board()
-        if seat and isValid(seat) and not driving then pcall(OWNER.enterVehicle, OWNER, seat) end
+
+    -- ---- notices to the owner (HUD + console), each kind at most once per 10 s
+    local NOTE_T = {}
+    local function note(code)
+        local t = curtime()
+        if (NOTE_T[code] or -99) > t then return end
+        NOTE_T[code] = t + 10
+        print("[gman] " .. NOTES[code])
+        if alive(OWNER) then net.start("gm_note") net.writeUInt(code, 3) net.send(OWNER) end
+    end
+    -- hit counters for the debug readout (toggle: !gman debug)
+    local DBG = { on = CFG.debugHits, direct = 0, impact = 0, blocked = 0, sent = "" }
+    local function sendDbg()
+        if not alive(OWNER) then return end
+        net.start("gm_dbg") net.writeBool(DBG.on) net.writeBool(CFG.impactProps)
+        net.writeUInt(mmin(DBG.direct, 65535), 16) net.writeUInt(mmin(DBG.impact, 65535), 16) net.writeUInt(mmin(DBG.blocked, 65535), 16)
+        net.send(OWNER)
+    end
+    timer.create("gm_dbg", 0.5, 0, function()
+        if not DBG.on then return end
+        local key = DBG.direct .. "/" .. DBG.impact .. "/" .. DBG.blocked
+        if key ~= DBG.sent then DBG.sent = key sendDbg() end
+    end)
+
+    local function board(announce)
+        if not alive(seat) or driving then return end
+        local ok = pcall(OWNER.enterVehicle, OWNER, seat)
+        if announce then
+            timer.simple(0.6, function()
+                if driving or not alive(OWNER) then return end
+                note(3)
+                pcall(enableHud, OWNER, true)             -- so the HUD can show the notice
+                timer.simple(7, function() if not driving then pcall(enableHud, OWNER, false) end end)
+            end)
+        end
+        return ok
     end
     -- E on G-Man: the seat rides inside him, but help out when the use trace misses it
     hook.add("KeyPress", "gm_use", function(ply, key)
@@ -193,18 +280,28 @@ if SERVER then
         local along = dx * aim.x + dy * aim.y + dz * aim.z
         if along < 0 or along > 140 then return end
         local ox, oy, oz = dx - aim.x * along, dy - aim.y * along, dz - aim.z * along
-        if ox * ox + oy * oy + oz * oz < 30 * 30 then board() end
+        if ox * ox + oy * oy + oz * oz < 30 * 30 then board(false) end
     end)
     hook.add("PlayerSay", "gm_chat", function(ply, text)
         if ply ~= OWNER then return end
         local cmd = string.lower(string.trim(text))
         if cmd == "!gman" then
-            board()
+            board(true)
             return ""
         elseif cmd == "!gman here" then
             local eye = OWNER:getShootPos()
-            local tr = trace.line(eye, eye + OWNER:getAimVector() * 5000, { OWNER, CHIP, seat }, MASK.SOLID)
+            local tr = trace.line(eye, eye + OWNER:getAimVector() * 5000, skipList(), MASK.SOLID)
             if tr.Hit then net.start("gm_recall") net.writeVector(tr.HitPos + tr.HitNormal * 2) net.send(OWNER) end
+            return ""
+        elseif cmd == "!gman debug" then
+            DBG.on = not DBG.on
+            DBG.sent = ""
+            sendDbg()
+            return ""
+        elseif cmd == "!gman impact" then
+            CFG.impactProps = not CFG.impactProps
+            sendDbg()
+            print("[gman] impact props " .. (CFG.impactProps and "on" or "off"))
             return ""
         end
     end)
@@ -217,16 +314,16 @@ if SERVER then
         if #t > 0 then net.start("gm_st") writeState(S) net.send(t, true) end
         local now = curtime()
         -- the seat (and you in it) rides inside him: his voice, his sounds, the map around him
-        if seat and isValid(seat) then
+        if alive(seat) then
             pcall(seat.setPos, seat, Vector(S.px, S.py, S.pz - 10))
         end
-        -- ramming at speed: what he flies through gets hit
+        -- ramming at speed: what he flies through gets hit (hurt() with no options: quiet secondary damage)
         local sp2 = S.vx * S.vx + S.vy * S.vy + S.vz * S.vz
         if sp2 > 900 * 900 and now > RAM.t then
             RAM.t = now + 0.1
             local sp = msqrt(sp2)
             for _, v in ipairs(find.inSphere(Vector(S.px, S.py, S.pz), 60)) do
-                if isValid(v) and v ~= OWNER and v ~= seat and (v:isNPC() or v:isPlayer()) then
+                if alive(v) and v ~= OWNER and v ~= seat and (v:isNPC() or v:isPlayer()) then
                     pcall(v.applyDamage, v, sp / 20, OWNER, CHIP, nil, v:getPos())
                     pcall(v.setVelocity, v, Vector(S.vx, S.vy, S.vz + 300) * 0.5)
                 end
@@ -234,9 +331,10 @@ if SERVER then
         end
     end)
 
-    -- ---- powers (only what SF lets the owner touch: own props; damage where the server allows)
+    -- ---- powers (what SF lets the owner touch: own props, damage where the server allows)
     local HELD = { ent = nil }
     local function physPush(e, dx, dy, dz, power)
+        if not alive(e) then return end
         local okp, ph = pcall(e.getPhysicsObject, e)
         if not (okp and ph and ph:isValid()) then return end
         local m = 50
@@ -244,19 +342,179 @@ if SERVER then
         pcall(ph.wake, ph)
         pcall(ph.applyForceCenter, ph, Vector(dx, dy, dz) * (m * power))
     end
-    local function hurt(e, amt, pos)
-        if e == OWNER or e == CHIP or e == seat then return end
-        pcall(e.applyDamage, e, amt, OWNER, CHIP, nil, pos)
+
+    -- geometry helpers --------------------------------------------------------------
+    local function segPointDist(a, b, px, py, pz)
+        local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+        local l2 = dx * dx + dy * dy + dz * dz
+        local u = l2 > 0 and mclamp(((px - a.x) * dx + (py - a.y) * dy + (pz - a.z) * dz) / l2, 0, 1) or 0
+        local cx, cy, cz = a.x + dx * u - px, a.y + dy * u - py, a.z + dz * u - pz
+        return msqrt(cx * cx + cy * cy + cz * cz)
     end
-    local function blast(pos, radius, power, dmg)
+    local function boxDist(px, py, pz, c, hx, hy, hz)
+        local dx, dy, dz = mmax(mabs(px - c.x) - hx, 0), mmax(mabs(py - c.y) - hy, 0), mmax(mabs(pz - c.z) - hz, 0)
+        return msqrt(dx * dx + dy * dy + dz * dz)
+    end
+    -- centre and half extents of a living thing (world-aligned: hulls are upright)
+    local function livingBox(e)
+        local c, s = e:obbCenterW(), e:obbSize()
+        local h = mmax(s.x, s.y) * 0.5
+        return c, h, h, s.z * 0.5
+    end
+    local function angleTo(pos, dir, c)
+        local rx, ry, rz = c.x - pos.x, c.y - pos.y, c.z - pos.z
+        local rl = msqrt(rx * rx + ry * ry + rz * rz)
+        if rl < 1 then return 0, rl end
+        return math.acos(mclamp((rx * dir.x + ry * dir.y + rz * dir.z) / rl, -1, 1)) * DEG, rl
+    end
+    -- policy: impact props are for NPCs only. A player near the line a prop would fly means no impact.
+    local function playerInWay(a, b)
+        for _, p in ipairs(find.allPlayers()) do
+            if alive(p) and p ~= OWNER then
+                local c = p:getPos()
+                if segPointDist(a, b, c.x, c.y, c.z + 36) < 60 then return true end
+            end
+        end
+        return false
+    end
+
+    -- ---- flying props: thrown props (tracked ~2 s) and impact props (removed after impactLife) ------
+    local PROJ = {}
+    local IMPT = {}                                   -- beam impacts: next allowed time per NPC
+    local function slab(o, d, lo, hi, t0, t1)
+        if mabs(d) < 1e-6 then
+            if o < lo or o > hi then return nil end
+            return t0, t1
+        end
+        local a, b = (lo - o) / d, (hi - o) / d
+        if a > b then a, b = b, a end
+        if a > t0 then t0 = a end
+        if b < t1 then t1 = b end
+        if t0 > t1 then return nil end
+        return t0, t1
+    end
+    local hurt                                         -- (defined below; the sweep deals the once-per-NPC throw damage)
+    local function setVel(e, v)
+        pcall(function() local ph = e:getPhysicsObject() ph:wake() ph:setVelocity(v) end)
+    end
+    -- anti-tunnelling: if the prop would pass through an NPC this tick, put it at the contact point
+    -- with its velocity intact so the engine's own collision (and impact damage) happens
+    local function sweepProp(P, dt)
+        local e = P.e
+        local p, v = e:getPos(), e:getVelocity()
+        local sp = v:getLength()
+        if sp < 150 then return end
+        local s = e:obbSize()
+        local r = mclamp(mmax(s.x, s.y, s.z) * 0.5, 4, 30)
+        local len = sp * dt
+        for _, n in ipairs(find.inSphere(p + v * (dt * 0.5), len * 0.5 + 220)) do
+            if alive(n) and n:isNPC() then
+                local c, hx, hy, hz = livingBox(n)
+                local t0, t1 = 0, 1
+                t0, t1 = slab(p.x, v.x * dt, c.x - hx - r, c.x + hx + r, t0, t1)
+                if t0 then t0, t1 = slab(p.y, v.y * dt, c.y - hy - r, c.y + hy + r, t0, t1) end
+                if t0 then t0, t1 = slab(p.z, v.z * dt, c.z - hz - r, c.z + hz + r, t0, t1) end
+                if t0 and not P.hit[n] then
+                    P.hit[n] = true
+                    local at = p
+                    if t0 > 0.05 then
+                        at = p + v * (dt * t0 * 0.9)
+                        pcall(e.setPos, e, at)
+                        setVel(e, v)
+                    end
+                    if P.kind == "throw" and CFG.throwDamage > 0 then
+                        hurt(n, CFG.throwDamage, at, v / sp, { kind = "throw" })
+                    end
+                end
+            end
+        end
+    end
+    local function removeProp(P)
+        if alive(P.e) then pcall(P.e.remove, P.e) end
+    end
+    hook.add("tick", "gm_proj", function()
+        if #PROJ == 0 then return end
+        local now, dt = curtime(), mclamp(timer.frametime(), 0.005, 0.05)
+        for i = #PROJ, 1, -1 do
+            local P = PROJ[i]
+            local gone = not alive(P.e)
+            if not gone and now - P.born >= P.life then
+                if P.kind == "impact" then removeProp(P) end
+                gone = true
+            end
+            if gone then table.remove(PROJ, i) else sweepProp(P, dt) end
+        end
+    end)
+
+    -- a visible prop the owner owns, launched at an NPC so the game's physics does the hit
+    local function impactHit(npc, from, dir, opt)
+        if not (CFG.impactProps and alive(npc) and npc:isNPC()) or npc:isPlayer() then return false end
+        local now = curtime()
+        if opt.kind == "beam" then
+            if (IMPT[npc] or 0) > now then return "wait" end
+        end
+        if #PROJ >= 14 then return false end
+        if not prop.canSpawn() then note(4) return false end
+        local k = opt.k or 0.5
+        local speed = CFG.impactSpeed * (opt.kind == "beam" and 0.5 or (0.35 + 0.65 * k))
+        local c, v = npc:obbCenterW(), npc:getVelocity()
+        local gpos = opt.gpos or from
+        local dist = (c - gpos):getLength()
+        local T = dist / speed
+        local target = Vector(c.x + v.x * T, c.y + v.y * T, c.z + v.z * T + 0.5 * CFG.gravity * T * T)
+        local d = (target - gpos):getNormalized()
+        -- clear of G-Man's body and the seat; when the NPC is right at him, start just off its hull
+        local start = (dist >= 72) and (gpos + d * 44) or (target - d * 28)
+        if playerInWay(start, target) then return false end
+        local ok, e = pcall(prop.create, start, d:getAngle(), opt.kind == "beam" and CFG.beamImpactModel or CFG.impactModel, false)
+        if not (ok and alive(e)) then return false end
+        if opt.kind == "beam" then
+            IMPT[npc] = now + CFG.beamImpactEvery
+            pcall(e.setColor, e, Color(255, 150, 70, 255))                -- a molten slug: visible, not hidden
+        end
+        local m = CFG.impactMass * (opt.kind == "beam" and 0.5 or (0.5 + 0.5 * k))
+        pcall(function()
+            local ph = e:getPhysicsObject()
+            ph:setMass(m) ph:wake() ph:setVelocity(d * speed)
+            ph:addAngleVelocity(Vector(mrand(-300, 300), mrand(-300, 300), mrand(-300, 300)))
+        end)
+        PROJ[#PROJ + 1] = { e = e, born = now, life = CFG.impactLife, kind = "impact", hit = {} }
+        return "launched"
+    end
+
+    -- damage something: direct first; when the server blocks it on an NPC, deliver it as an impact prop.
+    -- Returns "direct", "impact", "blocked" or nil. opt == nil: quiet secondary damage (no counting, no impact).
+    hurt = function(e, amt, pos, dir, opt)
+        if not alive(e) or e == OWNER or e == CHIP or e == seat then return nil end
+        local ok = pcall(e.applyDamage, e, amt, OWNER, CHIP, nil, pos)
+        if ok then
+            if opt then DBG.direct = DBG.direct + 1 end
+            return "direct"
+        end
+        if not alive(e) or not opt then return "blocked" end
+        if opt.kind == "throw" then return "blocked" end         -- the thrown prop is the hit; nothing to report
+        if not e:isNPC() then DBG.blocked = DBG.blocked + 1 return "blocked" end
+        note(1)
+        local r = impactHit(e, pos, dir, opt)
+        if r == "launched" then DBG.impact = DBG.impact + 1 return "impact" end
+        if r == "wait" then return "blocked" end
+        DBG.blocked = DBG.blocked + 1
+        return "blocked"
+    end
+    -- push a living thing; a block on an NPC is reported like a blocked hit
+    local function shove(e, vel)
+        if not alive(e) then return end
+        if not pcall(e.setVelocity, e, vel) and alive(e) and e:isNPC() then note(1) end
+    end
+    local function blast(pos, radius, power, dmg, opt, dir)
         for _, e in ipairs(find.inSphere(pos, radius)) do
-            if isValid(e) and e ~= OWNER and e ~= CHIP and e ~= seat and e ~= HELD.ent then
+            if alive(e) and e ~= OWNER and e ~= CHIP and e ~= seat and e ~= HELD.ent then
                 local d = e:getPos() - pos
                 local l = mmax(d:getLength(), 1)
                 local k = 1 - l / radius
                 if k > 0 then
                     physPush(e, d.x / l, d.y / l, d.z / l + 0.5, power * k)
-                    if dmg > 0 and (e:isPlayer() or e:isNPC()) then hurt(e, dmg * k, e:getPos()) end
+                    if dmg > 0 and (e:isPlayer() or e:isNPC()) then hurt(e, dmg * k, e:getPos(), dir or d / l, opt) end
                 end
             end
         end
@@ -268,94 +526,197 @@ if SERVER then
         COOL[kind] = t + cd
         return true
     end
+
+    -- lag-tolerant punch target: NPCs / players whose box is within reach + slack of the fist segment, where
+    -- slack = punchSlack + ping * relative speed (the fist position left the client ~ping ago, the NPC kept moving)
+    local function pickPunchTarget(pos, dir, reach)
+        local ping = 0
+        pcall(function() ping = OWNER:getPing() * 0.001 end)
+        ping = mclamp(ping, 0, 0.4)
+        local gx, gy, gz = 0, 0, 0
+        if last then gx, gy, gz = last.vx, last.vy, last.vz end
+        local best, bestA, bestC
+        local mid = pos + dir * (reach * 0.5)
+        for _, e in ipairs(find.inSphere(mid, reach * 0.5 + CFG.punchSlack + 140 + 90)) do
+            if alive(e) and e ~= OWNER and e ~= CHIP and e ~= seat and (e:isNPC() or e:isPlayer()) then
+                local c, hx, hy, hz = livingBox(e)
+                local v = e:getVelocity()
+                local rel = msqrt((v.x - gx) ^ 2 + (v.y - gy) ^ 2 + (v.z - gz) ^ 2)
+                local slack = CFG.punchSlack + mclamp(ping * rel, 0, 140)
+                local dmin = 1e9
+                for i = 0, 4 do
+                    local u = i * 0.25 * reach
+                    dmin = mmin(dmin, boxDist(pos.x + dir.x * u, pos.y + dir.y * u, pos.z + dir.z * u, c, hx, hy, hz))
+                end
+                if dmin <= slack then
+                    local ang = angleTo(pos, dir, c)
+                    -- a body already against the fist counts whatever the angle
+                    if ang <= CFG.punchCone or dmin < 4 then
+                        if not best or ang < bestA then best, bestA, bestC = e, ang, c end
+                    end
+                end
+            end
+        end
+        return best, bestC
+    end
+    -- k: 0 jab .. 1 full haymaker. forced: a K-combo target (damaged directly, no pick).
+    local function doPunch(pos, dir, k, forced)
+        k = mclamp(k, 0, 1)
+        local reach = CFG.punchReach + 40 * k
+        local knock = CFG.punchKnock * (0.55 + 0.45 * k)
+        local dmg = CFG.punchDamage + CFG.punchCharged * k
+        local shoveSpeed = CFG.punchKnock * (0.03 + 0.97 * k * k)          -- a jab nudges living things; a haymaker launches them
+        local e, c
+        if forced then e, c = forced, forced:obbCenterW() else e, c = pickPunchTarget(pos, dir, reach) end
+        local hitPos
+        if e then
+            local rx, ry, rz = c.x - pos.x, c.y - pos.y, c.z - pos.z
+            local along = mclamp(rx * dir.x + ry * dir.y + rz * dir.z, 20, reach)
+            hitPos = pos + dir * along
+            shove(e, Vector(dir.x * shoveSpeed, dir.y * shoveSpeed, dir.z * shoveSpeed + 120 + 480 * k))
+            hurt(e, dmg, hitPos, dir, { kind = "punch", k = k, gpos = pos })
+        else
+            -- nothing living in reach: props and the world, as before
+            local skip = skipList()
+            local tr = trace.line(pos, pos + dir * reach, skip, MASK.SHOT)
+            local t = tr.Hit and tr.Entity
+            if not alive(t) then
+                local okh, th = pcall(trace.hull, pos, pos + dir * reach, Vector(-9, -9, -9), Vector(9, 9, 9), skip, MASK.SHOT)
+                if okh and th and th.Hit then t = th.Entity end
+            end
+            if alive(t) and t ~= HELD.ent then physPush(t, dir.x, dir.y, dir.z + 0.25, knock) end
+        end
+        -- a charged haymaker drives a shock cone ahead of the fist: it shoves what's in front even on a miss
+        if k > 0.45 then
+            local r = 220 + 320 * k
+            for _, v in ipairs(find.inSphere(pos + dir * (r * 0.5), r * 0.6)) do
+                if alive(v) and v ~= e and v ~= OWNER and v ~= CHIP and v ~= seat and v ~= HELD.ent then
+                    local d = v:getPos() - pos
+                    local l = mmax(d:getLength(), 1)
+                    local along = (d.x * dir.x + d.y * dir.y + d.z * dir.z) / l
+                    if along > 0.55 then
+                        local f = (1 - l / r) * along
+                        if f > 0 then
+                            physPush(v, dir.x, dir.y, dir.z + 0.3, knock * 0.6 * f)
+                            if v:isPlayer() or v:isNPC() then hurt(v, dmg * 0.25 * f, v:getPos(), dir) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- thrown props: aim assist at the nearest NPC to the crosshair (or the K-locked one), release clear of him
+    local function throwProp(e, pos, dir, lock)
+        local speed = CFG.throwSpeed
+        local tgt
+        if alive(lock) and lock:isNPC() then tgt = lock end
+        if not tgt and CFG.throwAssistDeg > 0 then
+            local bestA
+            for _, n in ipairs(find.inSphere(pos, CFG.lockRange)) do
+                if alive(n) and n:isNPC() then
+                    local ang = angleTo(pos, dir, n:obbCenterW())
+                    if ang <= CFG.throwAssistDeg and (not bestA or ang < bestA) then tgt, bestA = n, ang end
+                end
+            end
+        end
+        local d = dir
+        if tgt then
+            local c, v = tgt:obbCenterW(), tgt:getVelocity()
+            local T = (c - pos):getLength() / speed
+            local aim = Vector(c.x + v.x * T, c.y + v.y * T, c.z + v.z * T + 0.5 * CFG.gravity * T * T)
+            d = (aim - pos):getNormalized()
+        end
+        local s = e:obbSize()
+        local r = mclamp(mmax(s.x, s.y, s.z) * 0.5, 4, 40)
+        local start = pos + d * (48 + r)
+        local tr = trace.line(pos, start, skipList(), MASK.SOLID)
+        if tr.Hit then start = tr.HitPos - d * r end
+        pcall(e.setFrozen, e, false)
+        pcall(e.setPos, e, start)
+        pcall(function()
+            local ph = e:getPhysicsObject()
+            ph:wake()
+            ph:setVelocity(d * speed)
+            ph:addAngleVelocity(Vector(mrand(-400, 400), 900, mrand(-300, 300)))
+        end)
+        PROJ[#PROJ + 1] = { e = e, born = curtime(), life = 2, kind = "throw", hit = {} }
+    end
+
     net.receive("gm_act", function(_, ply)
         if ply ~= OWNER then return end
         local kind = net.readUInt(4)
         local pos, dir = net.readVector(), net.readVector()
         local k = net.readFloat()
+        local ent
+        if net.readBool() then
+            local okE, ee = pcall(net.readEntity)
+            if okE and alive(ee) then ent = ee end
+        end
         if kind == 1 and cool("punch", 0.12) then
-            -- k: 0 jab .. 1 full haymaker. The fist is a ~fist-sized volume, not a hairline ray.
-            k = mclamp(k, 0, 1)
-            local reach = CFG.punchReach + 40 * k
-            local knock = CFG.punchKnock * (0.55 + 0.45 * k)
-            local dmg = CFG.punchDamage + CFG.punchCharged * k
-            local skip = { OWNER, CHIP, seat }
-            local tr = trace.line(pos, pos + dir * reach, skip, MASK.SHOT)
-            local e = tr.Hit and tr.Entity
-            if not (e and isValid(e)) then
-                local okh, th = pcall(trace.hull, pos, pos + dir * reach, Vector(-9, -9, -9), Vector(9, 9, 9), skip, MASK.SHOT)
-                if okh and th and th.Hit then e, tr = th.Entity, th end
-            end
-            if e and isValid(e) and e ~= HELD.ent then
-                physPush(e, dir.x, dir.y, dir.z + 0.25, knock)
-                if e:isPlayer() or e:isNPC() then
-                    pcall(e.setVelocity, e, Vector(dir.x * knock, dir.y * knock, dir.z * knock + 260 + 340 * k))
-                end
-                hurt(e, dmg, tr.HitPos)
-            end
-            -- a charged haymaker drives a shock cone ahead of the fist: it shoves what's in front even on a miss
-            if k > 0.45 then
-                local r = 220 + 320 * k
-                for _, v in ipairs(find.inSphere(pos + dir * (r * 0.5), r * 0.6)) do
-                    if isValid(v) and v ~= e and v ~= OWNER and v ~= CHIP and v ~= seat and v ~= HELD.ent then
-                        local d = v:getPos() - pos
-                        local l = mmax(d:getLength(), 1)
-                        local along = (d.x * dir.x + d.y * dir.y + d.z * dir.z) / l
-                        if along > 0.55 then
-                            local f = (1 - l / r) * along
-                            if f > 0 then
-                                physPush(v, dir.x, dir.y, dir.z + 0.3, knock * 0.6 * f)
-                                if v:isPlayer() or v:isNPC() then hurt(v, dmg * 0.25 * f, v:getPos()) end
-                            end
-                        end
-                    end
+            doPunch(pos, dir, k)
+        elseif kind == 5 and cool("punch", 0.12) then
+            -- K combo strike: the locked NPC, if it is still there and within comboSlack of where he struck
+            if alive(ent) and ent:isNPC() then
+                local c = ent:obbCenterW()
+                if (c - pos):getLength() <= CFG.comboSlack then
+                    doPunch(pos, (c - pos):getNormalized(), 1, ent)
                 end
             end
         elseif kind == 2 and cool("blast", 0.15) then
             blast(pos, 260 + 420 * k, 900 + 2600 * k, 60 * k)
         elseif kind == 3 and cool("beam", 0.18) then
-            local tr = trace.line(pos, pos + dir * CFG.beamRange, { OWNER, CHIP, seat }, MASK.SHOT)
+            -- thin hull, so the beam doesn't slip between a zombie's limbs
+            local h, R = CFG.beamHull, CFG.beamRange
+            local skip = skipList()
+            local ok, tr = pcall(trace.hull, pos, pos + dir * R, Vector(-h, -h, -h), Vector(h, h, h), skip, MASK.SHOT)
+            local he = ok and tr and tr.Hit and tr.Entity
+            if not (alive(he) and (he:isNPC() or he:isPlayer())) then
+                -- the hull found no living target: the hairline may still reach one (the hull can snag on a ledge)
+                local tl = trace.line(pos, pos + dir * R, skip, MASK.SHOT)
+                if not (ok and tr and tr.Hit) or (tl.Hit and (tl.Fraction > tr.Fraction or (alive(tl.Entity) and (tl.Entity:isNPC() or tl.Entity:isPlayer())))) then tr = tl end
+            end
             if tr.Hit then
-                if isValid(tr.Entity) then
-                    hurt(tr.Entity, CFG.beamDamage, tr.HitPos)
+                local opt = { kind = "beam", k = 0.5, gpos = pos }
+                if alive(tr.Entity) then
+                    hurt(tr.Entity, CFG.beamDamage, tr.HitPos, dir, opt)
                     physPush(tr.Entity, dir.x, dir.y, dir.z, 220)
                 end
                 -- the impact is a blast of heat and pressure: everything near it is burned and shoved
-                blast(tr.HitPos + tr.HitNormal * 8, CFG.beamRadius, 520, CFG.beamDamage * 0.6)
+                blast(tr.HitPos + tr.HitNormal * 8, CFG.beamRadius, 520, CFG.beamDamage * 0.6, opt, dir)
             end
         elseif kind == 4 then
-            if HELD.ent and isValid(HELD.ent) then
+            if alive(HELD.ent) then
                 local e = HELD.ent
                 HELD.ent = nil
-                pcall(e.setFrozen, e, false)
-                pcall(function()
-                    local ph = e:getPhysicsObject()
-                    ph:wake()
-                    ph:setVelocity(dir * CFG.punchKnock)                       -- thrown at the velocity cap (~150 mph)
-                    ph:addAngleVelocity(Vector(mrand(-400, 400), 900, mrand(-300, 300)))
-                end)
+                throwProp(e, pos, dir, ent)
             else
-                local tr = trace.line(pos, pos + dir * 260, { OWNER, CHIP, seat }, MASK.SOLID)
+                HELD.ent = nil
+                local tr = trace.line(pos, pos + dir * 260, skipList(), MASK.SOLID)
                 local e = tr.Entity
-                if tr.Hit and isValid(e) and not e:isPlayer() and not e:isNPC() and e:getOwner() == OWNER then
+                if tr.Hit and alive(e) and not e:isPlayer() and not e:isNPC() and e:getOwner() == OWNER then
                     HELD.ent = e
                     pcall(e.setFrozen, e, true)
-                elseif tr.Hit and isValid(e) then
-                    print("[gman] you can only lift props you own")
+                elseif tr.Hit and alive(e) then
+                    note(2)
                 end
             end
         end
     end)
     timer.create("gm_hold", 0.05, 0, function()
         local e = HELD.ent
-        if not (e and isValid(e)) then HELD.ent = nil return end
+        if not alive(e) then HELD.ent = nil return end
         if not last then return end
         local a = last.yaw / DEG
         pcall(e.setPos, e, Vector(last.px + mcos(a) * 6, last.py + msin(a) * 6, last.pz + 50 + e:obbSize().z * 0.5))
     end)
     hook.add("Removed", "gm_restore", function()
         hidePlayer(false)
-        if HELD.ent and isValid(HELD.ent) then pcall(HELD.ent.setFrozen, HELD.ent, false) end
+        if alive(HELD.ent) then pcall(HELD.ent.setFrozen, HELD.ent, false) end
+        for i = #PROJ, 1, -1 do
+            if PROJ[i].kind == "impact" then removeProp(PROJ[i]) end
+            PROJ[i] = nil
+        end
     end)
     return
 end
@@ -410,14 +771,21 @@ local ST = { t = 0, px = 0, py = 0, pz = 0, vx = 0, vy = 0, vz = 0, yaw = 0, aim
              beam = false, drive = false, boost = false, hold = false }
 GMAN = ST
 
+-- trace filter: every player, the chip and his seat. A player who leaves (or a seat that is removed) goes stale,
+-- and a stale entity in a filter makes trace.line throw, so the list is re-checked on every use.
 local FILTER, filterT = {}, -1
 local function filt()
     local t = curtime()
-    if t > filterT then
+    local bad = t > filterT
+    if not bad then
+        for i = 1, #FILTER do if not isValid(FILTER[i]) then bad = true break end end
+    end
+    if bad then
         filterT = t + 1.5
-        FILTER = find.allPlayers()
+        FILTER = {}
+        for _, p in ipairs(find.allPlayers()) do if isValid(p) then FILTER[#FILTER + 1] = p end end
         FILTER[#FILTER + 1] = CHIP
-        if SEAT and isValid(SEAT) then FILTER[#FILTER + 1] = SEAT end
+        if SEAT and isValid(SEAT) then FILTER[#FILTER + 1] = SEAT else SEAT = nil end
     end
     return FILTER
 end
@@ -466,9 +834,8 @@ local OVER = {
 -- ============================================================================
 local MDL = {
     S = "models/holograms/hq_sphere.mdl", C = "models/holograms/hq_cylinder.mdl", T = "models/holograms/hq_torus.mdl",
-    R = "models/holograms/hq_rcube.mdl", K = "models/holograms/hq_cone.mdl",
+    R = "models/holograms/hq_rcube.mdl",
 }
-local MAT_W = "models/debug/debugwhite"
 local GM = { body = nil, ok = false, bone = {}, fing = {}, seq = {}, eyes = {}, dur = {} }
 local ZA = Angle(0, 0, 0)
 local FAR = Vector(0, 0, -32000)
@@ -514,7 +881,7 @@ local function gmBuild()
         local okh, halo = pcall(hologram.create, b:getPos(), ZA, MDL.S)
         if okc and core and okh and halo then
             core:setSize(Vector(0.75, 0.75, 0.75))
-            core:setMaterial(MAT_W)
+            core:setMaterial(CFG.fxMat.eyeCore)
             core:setColor(Color(mmin(255, col.r + 150), mmin(255, col.g + 80), 255))
             core:suppressEngineLighting(true)
             halo:setSize(Vector(1.9, 1.9, 1.9))
@@ -534,13 +901,13 @@ local function gmBuild()
 end
 
 -- ============================================================================
--- EFFECTS: fixed hologram pool (rings, puffs, cones, discs, rocks) + flash lights
+-- EFFECTS (v6): client particle emitters with real HL2/GMod materials, Source's own effects
+-- (blood, sparks, thumper dust, shock rings), decals and flash lights. Holograms are kept only
+-- for what is geometry: the concrete debris chunks.
 -- ============================================================================
-local FX = { pool = { T = {}, S = {}, K = {}, C = {}, R = {} }, active = {}, ready = false, lights = {} }
-local POOL_N = { T = 16, S = 32, K = 4, C = 18, R = 32 }
--- real game materials: refraction for shockwaves (heat-haze ripple), volumetric light for
--- flashes, broken concrete for debris (all ship with GMod's base HL2 content)
-local MAT_REFRACT, MAT_VOL, MAT_CONCRETE = "models/props_c17/fisheyelens", "models/effects/vol_light001", "models/props_debris/concretedebris_chunk01"
+local FX = { pool = { R = {} }, active = {}, ready = false, lights = {} }
+local POOL_N = { R = 32 }
+local MAT_CONCRETE = "models/props_debris/concretedebris_chunk01"
 -- built a few per frame (SF limits how fast holograms can be made); usable as soon as any exist
 local function fxBuild()
     local made = 0
@@ -551,7 +918,7 @@ local function fxBuild()
             if okc and not can then FX.ready = true return end
             local ok, h = pcall(hologram.create, FAR, ZA, MDL[m])
             if not (ok and h) then FX.ready = true return end
-            h:setMaterial(MAT_W)
+            h:setMaterial(MAT_CONCRETE)
             pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA)
             h:setColor(Color(255, 255, 255, 0))
             t[#t + 1] = { h = h, busy = false, t0 = 0 }
@@ -562,6 +929,7 @@ local function fxBuild()
     if made == 0 then FX.full = true end
 end
 local FV, FA, FS = Vector(0, 0, 0), Angle(0, 0, 0), Vector(1, 1, 1)
+-- a debris chunk: size s0 -> s1, colour, alpha a0 -> a1, lifetime, opt = { vx, vy, vz, floor, spin, hold }
 local function fx(m, x, y, z, ang, s0, s1, col, a0, a1, dur, opt)
     if not FX.ready then return end
     local slot
@@ -575,12 +943,9 @@ local function fx(m, x, y, z, ang, s0, s1, col, a0, a1, dur, opt)
     slot.busy, slot.t0, slot.dur, slot.sizeDone, slot.lastA = true, curtime(), dur, false, -1
     slot.x, slot.y, slot.z, slot.s0, slot.s1, slot.col, slot.a0, slot.a1 = x, y, z, s0, s1, col, a0, a1
     slot.opt = opt or {}
-    local mat = slot.opt.mat or MAT_W
-    if slot.mat ~= mat then slot.h:setMaterial(mat) slot.mat = mat end
     slot.vx, slot.vy, slot.vz = slot.opt.vx or 0, slot.opt.vy or 0, slot.opt.vz or 0
     slot.spin = slot.opt.spin or 1
     slot.p, slot.yw, slot.r = ang[1], ang[2], ang[3]
-    pcall(slot.h.suppressEngineLighting, slot.h, slot.opt.glow and true or false)
     FV.x, FV.y, FV.z = x, y, z
     slot.h:setPos(FV)
     FA.p, FA.y, FA.r = ang[1], ang[2], ang[3]
@@ -596,39 +961,25 @@ local function fxUpdate(t, dt)
             s.h:setColor(Color(255, 255, 255, 0))
             s.h:setPos(FAR)
         else
-            local e = 1 - (1 - u) ^ 2.2
             local hold = s.opt.hold or 0
             local au = hold > 0 and mclamp((u - hold) / (1 - hold), 0, 1) or u
             local a = s.a0 + (s.a1 - s.a0) * au
-            -- only touch the hologram when size or alpha visibly changed (craters sit still for seconds)
             if not s.sizeDone then
+                local e = 1 - (1 - u) ^ 2.2
                 FS.x = s.s0[1] + (s.s1[1] - s.s0[1]) * e
                 FS.y = s.s0[2] + (s.s1[2] - s.s0[2]) * e
                 FS.z = s.s0[3] + (s.s1[3] - s.s0[3]) * e
                 s.h:setSize(FS)
-                if e > 0.995 and not s.opt.follow then s.sizeDone = true end
+                if e > 0.995 then s.sizeDone = true end
             end
             a = mfloor(mclamp(a, 0, 255))
             if a ~= s.lastA then
                 s.lastA = a
                 s.h:setColor(Color(s.col[1], s.col[2], s.col[3], a))
             end
-            if s.opt.follow then
-                local dx, dy, dz = norm(ST.vx, ST.vy, ST.vz)
-                local back = FS.z * 0.5 - 18
-                FV.x, FV.y, FV.z = ST.px - dx * back, ST.py - dy * back, ST.pz + 6 - dz * back
-                s.h:setPos(FV)
-                s.h:setAngles(angZ(dx, dy, dz, FA))
-            end
             if s.vx ~= 0 or s.vy ~= 0 or s.vz ~= 0 then
                 local o = s.opt
-                if o.float then
-                    -- dust / smoke: air drag bleeds the burst off, warm air lifts it slowly
-                    local d = mexp(-2.2 * dt)
-                    s.vx, s.vy, s.vz = s.vx * d, s.vy * d, s.vz * d + 26 * dt
-                else
-                    s.vz = s.vz - 600 * dt                   -- debris falls at world gravity
-                end
+                s.vz = s.vz - 600 * dt                       -- debris falls at world gravity
                 s.x, s.y, s.z = s.x + s.vx * dt, s.y + s.vy * dt, s.z + s.vz * dt
                 if o.floor and s.z < o.floor then
                     -- debris hits the ground: bounces low, skids, tumbles less, then lies still
@@ -640,12 +991,10 @@ local function fxUpdate(t, dt)
                 end
                 FV.x, FV.y, FV.z = s.x, s.y, s.z
                 s.h:setPos(FV)
-                if not o.float then
-                    local k = s.spin or 1
-                    s.p, s.r = s.p + 400 * k * dt, s.r + 260 * k * dt
-                    FA.p, FA.y, FA.r = s.p, s.yw, s.r
-                    s.h:setAngles(FA)
-                end
+                local k = s.spin or 1
+                s.p, s.r = s.p + 400 * k * dt, s.r + 260 * k * dt
+                FA.p, FA.y, FA.r = s.p, s.yw, s.r
+                s.h:setAngles(FA)
             end
         end
     end
@@ -704,6 +1053,129 @@ local function qualityUpdate(t)
     QUAL.k = QUAL.q * ((d2 < 2500 * 2500) and 1 or ((d2 < 6000 * 6000) and 0.5 or 0))
 end
 local function keepMinor() return mrand(0, 1) <= QUAL.k end
+-- how many of n particles to make at the current quality / distance
+local function fxN(n)
+    local k = QUAL.k
+    if k >= 0.99 then return n end
+    return mmax(k > 0.05 and 1 or 0, mfloor(n * k + 0.5))
+end
+
+-- ---- particles: materials, a small ring of reused emitters ---------------------------------------
+local FXM = CFG.fxMat
+local MATC = {}
+-- material by CFG.fxMat key; a material that fails to load falls back to the glow sprite
+local function mat(key)
+    local m = MATC[key]
+    if m == nil then
+        local ok, mm = pcall(material.load, FXM[key] or "")
+        if not (ok and mm) then ok, mm = pcall(material.load, FXM.glow) end
+        m = (ok and mm) or false
+        MATC[key] = m
+    end
+    return m or nil
+end
+local SMOKE_M = {}
+local function smokeMat()
+    local i = mfloor(mrand(1, FXM.smokeN + 0.99))
+    local m = SMOKE_M[i]
+    if m == nil then
+        local ok, mm = pcall(material.load, string.format(FXM.smokeSprite, i))
+        m = (ok and mm) or false
+        SMOKE_M[i] = m
+    end
+    return m or mat("smoke")
+end
+local PX = { list = {}, i = 0 }
+-- an emitter positioned at a burst (a few are reused instead of one per burst)
+local function pEmit(x, y, z)
+    if not CFG.particles or VIEW.d2 > 14000 * 14000 then return nil end
+    PX.i = PX.i % 4 + 1
+    local E = PX.list[PX.i]
+    if not E then
+        -- make another emitter only while the budget allows; with none left, share the ones already made
+        local okL, left = pcall(particle.particleEmittersLeft)
+        if okL and left and left < 1 and PX.list[1] then
+            E = PX.list[1]
+        else
+            local ok, em = pcall(particle.create, Vector(x, y, z), false)
+            if not (ok and em) then return PX.list[1] end
+            pcall(em.setParticleCullRadius, em, 9000)
+            PX.list[PX.i] = em
+            return em
+        end
+    end
+    E:setPos(Vector(x, y, z))
+    return E
+end
+local function cl255(v) return v > 255 and 255 or v end
+-- one sprite: velocity, size s0 -> s1, alpha a0 -> a1, life, colour; o: l0 / l1 streak length, drag, gz (gravity z),
+-- roll / rd (spin), lit (world lighting), collide
+local function pAdd(E, m, x, y, z, vx, vy, vz, s0, s1, a0, a1, life, r, g, b, o)
+    if not (E and m) then return end
+    local ok, p = pcall(E.add, E, m, Vector(x, y, z), s0, s1, o and o.l0 or 0, o and o.l1 or 0, a0, a1, life)
+    if not (ok and p) then return end
+    p:setVelocity(Vector(vx, vy, vz))
+    p:setColor(Color(cl255(r), cl255(g), cl255(b)))
+    if o then
+        if o.drag then p:setAirResistance(o.drag) end
+        if o.gz then p:setGravity(Vector(0, 0, o.gz)) end
+        if o.roll then p:setRoll(o.roll) end
+        if o.rd then p:setRollDelta(o.rd) end
+        if o.lit then p:setLighting(true) end
+        if o.collide then p:setCollide(true) p:setBounce(0.35) end
+    end
+end
+-- Source's own effects; every call checks the burst quota first
+local function engFx(name, x, y, z, nx, ny, nz, mag, scale, rad, col)
+    if VIEW.d2 > 9000 * 9000 then return end
+    local okc, can = pcall(effect.canCreate)
+    if okc and not can then return end
+    local data = { origin = Vector(x, y, z), start = Vector(x, y, z), normal = Vector(nx, ny, nz), magnitude = mag or 1, scale = scale or 1, radius = rad or 8 }
+    if col then data.color = col end
+    pcall(effect.create, name, data)
+end
+local function ring(x, y, z, life, r0, r1, w, col)
+    if VIEW.d2 > 9000 * 9000 then return end
+    local okc, can = pcall(effect.canCreate)
+    if okc and not can then return end
+    pcall(effect.beamRingPoint, Vector(x, y, z), life, r0, r1, w, 0, col)
+end
+local function decal(name, x, y, z, nx, ny, nz)
+    if VIEW.d2 > 7000 * 7000 then return end
+    local okc, can = pcall(trace.canCreateDecal)
+    if okc and not can then return end
+    pcall(trace.decal, name, Vector(x + nx * 8, y + ny * 8, z + nz * 8), Vector(x - nx * 8, y - ny * 8, z - nz * 8), filt())
+end
+-- a single soft glow
+local function flare(x, y, z, size, a, life, r, g, b, key)
+    local E = pEmit(x, y, z)
+    pAdd(E, mat(key or "glow"), x, y, z, 0, 0, 0, size * 0.45, size, a, 0, life, r, g, b)
+end
+-- sparks: bright streaks that fall and bounce
+local function sparkBurst(x, y, z, nx, ny, nz, n, speed)
+    n = fxN(n)
+    if n <= 0 then return end
+    local E = pEmit(x, y, z)
+    if not E then return end
+    local m = mat("spark")
+    for _ = 1, n do
+        local sp = speed * mrand(0.5, 1)
+        pAdd(E, m, x, y, z, (nx + mrand(-0.8, 0.8)) * sp, (ny + mrand(-0.8, 0.8)) * sp, (nz + mrand(-0.2, 0.8)) * sp,
+             2.4, 0.8, 255, 0, mrand(0.3, 0.6), 255, 205, 130, { l0 = 12, l1 = 3, gz = -600, collide = true })
+    end
+end
+-- embers: slow glowing specks that rise and cool
+local function emberBurst(x, y, z, nx, ny, nz, n)
+    n = fxN(n)
+    if n <= 0 then return end
+    local E = pEmit(x, y, z)
+    if not E then return end
+    local m = mat("ember")
+    for _ = 1, n do
+        pAdd(E, m, x, y, z, (nx + mrand(-0.7, 0.7)) * 90, (ny + mrand(-0.7, 0.7)) * 90, (nz + mrand(0, 0.8)) * 90 + 30,
+             3.5, 1, 255, 0, mrand(0.6, 1.2), 255, 170, 80, { gz = 40, drag = 1.2 })
+    end
+end
 -- shared building blocks ------------------------------------------------------------
 -- broken concrete flung out along (nx, ny, nz); it falls at world gravity and bounces on floorZ
 local function debrisBurst(x, y, z, nx, ny, nz, n, speed, floorZ, size)
@@ -713,82 +1185,95 @@ local function debrisBurst(x, y, z, nx, ny, nz, n, speed, floorZ, size)
         local g = mrand(150, 205)
         fx("R", x + nx * 4, y + ny * 4, z + nz * 4, { mrand(0, 360), mrand(0, 360), mrand(0, 360) }, { s0, s0 * 0.8, s0 * 0.6 }, { s0, s0 * 0.8, s0 * 0.6 },
            { g, g * 0.96, g * 0.9 }, 255, 255, 2.6 + mrand(0, 1.4),
-           { mat = MAT_CONCRETE, hold = 0.75, floor = floorZ and (floorZ + s0 * 0.3) or nil, spin = mrand(0.6, 1.6),
+           { hold = 0.75, floor = floorZ and (floorZ + s0 * 0.3) or nil, spin = mrand(0.6, 1.6),
              vx = (nx + mrand(-0.7, 0.7)) * sp, vy = (ny + mrand(-0.7, 0.7)) * sp, vz = (nz + mrand(0.1, 0.9)) * sp + 120 })
     end end
 end
--- soft dust / pulverised stone: lit, earthy, grows and drifts, lifted by warm air
+-- soft dust / pulverised stone: lit smoke sprites that grow, drift and are lifted by warm air
 local function dustBurst(x, y, z, nx, ny, nz, n, size, speed, life)
-    for _ = 1, n do if keepMinor() then
+    n = fxN(n)
+    if n <= 0 then return end
+    local E = pEmit(x, y, z)
+    if not E then return end
+    for _ = 1, n do
         local sp = (speed or 120) * mrand(0.4, 1)
         local s1 = size * mrand(0.7, 1.3)
         local tone = mrand(0.85, 1.1)
-        fx("S", x + nx * 8, y + ny * 8, z + nz * 8, { 0, 0, 0 }, { s1 * 0.25, s1 * 0.25, s1 * 0.2 }, { s1, s1, s1 * 0.8 },
-           { DUST[1] * tone, DUST[2] * tone, DUST[3] * tone }, mrand(110, 160), 0, (life or 1.8) * mrand(0.8, 1.25),
-           { float = true, vx = (nx + mrand(-0.6, 0.6)) * sp, vy = (ny + mrand(-0.6, 0.6)) * sp, vz = (nz + mrand(0, 0.5)) * sp + 20 })
-    end end
+        pAdd(E, smokeMat(), x + nx * 8, y + ny * 8, z + nz * 8,
+             (nx + mrand(-0.6, 0.6)) * sp, (ny + mrand(-0.6, 0.6)) * sp, (nz + mrand(0, 0.5)) * sp + 20,
+             s1 * 0.3, s1, mrand(110, 160), 0, (life or 1.8) * mrand(0.8, 1.25),
+             DUST[1] * tone, DUST[2] * tone, DUST[3] * tone, { drag = 2.2, gz = 26, roll = mrand(0, 360), rd = mrand(-1, 1), lit = true })
+    end
 end
--- a pressure wave: you mostly see it as a ripple in the air behind it (refraction),
--- with a faint condensation shell
+-- a pressure wave: a ripple in the air (refraction sprite) with a faint condensation shell
 local function shockwave(x, y, z, size, dur, mist)
-    fx("S", x, y, z, { 0, 0, 0 }, { size * 0.05, size * 0.05, size * 0.05 }, { size, size, size }, WHITE, 255, 255, dur, { mat = MAT_REFRACT })
-    if mist and mist > 0 then fx("S", x, y, z, { 0, 0, 0 }, { size * 0.05, size * 0.05, size * 0.05 }, { size * 0.92, size * 0.92, size * 0.92 }, { 232, 238, 246 }, mist, 0, dur * 0.9) end
+    if VIEW.d2 > 9000 * 9000 then return end
+    local E = pEmit(x, y, z)
+    if not E then return end
+    pAdd(E, mat("warp"), x, y, z, 0, 0, 0, size * 0.08, size, 255, 0, dur, 255, 255, 255)
+    if mist and mist > 0 then pAdd(E, smokeMat(), x, y, z, 0, 0, 0, size * 0.1, size * 0.9, mist * 0.8, 0, dur * 0.9, 232, 238, 246, { roll = mrand(0, 360) }) end
 end
 local function groundBelow(x, y, z, depth)
     local hit, gx, gy, gz, _, _, gnz = ray(x, y, z, x, y, z - (depth or 200))
     if hit and gnz > 0.5 then return gz end
     return nil
 end
-
-local function groundBlast(x, y, z, k, crater)
-    local A0 = { 0, 0, 0 }
-    fx("T", x, y, z + 2, A0, { 30, 30, 5 }, { 260 + 520 * k, 260 + 520 * k, 14 + 16 * k }, DUST, 210, 0, 0.75 + 0.5 * k)
-    fx("T", x, y, z + 1, A0, { 20, 20, 3 }, { 140 + 260 * k, 140 + 260 * k, 8 }, BLUE, 110, 0, 0.35, { glow = true })
-    for i = 1, 5 + mfloor(k * 3) do                         -- dust thrown out low and wide, then hanging
-        local a = i / (5 + mfloor(k * 3)) * mpi * 2 + mrand(-0.4, 0.4)
-        local r = 30 + 40 * k
-        dustBurst(x + mcos(a) * r, y + msin(a) * r, z + 8, mcos(a), msin(a), 0.2, 1, 100 + 150 * k, 220 + 300 * k, 1.8 + 1.2 * k)
-    end
-    if crater then
-        local cr = 46 + 90 * k
-        fx("C", x, y, z + 0.6, A0, { cr * 0.6, cr * 0.6, 1 }, { cr, cr, 1 }, { 34, 32, 30 }, 235, 0, 9, { hold = 0.75 })
-        fx("T", x, y, z + 1, A0, { cr * 0.7, cr * 0.7, 4 }, { cr * 1.15, cr * 1.15, 7 }, SMOKE, 220, 0, 9, { hold = 0.75 })
-    end
-    -- pressure dome: the air shoved out by the impact, seen as a ripple racing outward
-    shockwave(x, y, z + 10, 300 + 700 * k, 0.42, 25)
-    for _ = 1, 4 + mfloor(k * 7) do
-        local a = mrand(0, mpi * 2)
-        debrisBurst(x, y, z + 4, mcos(a) * 0.8, msin(a) * 0.8, 0.9, 1, 260 + 420 * k, z, 4 + 2 * k)
-    end
-    flashLight(x, y, z + 30, 300 + 300 * k, 2 + 3 * k, Color(150, 200, 255), 0.35)
-end
-local function sonicBoom(x, y, z, dx, dy, dz)
-    local a = angZ(dx, dy, dz, Angle(0, 0, 0))
-    local A = { a.p, a.y, a.r }
-    fx("K", x - dx * 20, y - dy * 20, z - dz * 20, A, { 60, 60, 70 }, { 150, 150, 230 }, WHITE, 165, 0, 0.65, { follow = true })
-    fx("T", x, y, z, A, { 24, 24, 4 }, { 560, 560, 18 }, { 232, 238, 246 }, 140, 0, 0.75)
-    shockwave(x, y, z, 900, 0.5, 30)
-    fx("S", x, y, z, { 0, 0, 0 }, { 10, 10, 10 }, { 90, 90, 90 }, { 220, 236, 255 }, 230, 0, 0.18, { glow = true })
-    flashLight(x, y, z, 700, 4, Color(180, 215, 255), 0.25)
-end
--- two unit vectors perpendicular to (dx, dy, dz): the plane of a wall for cracks
+-- two unit vectors perpendicular to (dx, dy, dz): the plane of a wall, or the ring around an axis
 local function perp(dx, dy, dz)
     local ax, ay, az = 0, 0, 1
     if mabs(dz) > 0.9 then ax, ay, az = 1, 0, 0 end
     local ux, uy, uz = norm(dy * az - dz * ay, dz * ax - dx * az, dx * ay - dy * ax)
     return ux, uy, uz, dy * uz - dz * uy, dz * ux - dx * uz, dx * uy - dy * ux
 end
+
+local function groundBlast(x, y, z, k, crater)
+    ring(x, y, z + 4, 0.5 + 0.4 * k, 20, 260 + 520 * k, 10, Color(210, 200, 180, 200))
+    ring(x, y, z + 3, 0.35, 10, 140 + 260 * k, 6, Color(90, 170, 255, 200))
+    engFx("ThumperDust", x, y, z + 2, 0, 0, 1, 1, 60 + 140 * k, 8)
+    local n = 5 + mfloor(k * 3)
+    for i = 1, n do                                          -- dust thrown out low and wide, then hanging
+        local a = i / n * mpi * 2 + mrand(-0.4, 0.4)
+        local r = 30 + 40 * k
+        dustBurst(x + mcos(a) * r, y + msin(a) * r, z + 8, mcos(a), msin(a), 0.2, 1, 100 + 150 * k, 220 + 300 * k, 1.8 + 1.2 * k)
+    end
+    if crater then decal("Scorch", x, y, z + 1, 0, 0, 1) end
+    -- pressure dome: the air shoved out by the impact, seen as a ripple racing outward
+    shockwave(x, y, z + 10, 300 + 700 * k, 0.42, 25)
+    for _ = 1, 4 + mfloor(k * 7) do
+        local a = mrand(0, mpi * 2)
+        debrisBurst(x, y, z + 4, mcos(a) * 0.8, msin(a) * 0.8, 0.9, 1, 260 + 420 * k, z, 4 + 2 * k)
+    end
+    flare(x, y, z + 20, 120 + 160 * k, 200, 0.25, 160, 205, 255)
+    flashLight(x, y, z + 30, 300 + 300 * k, 2 + 3 * k, Color(150, 200, 255), 0.35)
+end
+local function sonicBoom(x, y, z, dx, dy, dz)
+    -- condensation cloud shed from a ring around the flight axis
+    local ux, uy, uz, vx, vy, vz = perp(dx, dy, dz)
+    local E = pEmit(x, y, z)
+    if E then
+        local m = fxN(16)
+        for i = 1, m do
+            local th = i / m * mpi * 2
+            local cx, cy, cz = ux * mcos(th) + vx * msin(th), uy * mcos(th) + vy * msin(th), uz * mcos(th) + vz * msin(th)
+            local back = mrand(0, 70)
+            pAdd(E, smokeMat(), x + cx * 40 - dx * back, y + cy * 40 - dy * back, z + cz * 40 - dz * back,
+                 cx * mrand(160, 420) - dx * mrand(200, 700), cy * mrand(160, 420) - dy * mrand(200, 700), cz * mrand(160, 420) - dz * mrand(200, 700),
+                 40, 170, 150, 0, 0.75, 240, 246, 255, { drag = 2.5, roll = mrand(0, 360), rd = mrand(-1, 1) })
+        end
+    end
+    ring(x, y, z, 0.75, 24, 560, 14, Color(232, 238, 246, 160))
+    shockwave(x, y, z, 900, 0.5, 30)
+    flare(x, y, z, 170, 255, 0.2, 220, 236, 255)
+    flashLight(x, y, z, 700, 4, Color(180, 215, 255), 0.25)
+end
 -- the fist breaking the air at full extension: a thin condensation ring, a heat-haze ripple,
 -- a light streak along the punch; a haymaker adds a sonic clap, full power tears up the ground
 local function punchAirFX(x, y, z, dx, dy, dz, k)
-    local a = angZ(dx, dy, dz, Angle(0, 0, 0))
-    local A = { a.p, a.y, 0 }
-    local b = angZ(-dx, -dy, -dz, Angle(0, 0, 0))
-    local Bk = { b.p, b.y, 0 }
-    fx("T", x, y, z, A, { 8, 8, 1.5 }, { 60 + 210 * k, 60 + 210 * k, 3 + 5 * k }, { 226, 232, 240 }, 120 + 40 * k, 0, 0.26 + 0.22 * k)
+    ring(x, y, z, 0.26 + 0.22 * k, 8, 60 + 210 * k, 3 + 4 * k, Color(226, 232, 240, 120 + 40 * k))
     shockwave(x + dx * 10, y + dy * 10, z + dz * 10, 80 + 280 * k, 0.18 + 0.14 * k)
-    local len = 70 + 190 * k
-    fx("K", x + dx * len * 0.5, y + dy * len * 0.5, z + dz * len * 0.5, Bk, { 8, 8, len * 0.4 }, { 26 + 60 * k, 26 + 60 * k, len }, { 205, 222, 255 }, 80 + 70 * k, 0, 0.12 + 0.1 * k, { mat = MAT_VOL, glow = true })
+    local E = pEmit(x, y, z)
+    pAdd(E, mat("flare"), x - dx * 30, y - dy * 30, z - dz * 30, dx * 1500, dy * 1500, dz * 1500, 14 + 30 * k, 4, 220, 0, 0.1 + 0.08 * k,
+         205, 222, 255, { l0 = 70 + 190 * k, l1 = 20 })
     if k > 0.45 then
         shockwave(x, y, z, 280 + 420 * k, 0.32, 30)
         flashLight(x, y, z, 240 + 260 * k, 1.6 + 2 * k, Color(200, 220, 255), 0.14)
@@ -797,13 +1282,13 @@ local function punchAirFX(x, y, z, dx, dy, dz, k)
         -- FULL POWER: the clap flattens the air for metres, a condensation disk flashes out,
         -- and the ground under him is ripped up and thrown outward
         shockwave(x + dx * 60, y + dy * 60, z + dz * 60, 1000, 0.5, 45)
-        fx("T", x + dx * 80, y + dy * 80, z + dz * 80, A, { 30, 30, 4 }, { 950, 950, 16 }, { 232, 238, 246 }, 110, 0, 0.55)
-        fx("K", x + dx * 220, y + dy * 220, z + dz * 220, Bk, { 20, 20, 160 }, { 220, 220, 460 }, { 210, 228, 255 }, 120, 0, 0.22, { mat = MAT_VOL, glow = true })
+        ring(x + dx * 80, y + dy * 80, z + dz * 80, 0.55, 30, 950, 16, Color(232, 238, 246, 140))
+        flare(x + dx * 150, y + dy * 150, z + dz * 150, 260, 230, 0.22, 210, 228, 255)
         local gz = groundBelow(ST.px, ST.py, ST.pz, HIP + 140)
         if gz then
-            local A0 = { 0, 0, 0 }
-            fx("T", ST.px, ST.py, gz + 3, A0, { 40, 40, 6 }, { 760, 760, 46 }, DUST, 170, 0, 1.5)
-            fx("C", ST.px, ST.py, gz + 0.6, A0, { 50, 50, 0.8 }, { 130, 130, 0.8 }, { 32, 30, 28 }, 225, 0, 9, { hold = 0.8 })
+            ring(ST.px, ST.py, gz + 3, 1.2, 40, 760, 12, Color(176, 164, 142, 180))
+            engFx("ThumperDust", ST.px, ST.py, gz + 2, 0, 0, 1, 1, 120, 8)
+            decal("Scorch", ST.px, ST.py, gz + 1, 0, 0, 1)
             for i = 1, 10 do
                 local th = i / 10 * mpi * 2 + mrand(-0.3, 0.3)
                 dustBurst(ST.px + mcos(th) * 40, ST.py + msin(th) * 40, gz + 6, mcos(th), msin(th), 0.15, 1, 130, 520, 2.4)
@@ -817,58 +1302,50 @@ local function punchAirFX(x, y, z, dx, dy, dz, k)
     end
 end
 -- what the fist hits. kind: "flesh" (players / NPCs), "prop", "world"
-local CRACK = { 28, 26, 24 }
 local function punchHitFX(x, y, z, nx, ny, nz, dx, dy, dz, k, kind)
     local full = k >= 0.95
-    -- contact: a very short hot flash and a volumetric burst, not a cartoon ball
-    fx("S", x, y, z, { 0, 0, 0 }, { 4, 4, 4 }, { 26 + 70 * k, 26 + 70 * k, 26 + 70 * k }, { 245, 248, 255 }, 220, 0, 0.06 + 0.05 * k, { glow = true })
-    fx("S", x, y, z, { 0, 0, 0 }, { 10, 10, 10 }, { 70 + 180 * k, 70 + 180 * k, 70 + 180 * k }, { 200, 220, 255 }, 120, 0, 0.16, { mat = MAT_VOL, glow = true })
+    -- contact: a very short hot flash and a pressure ripple
+    flare(x, y, z, 40 + 120 * k, 245, 0.06 + 0.05 * k, 245, 248, 255)
+    flare(x, y, z, 70 + 180 * k, 120, 0.16, 200, 220, 255, "flare")
     shockwave(x + nx * 6, y + ny * 6, z + nz * 6, 110 + 300 * k + (full and 300 or 0), 0.22 + 0.16 * k)
-    local a = angZ(nx, ny, nz, Angle(0, 0, 0))
-    local A = { a.p, a.y, 0 }
     local floorZ = groundBelow(x + nx * 10, y + ny * 10, z + nz * 10 + 4, 2000)   -- start off the surface, not inside it
     if kind == "flesh" then
-        fx("T", x + nx, y + ny, z + nz, A, { 8, 8, 1.5 }, { 90 + 200 * k, 90 + 200 * k, 3 + 4 * k }, { 226, 232, 240 }, 120, 0, 0.25)
+        engFx("BloodImpact", x, y, z, -dx, -dy, -dz, 1, 1 + k, 8, 0)
+        if k > 0.45 then engFx("BloodImpact", x, y, z, nx, ny, nz, 1, 1 + k, 8, 0) end
+        ring(x + nx, y + ny, z + nz, 0.25, 8, 90 + 200 * k, 3, Color(226, 232, 240, 120))
     elseif kind == "prop" then
-        fx("T", x + nx, y + ny, z + nz, A, { 8, 8, 2 }, { 100 + 240 * k, 100 + 240 * k, 5 + 6 * k }, SMOKE, 150, 0, 0.5)
-        for _ = 1, 6 + mfloor(8 * k) do if keepMinor() then  -- sparks: tiny, bright, fast, falling
-            local sp = mrand(300, 700) * (0.7 + 0.6 * k)
-            fx("R", x, y, z, { 0, 0, 0 }, { 0.9, 0.5, 0.5 }, { 0.4, 0.3, 0.3 }, { 255, 205, 130 }, 255, 0, mrand(0.25, 0.55),
-               { glow = true, vx = (nx + mrand(-0.8, 0.8)) * sp, vy = (ny + mrand(-0.8, 0.8)) * sp, vz = (nz + mrand(-0.2, 0.8)) * sp })
-        end end
+        engFx("MetalSpark", x, y, z, nx, ny, nz, 2 + 3 * k, 1 + k, 8)
+        engFx("ManhackSparks", x, y, z, nx, ny, nz, 1, 1, 8)
+        sparkBurst(x, y, z, nx, ny, nz, 6 + mfloor(8 * k), 300 + 400 * k)
         dustBurst(x, y, z, nx, ny, nz, 2 + mfloor(2 * k), 50 + 70 * k, 160, 1.2)
         debrisBurst(x, y, z, nx, ny, nz, 2 + mfloor(4 * k), 260 + 300 * k, floorZ, 2.5)
     else
-        -- stone gives way: a dust ring on the surface, pulverised dust, chunks of concrete
-        fx("T", x + nx, y + ny, z + nz, A, { 10, 10, 3 }, { 140 + 320 * k, 140 + 320 * k, 8 + 10 * k }, DUST, 170, 0, 0.9 + 0.5 * k)
+        -- stone gives way: pulverised dust, chunks of concrete, a chipped crater decal
+        engFx("ThumperDust", x, y, z, nx, ny, nz, 1, 25 + 50 * k, 8)
         dustBurst(x, y, z, nx, ny, nz, 3 + mfloor(3 * k) + (full and 4 or 0), 70 + 110 * k, 180 + 200 * k, 1.8 + k)
         debrisBurst(x, y, z, nx, ny, nz, 4 + mfloor(8 * k) + (full and 12 or 0), 240 + 420 * k, floorZ, 3 + 2 * k)
         if full then
             -- a column of pulverised stone rolls up off the wall and hangs there
             for i = 1, 5 do dustBurst(x + nx * 20 * i, y + ny * 20 * i, z + nz * 20 * i, nx * 0.3, ny * 0.3, 1, 1, 160 + 30 * i, 140, 3.2) end
         end
-        local cr = 22 + 50 * k + (full and 40 or 0)
-        fx("C", x + nx * 0.6, y + ny * 0.6, z + nz * 0.6, A, { cr * 0.5, cr * 0.5, 0.8 }, { cr, cr, 0.8 }, CRACK, 235, 0, 10, { hold = 0.85 })
-        local ux, uy, uz, vx, vy, vz = perp(nx, ny, nz)
-        local nc = 4 + mfloor(2 * k) + (full and 3 or 0)
-        for i = 1, nc do
-            local th = i / nc * mpi * 2 + mrand(-0.3, 0.3)
-            local tx, ty, tz = ux * mcos(th) + vx * msin(th), uy * mcos(th) + vy * msin(th), uz * mcos(th) + vz * msin(th)
-            local len = (30 + 70 * k + (full and 60 or 0)) * mrand(0.6, 1.1)
-            local c = angZ(tx, ty, tz, Angle(0, 0, 0))
-            fx("C", x + tx * len * 0.5 + nx * 0.8, y + ty * len * 0.5 + ny * 0.8, z + tz * len * 0.5 + nz * 0.8, { c.p, c.y, 0 },
-               { 1.4, 1.4, len * 0.3 }, { 1.4 + k, 1.4 + k, len }, CRACK, 240, 0, 9, { hold = 0.85 })
-        end
+        decal("Impact.Concrete", x, y, z, nx, ny, nz)
+        if full then decal("Scorch", x, y, z, nx, ny, nz) end
     end
     flashLight(x + nx * 12, y + ny * 12, z + nz * 12, 180 + 240 * k + (full and 300 or 0), 2 + 2.5 * k, Color(215, 228, 255), 0.12 + 0.08 * k)
 end
 -- blink: he folds out of the world in one place and steps out of a seam in another
 local function blinkFX(ax, ay, az, bx, by, bz)
-    fx("S", ax, ay, az, { 0, 0, 0 }, { 60, 60, 90 }, { 2, 2, 2 }, { 10, 14, 24 }, 230, 120, 0.35)
-    fx("T", ax, ay, az - HIP + 2, { 0, 0, 0 }, { 10, 10, 2 }, { 160, 160, 6 }, BLUE, 220, 0, 0.5, { glow = true })
-    fx("C", bx, by, bz, { 0, 0, 0 }, { 1, 1, 120 }, { 3, 3, 150 }, WHITE, 255, 0, 0.3, { glow = true })
-    fx("S", bx, by, bz, { 0, 0, 0 }, { 4, 4, 4 }, { 70, 70, 110 }, BLUE, 200, 0, 0.4, { glow = true })
-    fx("T", bx, by, bz - HIP + 2, { 0, 0, 0 }, { 160, 160, 6 }, { 10, 10, 2 }, WHITE, 0, 220, 0.4, { glow = true })
+    local E = pEmit(ax, ay, az)
+    if E then
+        for _ = 1, fxN(6) do
+            pAdd(E, smokeMat(), ax + mrand(-12, 12), ay + mrand(-12, 12), az + mrand(-30, 30), mrand(-30, 30), mrand(-30, 30), mrand(-10, 40),
+                 60, 20, 230, 0, 0.5, 14, 18, 30, { drag = 3, roll = mrand(0, 360) })
+        end
+    end
+    ring(ax, ay, az - HIP + 2, 0.5, 10, 160, 6, Color(90, 170, 255, 220))
+    flare(bx, by, bz, 200, 255, 0.3, 255, 255, 255, "flare")
+    flare(bx, by, bz, 110, 200, 0.4, 90, 170, 255)
+    ring(bx, by, bz - HIP + 2, 0.4, 160, 10, 6, Color(238, 244, 255, 220))
     flashLight(bx, by, bz, 260, 3, Color(120, 180, 255), 0.3)
 end
 
@@ -877,7 +1354,8 @@ end
 -- ============================================================================
 local CAM = { yaw = 0, pitch = 10, lastMouse = -10, far = false, first = false, x = 0, y = 0, z = 0, init = false, fov = 0 }
 local INP = { fw = 0, rt = 0, up = 0, shift = false, ctrl = false, space = false, m1 = false, m2 = false, k = false }
-local SIM = { charge = false, chargeT = 0, launchAt = nil, lockT = 0, armed = true, punchT = 0, freezeUntil = 0, shiftT = nil, hyper = false }
+local PA = {}                         -- punch magnetism helpers (one table: the chip is near Lua's 200-locals limit)
+local SIM = { pTgt = nil, pTgtT = 0, charge = false, chargeT = 0, launchAt = nil, lockT = 0, armed = true, punchT = 0, freezeUntil = 0, shiftT = nil, hyper = false }
 local function camBasis()
     local p, y = CAM.pitch / DEG, CAM.yaw / DEG
     return mcos(p) * mcos(y), mcos(p) * msin(y), -msin(p), msin(y), -mcos(y)
@@ -886,9 +1364,14 @@ local function aimDir()
     local a, p = CAM.yaw / DEG, CAM.pitch / DEG
     return mcos(p) * mcos(a), mcos(p) * msin(a), -msin(p)
 end
-local function sendAct(kind, x, y, z, dx, dy, dz, k)
+-- kind 1 punch, 2 blast, 3 beam, 4 lift / throw, 5 combo strike; ent: the NPC a combo strike / a throw is for (optional)
+local function sendAct(kind, x, y, z, dx, dy, dz, k, ent)
     if net.getBytesLeft() < 300 then return end
-    net.start("gm_act") net.writeUInt(kind, 4) net.writeVector(Vector(x, y, z)) net.writeVector(Vector(dx, dy, dz)) net.writeFloat(k or 1) net.send()
+    net.start("gm_act") net.writeUInt(kind, 4) net.writeVector(Vector(x, y, z)) net.writeVector(Vector(dx, dy, dz)) net.writeFloat(k or 1)
+    local has = ent ~= nil and isValid(ent)
+    net.writeBool(has)
+    if has then net.writeEntity(ent) end
+    net.send()
 end
 local function hardLand(k)
     ST.landN = ST.landN + 1
@@ -1035,7 +1518,12 @@ local function simStep(dt, t)
     S.boost = I.shift and sp > 600
     if S.mode ~= M_FLY then SIM.shiftT, SIM.hyper = nil, false end
     if (S.beam or t - SIM.punchT < 0.4) and (S.mode ~= M_FLY or sp < 300) then
-        S.yaw = S.yaw + (((CAM.yaw - S.yaw + 180) % 360) - 180) * smoothK(12, dt)
+        local yw = CAM.yaw
+        if not S.beam and SIM.pTgt and t < SIM.pTgtT and isValid(SIM.pTgt) then
+            local x, y = PA.center(SIM.pTgt)
+            yw = matan2(y - S.py, x - S.px) * DEG
+        end
+        S.yaw = S.yaw + (((yw - S.yaw + 180) % 360) - 180) * smoothK(12, dt)
     end
 end
 local function blink()
@@ -1241,9 +1729,9 @@ local function checkEvents(t)
                 AN.landT, AN.landK = t, S.landI
                 if S.wallN and IS_OWNER then
                     local w = S.wallN
-                    local a = angZ(w[1], w[2], w[3], Angle(0, 0, 0))
-                    fx("C", w[4], w[5], w[6], { a.p, a.y, 0 }, { 40, 40, 1 }, { 90, 90, 1 }, { 34, 32, 30 }, 235, 0, 9, { hold = 0.75 })
-                    fx("T", w[4], w[5], w[6], { a.p, a.y, 0 }, { 30, 30, 4 }, { 340, 340, 14 }, DUST, 200, 0, 0.8)
+                    decal("Impact.Concrete", w[4], w[5], w[6], w[1], w[2], w[3])
+                    ring(w[4], w[5], w[6], 0.8, 30, 340, 8, Color(176, 164, 142, 200))
+                    dustBurst(w[4], w[5], w[6], w[1], w[2], w[3], 5, 160, 240, 1.6)
                     S.wallN = nil
                 else
                     groundBlast(gx, gy, gz, S.landI, true)
@@ -1291,40 +1779,28 @@ local function checkEvents(t)
 end
 
 -- ============================================================================
--- EYE BEAMS (twin blue beams, impact glow, scorch) + SPEED TRAILS + AFTERIMAGES
+-- EYE BEAMS (twin blue beams, particle glow and heat, impact fire) + SPEED TRAILS + AFTERIMAGES
 -- ============================================================================
 local BEAM = { h = {}, built = false, scorchT = 0, sendT = 0, sndT = 0, lt = nil }
-local TRAIL = { h = {} }
+local TRAIL = { t = 0 }
 local GHOST = { list = {}, t = 0 }
 local function beamBuild()
-    local function mk(sx, col, a)
+    local function mk(sx, col, a, key)
         local ok, h = pcall(hologram.create, FAR, ZA, MDL.C)
         if not ok or not h then return nil end
-        h:setMaterial(MAT_W) pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA)
+        h:setMaterial(FXM[key]) pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA)
         h:setColor(Color(col[1], col[2], col[3], 0))
         h:suppressEngineLighting(true)
         return { h = h, sx = sx, col = col, a = a }
     end
-    -- white-hot cores, a blue glow around each, and a heat-haze shimmer around that
-    BEAM.h = { mk(1.3, { 230, 244, 255 }, 255), mk(1.3, { 230, 244, 255 }, 255), mk(4.8, { 40, 130, 255 }, 150), mk(4.8, { 40, 130, 255 }, 150) }
-    BEAM.haze = {}
-    for i = 1, 2 do
-        local okz, z = pcall(hologram.create, FAR, ZA, MDL.C)
-        if okz and z then z:setMaterial(MAT_REFRACT) z:setColor(Color(255, 255, 255, 0)) BEAM.haze[i] = z end
-    end
-    local ok, s = pcall(hologram.create, FAR, ZA, MDL.S)
-    if ok and s then s:setMaterial(MAT_W) pcall(s.setRenderMode, s, RENDERMODE.TRANSALPHA) s:suppressEngineLighting(true) s:setColor(Color(120, 190, 255, 0)) BEAM.spot = s end
-    local okh, hh = pcall(hologram.create, FAR, ZA, MDL.S)
-    if okh and hh then hh:setMaterial("models/effects/comball_sphere") hh:suppressEngineLighting(true) hh:setColor(Color(60, 160, 255, 0)) BEAM.halo = hh end
-    for i = 1, 2 do
-        local ok2, h = pcall(hologram.create, FAR, ZA, MDL.C)
-        if ok2 and h then h:setMaterial(MAT_W) pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA) h:setColor(Color(255, 255, 255, 0)) TRAIL.h[i] = h end
-    end
+    -- white-hot cores and a blue glow around each (the heat shimmer and the glow at the impact are particles)
+    BEAM.h = { mk(1.3, { 230, 244, 255 }, 255, "beamCore"), mk(1.3, { 230, 244, 255 }, 255, "beamCore"),
+               mk(4.8, { 40, 130, 255 }, 150, "beamGlow"), mk(4.8, { 40, 130, 255 }, 150, "beamGlow") }
     if CFG.ghosts then
         for i = 1, 4 do
             local okg, g = pcall(hologram.create, FAR, ZA, "models/gman_high.mdl")
             if okg and g then
-                g:setMaterial(MAT_W) pcall(g.setRenderMode, g, RENDERMODE.TRANSALPHA)
+                g:setMaterial(FXM.ghost) pcall(g.setRenderMode, g, RENDERMODE.TRANSALPHA)
                 g:suppressEngineLighting(true)
                 g:setColor(Color(60, 140, 255, 0))
                 GHOST.list[i] = { h = g, t0 = -10, applied = {} }
@@ -1353,15 +1829,12 @@ local function eyePos(i)
     local side = (i == 1) and 1 or -1
     return ST.px + mcos(a) * 5 - msin(a) * 1.2 * side, ST.py + msin(a) * 5 + mcos(a) * 1.2 * side, ST.pz - HIP + 67.8
 end
--- the beams: twin white-hot cores in blue glow and heat shimmer; the impact is a wide,
--- pulsing hot spot that throws rings across the surface, ripples the air, sprays sparks and
--- molten debris, burns spreading scorch marks and lights the area. Sound stays mid-low.
-local BFX = { ring = 0, ripple = 0, spark = 0, dust = 0, sizzle = 0 }
+-- the beams: twin white-hot cores in blue glow; the impact is a pulsing hot spot (glow + heat sprites) that
+-- throws shock rings across the surface, sprays sparks and embers and molten debris, burns scorch decals and
+-- lights the area. Sound stays mid-low.
+local BFX = { ring = 0, ripple = 0, spark = 0, dust = 0, sizzle = 0, glow = 0, along = 0, eng = 0 }
 local function beamOff()
     for _, b in ipairs(BEAM.h) do if b then b.h:setColor(Color(0, 0, 0, 0)) b.h:setPos(FAR) end end
-    for _, z in ipairs(BEAM.haze or {}) do z:setPos(FAR) z:setNoDraw(true) end
-    if BEAM.spot then BEAM.spot:setColor(Color(0, 0, 0, 0)) BEAM.spot:setPos(FAR) end
-    if BEAM.halo then BEAM.halo:setColor(Color(0, 0, 0, 0)) BEAM.halo:setPos(FAR) end
     if BEAM.hum and BEAM.humOn then pcall(BEAM.hum.stop, BEAM.hum) BEAM.humOn = false end
 end
 local function beamUpdate(t)
@@ -1371,7 +1844,6 @@ local function beamUpdate(t)
         return
     end
     if not BEAM.wasOn then
-        for _, z in ipairs(BEAM.haze or {}) do z:setNoDraw(false) end
         if CFG.sounds and not BEAM.humTried then
             BEAM.humTried = true
             local ok, snd = pcall(SOUNDLIB.create, GM.body, "weapons/physcannon/superphys_hold_loop.wav")
@@ -1395,54 +1867,55 @@ local function beamUpdate(t)
             placeCyl(b.h, odd and lx or rx, odd and ly or ry, odd and lz or rz, hx, hy, hz, b.sx * flick, b.col, b.a)
         end
     end
-    for i, z in ipairs(BEAM.haze or {}) do
-        local odd = (i % 2 == 1)
-        placeCyl(z, odd and lx or rx, odd and ly or ry, odd and lz or rz, hx, hy, hz, 11 * flick, WHITE, 255)
-    end
-    -- hot spot: a white core in a wide pulsing blue halo
     local pulse = msin(t * 40)
-    if BEAM.spot then
-        BV.x, BV.y, BV.z = hx + nx * 2, hy + ny * 2, hz + nz * 2
-        BEAM.spot:setPos(BV)
-        local sz = 18 + 7 * pulse
-        BSZ.x, BSZ.y, BSZ.z = sz, sz, sz
-        BEAM.spot:setSize(BSZ)
-        BEAM.spot:setColor(Color(225, 240, 255, 235))
+    -- glow and heat along the beam (a few sprites near the viewer, not one per metre)
+    if t > BFX.along and VIEW.d2 < 6000 * 6000 then
+        BFX.along = t + 0.05
+        local len = msqrt((hx - mx) ^ 2 + (hy - my) ^ 2 + (hz - mz) ^ 2)
+        local E = pEmit(mx, my, mz)
+        for _ = 1, fxN(3) do
+            local u = mrand(0, 1) ^ 2 * mmin(len, 2500)
+            local px, py, pz = mx + dx * u, my + dy * u, mz + dz * u
+            pAdd(E, mat("glow"), px, py, pz, 0, 0, 0, 10, 22, 150, 0, 0.14, CFG.eyeColor.r, CFG.eyeColor.g, 255)
+            pAdd(E, mat("warp"), px, py, pz, 0, 0, 15, 8, 26, 140, 0, 0.16, 255, 255, 255)
+        end
     end
-    if BEAM.halo then
-        BV.x, BV.y, BV.z = hx + nx * 4, hy + ny * 4, hz + nz * 4
-        BEAM.halo:setPos(BV)
-        local sz = 54 + 16 * msin(t * 23)
-        BSZ.x, BSZ.y, BSZ.z = sz, sz, sz
-        BEAM.halo:setSize(BSZ)
-        BEAM.halo:setColor(Color(CFG.eyeColor.r, CFG.eyeColor.g, CFG.eyeColor.b, 210))
+    -- hot spot: a white core in a wide pulsing blue halo, with heat shimmer over it
+    if t > BFX.glow then
+        BFX.glow = t + 0.04
+        flare(hx + nx * 3, hy + ny * 3, hz + nz * 3, 26 + 9 * pulse, 235, 0.09, 225, 240, 255)
+        flare(hx + nx * 5, hy + ny * 5, hz + nz * 5, 80 + 22 * msin(t * 23), 190, 0.09, CFG.eyeColor.r, CFG.eyeColor.g, CFG.eyeColor.b)
+        if hit then
+            local E = pEmit(hx, hy, hz)
+            pAdd(E, mat("warp"), hx + nx * 12, hy + ny * 12, hz + nz * 12, nx * 20, ny * 20, nz * 20 + 40, 30, 90, 200, 0, 0.18, 255, 255, 255)
+        end
     end
     if not BEAM.lt then local ok, l = pcall(light.create, Vector(hx, hy, hz), 360, 4.5, Color(80, 160, 255)) if ok then BEAM.lt = l end end
     if BEAM.lt then pcall(BEAM.lt.setPos, BEAM.lt, Vector(hx + nx * 14, hy + ny * 14, hz + nz * 14)) pcall(BEAM.lt.setBrightness, BEAM.lt, 4 + pulse) pcall(BEAM.lt.draw, BEAM.lt) end
     if hit then
-        local an = angZ(nx, ny, nz, Angle(0, 0, 0))
-        local A = { an.p, an.y, 0 }
-        if t > BEAM.scorchT then                         -- scorch spreading under the beam, molten at the centre
-            BEAM.scorchT = t + 0.12
-            fx("C", hx + nx * 0.5, hy + ny * 0.5, hz + nz * 0.5, A, { 12, 12, 0.6 }, { 26, 26, 0.6 }, { 16, 18, 24 }, 230, 0, 8, { hold = 0.7 })
-            fx("C", hx + nx * 0.7, hy + ny * 0.7, hz + nz * 0.7, A, { 6, 6, 0.7 }, { 12, 12, 0.7 }, { 255, 140, 60 }, 230, 0, 1.6, { glow = true })
+        if t > BEAM.scorchT then                         -- scorch burning into the surface under the beam
+            BEAM.scorchT = t + 0.4
+            decal("FadingScorch", hx, hy, hz, nx, ny, nz)
         end
         if t > BFX.ring then                             -- rings racing out across the surface
-            BFX.ring = t + 0.1
-            fx("T", hx + nx, hy + ny, hz + nz, A, { 12, 12, 2 }, { 150 + 40 * pulse, 150 + 40 * pulse, 4 }, BLUE, 190, 0, 0.32, { glow = true })
+            BFX.ring = t + 0.3
+            ring(hx + nx, hy + ny, hz + nz, 0.32, 12, 150 + 40 * pulse, 4, Color(90, 170, 255, 190))
         end
         if t > BFX.ripple then                           -- heat ripples the air above the impact
             BFX.ripple = t + 0.2
             shockwave(hx + nx * 14, hy + ny * 14, hz + nz * 14, 150, 0.22)
         end
-        if t > BFX.spark then                            -- sparks and molten fragments
+        if t > BFX.spark then                            -- sparks, embers and molten fragments
             BFX.spark = t + 0.12
-            for _ = 1, 3 do if keepMinor() then
-                local sp = mrand(260, 600)
-                fx("R", hx + nx * 3, hy + ny * 3, hz + nz * 3, { 0, 0, 0 }, { 0.9, 0.5, 0.5 }, { 0.4, 0.3, 0.3 }, { 255, 200, 120 }, 255, 0, mrand(0.25, 0.5),
-                   { glow = true, vx = (nx + mrand(-0.9, 0.9)) * sp, vy = (ny + mrand(-0.9, 0.9)) * sp, vz = (nz + mrand(0, 0.9)) * sp })
-            end end
-            debrisBurst(hx, hy, hz, nx, ny, nz, 1, 260, groundBelow(hx + nx * 10, hy + ny * 10, hz + nz * 10 + 4, 2000), 2)
+            sparkBurst(hx + nx * 3, hy + ny * 3, hz + nz * 3, nx, ny, nz, 3, 450)
+            emberBurst(hx + nx * 3, hy + ny * 3, hz + nz * 3, nx, ny, nz, 2)
+            if keepMinor() then
+                debrisBurst(hx, hy, hz, nx, ny, nz, 1, 260, groundBelow(hx + nx * 10, hy + ny * 10, hz + nz * 10 + 4, 2000), 2)
+            end
+        end
+        if t > BFX.eng then
+            BFX.eng = t + 0.45
+            engFx("MetalSpark", hx, hy, hz, nx, ny, nz, 1, 1, 8)
         end
         if t > BFX.dust then
             BFX.dust = t + 0.3
@@ -1459,23 +1932,19 @@ local function beamUpdate(t)
     end
     if t > BEAM.sndT then BEAM.sndT = t + 0.45 sound("ambient/energy/weld" .. (1 + mfloor(t * 3) % 2) .. ".wav", 70, 140, 0.3) end
 end
-local function trailUpdate()
+-- speed trails: light streaks shed from his shoulders at high speed
+local function trailUpdate(t)
     local sp = msqrt(ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz)
     local k = mclamp((sp - 1500) / 2500, 0, 1)
-    if ST.mode ~= M_FLY then k = 0 end
-    for i, h in ipairs(TRAIL.h) do
-        if k <= 0 then
-            if TRAIL.on then h:setColor(Color(255, 255, 255, 0)) h:setPos(FAR) end
-        else
-            local dx, dy, dz = norm(ST.vx, ST.vy, ST.vz)
-            local side = (i == 1) and 1 or -1
-            local ox, oy = -dy * 9 * side, dx * 9 * side
-            local len = 120 + 380 * k
-            local ax, ay, az = ST.px + ox, ST.py + oy, ST.pz
-            placeCyl(h, ax, ay, az, ax - dx * len, ay - dy * len, az - dz * len, 2.4 + 2 * k, WHITE, 90 * k)
-        end
+    if ST.mode ~= M_FLY or k <= 0 or t < TRAIL.t then return end
+    TRAIL.t = t + 0.03
+    local dx, dy, dz = norm(ST.vx, ST.vy, ST.vz)
+    local E = pEmit(ST.px, ST.py, ST.pz)
+    if not E then return end
+    for side = -1, 1, 2 do
+        local ax, ay, az = ST.px + (-dy * 9 * side), ST.py + dx * 9 * side, ST.pz
+        pAdd(E, mat("flare"), ax, ay, az, -dx * 60, -dy * 60, -dz * 60, 3 + 2 * k, 1, 90 * k + 40, 0, 0.16, 238, 244, 255, { l0 = 120 + 380 * k, l1 = 60 })
     end
-    TRAIL.on = k > 0
 end
 -- afterimage: a frozen blue copy of his current pose, fading
 local GV, GAng = Vector(0, 0, 0), Angle(0, 0, 0)
@@ -1526,7 +1995,7 @@ local function iDrive() return IS_OWNER and DRIVE end
 -- cone, impact by surface, layered sound, hit-stop and (for the driver) a camera kick.
 -- ============================================================================
 local COMBO                          -- K combo state (defined below; punches check it)
-local PUNCH = { pend = nil, pressT = nil, down = false, glow = nil, glowSide = 0, zapT = 0, flashT = -10, flashK = 0 }
+local PUNCH = { pend = nil, pressT = nil, down = false, glow = nil, glowSide = 0, zapT = 0, glowT = 0, flashT = -10, flashK = 0 }
 local PSKIP = {}
 local function punchTrace(ax, ay, az, bx, by, bz)
     PSKIP[1], PSKIP[2], PSKIP[3] = OWNER, CHIP, (SEAT and isValid(SEAT)) and SEAT or CHIP
@@ -1536,19 +2005,68 @@ local function punchTrace(ax, ay, az, bx, by, bz)
     local p, n = tr.HitPos, tr.HitNormal
     return true, p.x, p.y, p.z, n.x, n.y, n.z, tr.Entity, tr.HitWorld
 end
+function PA.center(e)
+    local ok, c = pcall(e.obbCenterW, e)
+    if ok and c then return c.x, c.y, c.z end
+    local p = e:getPos()
+    return p.x, p.y, p.z + 36
+end
+-- attack magnetism: the NPC nearest the crosshair (inside the punch cone, within punchMagnet of the fist's reach)
+function PA.assist(k)
+    local m = CFG.punchMagnet
+    if m <= 0 then return nil end
+    local S = ST
+    local ax, ay, az = aimDir()
+    local reach = CFG.punchReach + 40 * k
+    local best, bestA
+    local ok, list = pcall(find.inSphere, Vector(S.px, S.py, S.pz), reach + m + 60)
+    if not ok or not list then return nil end
+    for _, e in ipairs(list) do
+        if isValid(e) and e:isNPC() then
+            local x, y, z = PA.center(e)
+            local dx, dy, dz, d = norm(x - S.px, y - S.py, z - (S.pz + 18))
+            local ang = math.acos(mclamp(dx * ax + dy * ay + dz * az, -1, 1)) * DEG
+            if ang <= CFG.punchCone and d <= reach + m + 40 and (not bestA or ang < bestA) then best, bestA = e, ang end
+        end
+    end
+    return best
+end
+-- where the fist should point right now: the assisted NPC while the assist lasts, else the camera
+function PA.aim()
+    local e = SIM.pTgt
+    if e and curtime() < SIM.pTgtT and isValid(e) then
+        local S = ST
+        local x, y, z = PA.center(e)
+        local dx, dy, dz = norm(x - S.px, y - S.py, z - (S.pz + 18))
+        return dx, dy, dz
+    end
+    return aimDir()
+end
 local function firePunch(t, k)
     local S = ST
     SIM.punchT = t
     S.punchK, S.punchN = k, S.punchN + 1
-    local dx, dy, dz = aimDir()
-    -- weight transfer: a step into the jab, a lunge behind a haymaker
+    SIM.pTgt = PA.assist(k)
+    SIM.pTgtT = t + 0.4
+    local dx, dy, dz = PA.aim()
+    -- weight transfer: a step into the jab, a lunge behind a haymaker. Toward an assisted target the step closes the
+    -- gap in the 0.06 s before the fist is sent (so the server sees him at the target)
     local lunge = 160 + 700 * k
-    if S.mode == M_GROUND then S.vx, S.vy = S.vx + dx * lunge, S.vy + dy * lunge
+    local snap = false
+    if SIM.pTgt then
+        local x, y, z = PA.center(SIM.pTgt)
+        local gap = mmax(0, msqrt((x - S.px) ^ 2 + (y - S.py) ^ 2 + (z - (S.pz + 18)) ^ 2) - (CFG.punchReach + 40 * k) * 0.8)
+        if gap > 0 then lunge, snap = mmax(lunge, mmin(gap / 0.06, 3000)), true end
+    end
+    if S.mode == M_GROUND then
+        local hl = mmax(msqrt(dx * dx + dy * dy), 0.01)
+        S.vx, S.vy = S.vx + dx / hl * lunge, S.vy + dy / hl * lunge
     else S.vx, S.vy, S.vz = S.vx + dx * lunge, S.vy + dy * lunge, S.vz + dz * lunge end
     -- the server resolves the hit when the fist arrives, from where he is then
     timer.simple(0.06, function()
-        local ax, ay, az = aimDir()
+        local ax, ay, az = PA.aim()
         sendAct(1, ST.px, ST.py, ST.pz + 18, ax, ay, az, k)
+        if snap and not COMBO.active then S.vx, S.vy = S.vx * 0.1, S.vy * 0.1 end     -- the step ends at the target
     end)
 end
 -- owner: M1 down starts a press; releasing fires (held < 0.2 s = jab)
@@ -1607,6 +2125,8 @@ local function punchResolve(t)
         if kind == "flesh" then
             sound("physics/flesh/flesh_impact_hard" .. n6 .. ".wav", 90, 75 - 15 * k, 1)
             sound("physics/body/body_medium_impact_hard" .. n6 .. ".wav", 90, 60, 1)
+            sound("physics/body/body_medium_break" .. (2 + mfloor(mrand(0, 2.99))) .. ".wav", 90, 70 - 15 * k, 0.55 + 0.4 * k)
+            if k > 0.45 then sound("physics/flesh/flesh_bloody_break.wav", 90, 85, 0.8) end
         elseif kind == "prop" then
             sound("physics/metal/metal_solid_impact_hard" .. ((mrand(0, 1) < 0.5) and 1 or 4) .. ".wav", 90, 70, 1)
             sound("physics/body/body_medium_impact_hard" .. n6 .. ".wav", 85, 55, 0.9)
@@ -1629,35 +2149,22 @@ local function punchResolve(t)
         if k > 0.45 then PUNCH.flashT, PUNCH.flashK = t, k * 0.5 end
     end
 end
--- the fist that will throw next glows while a haymaker charges, crackling as it builds
+-- the fist that will throw next glows while a haymaker charges, crackling as it builds (glow sprites + sparks)
 local function punchGlow(t)
     local c = ST.pcharge or 0
-    local G = PUNCH.glow
-    if not G then
-        if c <= 0 or not GM.ok then return end
-        local okc, core = pcall(hologram.create, FAR, ZA, MDL.S)
-        local okh, halo = pcall(hologram.create, FAR, ZA, MDL.S)
-        if not (okc and core and okh and halo) then return end
-        core:setMaterial(MAT_W) core:suppressEngineLighting(true)
-        halo:setMaterial("models/effects/comball_sphere") halo:suppressEngineLighting(true)
-        G = { core = core, halo = halo, side = 0, on = false }
-        PUNCH.glow = G
-    end
-    if c <= 0 then
-        if G.on then G.core:setNoDraw(true) G.halo:setNoDraw(true) G.on = false end
-        return
-    end
+    if c <= 0 or not GM.ok then return end
     local side = ((ST.punchN + 1) % 2 == 0) and 1 or -1
     local bone = GM.bone[side > 0 and 9 or 13]
-    if G.side ~= side and bone then
-        for _, h in ipairs({ G.core, G.halo }) do pcall(h.setParent, h, GM.body, nil, bone) h:setLocalPos(Vector(3, 0, 0)) end
-        G.side = side
+    if t > PUNCH.glowT and bone then
+        PUNCH.glowT = t + 0.035
+        local ok, p = pcall(GM.body.getBonePosition, GM.body, bone)
+        if ok and p and p.x then
+            local fl = 0.85 + 0.15 * msin(t * 47)
+            flare(p.x, p.y, p.z, (6 + 14 * c) * fl, 200 + 55 * c, 0.07, 225, 240, 255)
+            flare(p.x, p.y, p.z, (14 + 46 * c) * fl, 120 + 135 * c, 0.07, CFG.eyeColor.r, CFG.eyeColor.g, CFG.eyeColor.b)
+            if c > 0.5 and mrand(0, 1) < 0.4 then sparkBurst(p.x, p.y, p.z, 0, 0, 0.3, 1, 160) end
+        end
     end
-    if not G.on then G.core:setNoDraw(false) G.halo:setNoDraw(false) G.on = true end
-    local fl = 0.85 + 0.15 * msin(t * 47)
-    local s1, s2 = (2.5 + 5 * c) * fl, (6 + 20 * c) * fl
-    G.core:setSize(Vector(s1, s1, s1)) G.core:setColor(Color(225, 240, 255, 200 + 55 * c))
-    G.halo:setSize(Vector(s2, s2, s2)) G.halo:setColor(Color(CFG.eyeColor.r, CFG.eyeColor.g, CFG.eyeColor.b, 120 + 135 * c))
     if t > PUNCH.zapT then
         PUNCH.zapT = t + 0.32 - 0.18 * c
         sound("ambient/energy/zap" .. (1 + mfloor(mrand(0, 2.99))) .. ".wav", 70, 90 + 60 * c, 0.25 + 0.4 * c)
@@ -1674,12 +2181,7 @@ end
 COMBO = { active = false, targets = {}, lockT = nil, i = 0, phase = nil, t0 = 0, T = 0, from = nil, to = nil, origin = nil, endT = 0 }
 GMAN_COMBO = COMBO
 local function comboValid(e) return e and isValid(e) and e:isNPC() end
-local function comboCenter(e)
-    local ok, c = pcall(e.obbCenterW, e)
-    if ok and c then return c.x, c.y, c.z end
-    local p = e:getPos()
-    return p.x, p.y, p.z + 36
-end
+local comboCenter = PA.center
 -- best NPC to lock next: closest to the crosshair, then closest to him
 local function pickTarget()
     local S = ST
@@ -1759,7 +2261,7 @@ local function comboStrike(t)
     S.yaw = S.aimY
     SIM.punchT = t
     S.punchK, S.punchN = 1, S.punchN + 1
-    timer.simple(0.06, function() sendAct(1, ST.px, ST.py, ST.pz + 18, dx, dy, dz, 1) end)
+    timer.simple(0.06, function() sendAct(5, ST.px, ST.py, ST.pz + 18, dx, dy, dz, 1, e) end)
 end
 -- owner, each frame while active (replaces normal movement)
 local function comboStep(t)
@@ -1812,36 +2314,32 @@ end
 -- ============================================================================
 -- SPEED: vapor cone approaching Mach 1 (Prandtl-Glauert), wind that rises with speed
 -- ============================================================================
-local VAP = { cone = nil, ring = nil, on = false }
+local VAP = { t = 0 }
+-- vapor cone approaching Mach 1 (Prandtl-Glauert): condensation sprites shed behind him
 local function vaporUpdate(t)
+    if t < VAP.t then return end
     local sp = msqrt(ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz)
     local M = sp / CFG.mach
     -- builds from Mach 0.8, thickest just under Mach 1, thins to a faint Mach cone past it
     local a = 0
     if M > 0.8 then a = (M < 0.97) and ((M - 0.8) / 0.17) or mmax(0.25, 1 - (M - 0.97) / 0.25) end
-    if a <= 0 or VIEW.d2 > 9000 * 9000 then
-        if VAP.on then VAP.cone:setNoDraw(true) VAP.ring:setNoDraw(true) VAP.on = false end
-        return
-    end
-    if not VAP.cone then
-        local ok1, c = pcall(hologram.create, FAR, ZA, MDL.K)
-        local ok2, r = pcall(hologram.create, FAR, ZA, MDL.T)
-        if not (ok1 and c and ok2 and r) then return end
-        for _, h in ipairs({ c, r }) do h:setMaterial(MAT_W) pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA) h:suppressEngineLighting(true) end
-        VAP.cone, VAP.ring = c, r
-    end
-    if not VAP.on then VAP.cone:setNoDraw(false) VAP.ring:setNoDraw(false) VAP.on = true end
+    if a <= 0 or VIEW.d2 > 9000 * 9000 then return end
+    VAP.t = t + 0.05
     local dx, dy, dz = norm(ST.vx, ST.vy, ST.vz)
-    local fl = 0.9 + 0.1 * msin(t * 31)
+    local ux, uy, uz, vx, vy, vz = perp(dx, dy, dz)
     local L = 130 + 60 * mmin(M, 1.3)
-    BV.x, BV.y, BV.z = ST.px - dx * (L * 0.5 - 30), ST.py - dy * (L * 0.5 - 30), ST.pz + 8 - dz * (L * 0.5 - 30)
-    VAP.cone:setPos(BV) VAP.cone:setAngles(angZ(dx, dy, dz, BA))
-    BSZ.x, BSZ.y, BSZ.z = (90 + 40 * a) * fl, (90 + 40 * a) * fl, L
-    VAP.cone:setSize(BSZ) VAP.cone:setColor(Color(240, 246, 255, 150 * a))
-    BV.x, BV.y, BV.z = ST.px - dx * (L - 34), ST.py - dy * (L - 34), ST.pz + 8 - dz * (L - 34)
-    VAP.ring:setPos(BV) VAP.ring:setAngles(angZ(dx, dy, dz, BA))
-    BSZ.x, BSZ.y, BSZ.z = (120 + 60 * a) * fl, (120 + 60 * a) * fl, 10
-    VAP.ring:setSize(BSZ) VAP.ring:setColor(Color(255, 255, 255, 110 * a))
+    local E = pEmit(ST.px, ST.py, ST.pz)
+    if not E then return end
+    for i = 1, fxN(6) do
+        local th = mrand(0, mpi * 2)
+        local f = mrand(0.1, 1)
+        local rad = (30 + 40 * a) * f
+        local cx, cy, cz = ux * mcos(th) + vx * msin(th), uy * mcos(th) + vy * msin(th), uz * mcos(th) + vz * msin(th)
+        pAdd(E, smokeMat(), ST.px - dx * L * f + cx * rad, ST.py - dy * L * f + cy * rad, ST.pz + 8 - dz * L * f + cz * rad,
+             -dx * sp * 0.15 + cx * 40, -dy * sp * 0.15 + cy * 40, -dz * sp * 0.15 + cz * 40,
+             40 + 30 * a, 90 + 50 * a, 150 * a, 0, 0.4, 240, 246, 255, { drag = 1.5, roll = mrand(0, 360), rd = mrand(-1, 1) })
+    end
+    if M > 0.9 then flare(ST.px - dx * (L - 34), ST.py - dy * (L - 34), ST.pz + 8 - dz * (L - 34), 90 + 60 * a, 110 * a, 0.12, 255, 255, 255, "flare") end
 end
 local WIND = { snd = nil, tried = false, t = 0, playing = false }
 local function windUpdate(t)
@@ -1876,6 +2374,14 @@ net.receive("gm_seat", function()
     DRIVE = d
 end)
 net.receive("gm_drive", function() DRIVE = net.readBool() end)
+-- notices from the server (blocked hits, lift refused, boarding refused) and the hit counters
+local NOTE = { text = nil, t = -99 }
+local DBGR = { on = false, imp = true, d = 0, i = 0, b = 0 }
+net.receive("gm_note", function() NOTE.text, NOTE.t = NOTES[net.readUInt(3)], curtime() end)
+net.receive("gm_dbg", function()
+    DBGR.on, DBGR.imp = net.readBool(), net.readBool()
+    DBGR.d, DBGR.i, DBGR.b = net.readUInt(16), net.readUInt(16), net.readUInt(16)
+end)
 hook.add("mousemoved", "gm_mouse", function(x, y)
     if not iDrive() then return end
     CAM.lastMouse = curtime()
@@ -1919,7 +2425,7 @@ hook.add("inputPressed", "gm_keys", function(key)
         end
     elseif key == KEY.H then
         local dx, dy, dz = aimDir()
-        sendAct(4, S.px, S.py, S.pz + 26, dx, dy, dz, 1)
+        sendAct(4, S.px, S.py, S.pz + 26, dx, dy, dz, 1, S.hold and COMBO.targets[1] or nil)
         if S.hold then S.throwN = S.throwN + 1 end
         S.hold = not S.hold
     elseif key == KEY.T and t > SIM.lockT then
@@ -1932,7 +2438,7 @@ hook.add("inputPressed", "gm_keys", function(key)
     elseif key == MOUSE.LEFT and S.hold and t - SIM.punchT > 0.26 then      -- holding a prop: M1 throws it
         SIM.punchT = t
         local dx, dy, dz = aimDir()
-        sendAct(4, S.px, S.py, S.pz + 26, dx, dy, dz, 1)
+        sendAct(4, S.px, S.py, S.pz + 26, dx, dy, dz, 1, COMBO.targets[1])
         S.hold, S.throwN = false, S.throwN + 1
         PUNCH.pressT = nil
     end
@@ -1977,11 +2483,30 @@ pcall(function()
 end)
 local ALT = { t = 0, v = 0 }
 local HS = {}
+-- owner: the latest notice (5 s) and, when on, the hit readout
+local function drawNotes(sw, t)
+    if NOTE.text and t - NOTE.t < 5 then
+        render.setFont(HUDF.small)
+        local tw = render.getTextSize(NOTE.text)
+        render.setRGBA(4, 8, 16, 200) render.drawRoundedBox(8, sw * 0.5 - tw * 0.5 - 14, 40, tw + 28, 30)
+        render.setRGBA(255, 214, 140, 245)
+        render.drawSimpleText(sw * 0.5, 55, NOTE.text, 1, 1)
+    end
+    if DBGR.on then
+        render.setFont(HUDF.small)
+        local line = string.format("HITS  direct %d   impact %d   blocked %d   impact props %s", DBGR.d, DBGR.i, DBGR.b, DBGR.imp and "ON" or "OFF")
+        local tw = render.getTextSize(line)
+        render.setRGBA(4, 8, 16, 190) render.drawRoundedBox(8, sw * 0.5 - tw * 0.5 - 14, 76, tw + 28, 26)
+        render.setRGBA(190, 220, 255, 240)
+        render.drawSimpleText(sw * 0.5, 89, line, 1, 1)
+    end
+end
 hook.add("drawhud", "gm_hud", function()
-    if not iDrive() then return end
     local sw, sh = render.getResolution()
     local cx, cy = sw * 0.5, sh * 0.5
     local t = curtime()
+    if IS_OWNER then drawNotes(sw, t) end
+    if not iDrive() then return end
     local sp = msqrt(ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz)
     local on = ST.beam
     render.setRGBA(on and 120 or 210, on and 190 or 230, 255, 200)
@@ -2299,6 +2824,10 @@ hook.add("think", "gm_think", function()
         punchControl(t)
         comboControl(t)
         ST.aimY, ST.aimP = CAM.yaw, CAM.pitch
+        if SIM.pTgt and t < SIM.pTgtT and isValid(SIM.pTgt) and not ST.beam then
+            local ax, ay, az = PA.aim()
+            ST.aimY, ST.aimP = matan2(ay, ax) * DEG, -masin(mclamp(az, -1, 1)) * DEG
+        end
         if not DRIVE then ST.aimY, ST.aimP = ST.yaw, 0 end
         ST.beam = DRIVE and INP.m2 and t >= SIM.lockT and not COMBO.active
         if COMBO.active then comboStep(t)
@@ -2320,7 +2849,7 @@ hook.add("think", "gm_think", function()
     -- far beyond sight with nothing happening: don't animate at all
     if VIEW.d2 > 20000 * 20000 and not fast then return end
     if FX.ready then fxUpdate(t, dt) end
-    if BEAM.built then beamUpdate(t) trailUpdate() ghostUpdate(t) end
+    if BEAM.built then beamUpdate(t) trailUpdate(t) ghostUpdate(t) end
     -- blue glow from the eyes on nearby surfaces
     if CFG.eyeLight and VIEW.d2 < 1500 * 1500 and GM.ok then
         if not LOOP.eyeLt then local ok, l = pcall(light.create, Vector(0, 0, 0), 70, 1.2, CFG.eyeColor) LOOP.eyeLt = ok and l or false end

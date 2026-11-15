@@ -1,0 +1,132 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Gman Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>gman.txt</code> · started 2026-11-15 02:45</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Upgrade G-Man Ascendant: replace effects into actual good textures and realism and overall upgrade to everything, and make sure props on zombies NPCs work, it&#x27;s hit and miss at times</p>
+<p>The request came from the orchestrator with spec specs/gman.md, built on the user&#x27;s words about G-Man Ascendant v5, a 2,339 line chip in chips/gman/gman.txt. The user plays on a public server, NPC Zombies Vs. Players, where the zombies belong to the gamemode, and all three attacks miss at times. They also pasted an error log: a calcview crash at trace.lua:75 and a callback crash at line 218, both right after another player left. My model of the chip had a cached player list that never learns about disconnects, and no model of prop protection on world-owned NPCs. The patched sfsim now has both, so the scores written against it are the first honest measurement.</p>
+<h2>2. Plan</h2>
+<p>What I know: the API index covers every call I plan to use, and sfsim reproduces the leave crash and prop protection exactly. What I cannot know: how particle and effect materials look, since sfsim only checks that those calls do not error and respect limits, and how the real server&#x27;s prop protection words its refusals. Budgets: CPU peak under 50 percent, hologram count no higher than v5, props bounded by prop.canSpawn. Goals in order: stop the crashes, make hits register, deliver blocked NPC hits only through visible owned props aimed at NPCs and never players, then replace the flat effects. First experiment: run every score on the unchanged v5 chip; if the baselines differ from the numbers in the spec, my reading of the scores is wrong.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 02:58:28</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/leave_drive.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.3% of quota</li>
+<li>not simulated: Light:setPos, effect.create (visual effect), effect.beamRingPoint (visual effect), sound.create (audio), Sound:setVolume, Light:draw</li>
+</ul>
+<h3>Run 2 · run · 02:58:52</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_world_impact.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.7% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Viewer: peak 1.7% of quota</li>
+<li>probes: hp=0, hits=3</li>
+<li>not simulated: Particle:setRoll, Light:setPos, Particle:setBounce, light.create, Light:setBrightness, Particle:setCollide</li>
+</ul>
+<h3>Run 3 · run · 02:59:07</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/beam_owned.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: npcs[1].health &lt; 1000</code></li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 0.9% of quota</li>
+<li>CPU client:Viewer: peak 1.3% of quota</li>
+<li>probes: hp=1000</li>
+<li>not simulated: Particle:setLighting, model animation sequences, ParticleEmitter:setParticleCullRadius, Sound:stop, Particle:setColor, Particle:setRollDelta</li>
+</ul>
+<h3>Run 4 · run · 02:59:43</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/beam_owned.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>CPU client:Viewer: peak 1.1% of quota</li>
+<li>probes: hp=966.694</li>
+<li>not simulated: Sound:stop, Particle:setLighting, Particle:setCollide, model animation sequences, effect.beamRingPoint (visual effect), Sound:play</li>
+</ul>
+<h3>Run 5 · run · 03:01:55</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_moving.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 3 · warnings 0 · expect FAIL</li>
+<li>error: <code>gman.txt:2610: main function has more than 200 local variables</code></li>
+<li>error: <code>gman.txt:2610: main function has more than 200 local variables</code></li>
+<li>error: <code>gman.txt:2610: main function has more than 200 local variables</code></li>
+<li>expect fail: <code>errors 3 &gt; max_errors 0</code></li>
+<li>expect fail: <code>assert failed: npcs[1].health &lt;= 5000 - 4*120</code></li>
+<li>CPU server: peak 0% of quota</li>
+<li>CPU client:Owner: peak 0% of quota</li>
+<li>CPU client:Viewer: peak 0% of quota</li>
+<li>probes: hp=5000</li>
+<li>score: 0</li>
+</ul>
+<h3>Run 6 · run · 03:02:04</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_moving.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 1 · warnings 0 · expect FAIL</li>
+<li>error: <code>gman.txt:1522: attempt to index global &#x27;PA&#x27; (a nil value)</code></li>
+<li>expect fail: <code>errors 1 &gt; max_errors 0</code></li>
+<li>expect fail: <code>assert failed: npcs[1].health &lt;= 5000 - 4*120</code></li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 0.4% of quota</li>
+<li>CPU client:Viewer: peak 0.4% of quota</li>
+<li>probes: hp=5000</li>
+<li>score: 0</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), light.create, model animation playback (sequence recorded, not posed), Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Light:setPos</li>
+</ul>
+<h3>Run 7 · run · 03:02:10</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_moving.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: npcs[1].health &lt;= 5000 - 4*120</code></li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>CPU client:Viewer: peak 1% of quota</li>
+<li>probes: hp=4880</li>
+<li>score: 120</li>
+<li>not simulated: effect.create (visual effect), Particle:setVelocity, effect.beamRingPoint (visual effect), sound.create (audio), Entity:emitSound (audio), light.create</li>
+</ul>
+<h3>Run 8 · run · 03:02:44</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_moving.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: npcs[1].health &lt;= 5000 - 4*120</code></li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>CPU client:Viewer: peak 0.7% of quota</li>
+<li>probes: hp=4880</li>
+<li>score: 120</li>
+<li>not simulated: model animation playback (sequence recorded, not posed), Entity:manipulateBoneAngles (stored, model not posed), ParticleEmitter:setPos, effect.beamRingPoint (visual effect), sound.create (audio), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 9 · opt · 03:03:04</h3>
+<p><code>sfsim.py opt gman.txt -s ../../scores/gman/punch_moving.json --param punchSlack=0:60 --param punchCone=10:60 --param punchMagnet=0:400:20 --budget 600 --fast --top 6 --story story.md --no-frames</code></p>
+<ul>
+<li>602 variants in 6.96s · feasible 602/602 · method random+evolution (54 generations)</li>
+<li>best: score=720 cpu=0.7% | punchSlack=8 punchCone=46 punchMagnet=40</li>
+</ul>
+<h3>Run 10 · run · 03:04:34</h3>
+<p><code>sfsim.py run gman.txt -s ../../scores/gman/punch_moving.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>CPU client:Viewer: peak 0.8% of quota</li>
+<li>probes: hp=4280</li>
+<li>score: 720</li>
+<li>not simulated: particle.create, particle.particleEmittersLeft, Light:setBrightness, Particle:setGravity, Light:setSize, Entity:manipulateBoneAngles (stored, model not posed)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I deliver gman.txt v6 and its paste copy bundles/gman.txt. Every score and the old scenarios pass on both; punch_moving lands 6 of 6 (score 720) after I found that a 90 u/s side-stepping zombie sits 50 to 280 units off the aim line, farther than any slack the spec allows, so jabs now step toward the nearest NPC in the cone and a jab nudges instead of launching. Nothing about particle looks, decal choice or the real server&#x27;s refusal wording could be checked: sfsim only proves those calls do not error. In game, check that blocked hits show the notice, that chunks appear and vanish, and that the new smoke, spark and blood effects read well. If anything errors, send the exact message, file, line and what triggered it. Principle for next time: before tuning a hit radius, measure where the target actually is when the packet lands, because the geometry can make the tunable range useless.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>gman.txt</code> · 148006 bytes · sha256 12604ff81fd46d88</li>
+<li>install path: <code>garrysmod/data/starfall/walking_g-man_-_ascendant_v6.txt</code></li>
+<li>runs logged: 10 · last result: PASS</li>
+<li>closed: 2026-11-15 03:04</li>
+</ul>

@@ -54,13 +54,14 @@ local TYPENAME = { [0] = "nil", [1] = "boolean", [3] = "number", [4] = "string",
 env.TypeID = function(v) if T.isV(v) then return 10 elseif T.isA(v) then return 11 end return TYPEID[type(v)] or 7 end
 env.utf8 = {}  -- sfsim keeps its own string.utf8* functions
 env.SF = {
-  Throw = function(msg, level) error(msg, 1 + (level or 1)) end,
+  -- SF.Throw / ThrowTypeError raise SF error objects (pcall returns them as a table)
+  Throw = function(msg, level) error(S.makeSFError(msg, (level or 1) + 1), 0) end,
   CheckLuaType = function(val, typ, level, msg)
     if env.TypeID(val) ~= typ then
       level = (level or 1) + 2
       local fname = debug.getinfo(level - 1, "n")
       fname = fname and fname.name or "<unnamed>"
-      error((msg and #msg > 0 and (msg .. " ") or "") .. "Type mismatch (Expected " .. (TYPENAME[typ] or "?") .. ", got " .. T.typeName(val) .. ") in function " .. fname, level)
+      error(S.makeSFError((msg and #msg > 0 and (msg .. " ") or "") .. "Type mismatch (Expected " .. (TYPENAME[typ] or "?") .. ", got " .. T.typeName(val) .. ") in function " .. fname, level), 0)
     end
   end,
   NormalizePath = S.impl.string and S.impl.string.normalizePath,
@@ -108,6 +109,29 @@ if S.impl.math and env.math.BSplinePoint then
     return T.newV(f32(x), f32(y), f32(z))
   end
   S.GMODLIB["math.bSplinePoint"] = true
+end
+
+-- SF sets the string metatable to its checked library, so chip code s:gsub(...) gets SF's regex checks.
+-- sfsim's engine shares the metatable: pattern methods check who calls (chip chunks are named "SF:...").
+do
+  local sidx0 = getmetatable("").__index
+  local SAFE = env.SF.SafeStringLib
+  local getinfo, byte = debug.getinfo, string.byte
+  if type(sidx0) == "table" and SAFE then
+    for _, name in ipairs({ "find", "match", "gmatch", "gsub" }) do
+      local raw, safe = string[name], SAFE[name]
+      if safe then
+        sidx0[name] = function(s, ...)
+          local info = getinfo(2, "S")
+          local src = info and info.source
+          if src and byte(src, 2) == 83 and byte(src, 3) == 70 and byte(src, 4) == 58 then return safe(s, ...) end -- "@SF:"
+          -- a tail call from chip code ("return s:gsub(...)") leaves a C frame (e.g. pcall) as the caller
+          if src == "=[C]" then local inst = S.cur if inst and inst.depth and inst.depth > 0 then return safe(s, ...) end end
+          return raw(s, ...)
+        end
+      end
+    end
+  end
 end
 
 -- string values: ("x"):explode() uses the same functions (find/match/gmatch/gsub stay raw for the engine)

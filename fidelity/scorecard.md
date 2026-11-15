@@ -1,8 +1,8 @@
 # sfsim fidelity scorecard
 
-Reference: local GMod server (`~/gmodds`), StarfallEx de7b8e1 (2026-11-08), GMod 2026.09.17, gm_flatgrass, 66.7 tick.
+Reference: local GMod server (`~/gmodds`), StarfallEx a631274 (2026-11-14, same as the public server), gm_flatgrass, 66.7 tick.
 User's game (probe runs 2026-11-15, most likely singleplayer — not the public server): limits = defaults, gm_flatgrass, 66.7 tick, same as the local server.
-Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µs** (set by the user; probe measured 1500 µs), **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and GMod branch unknown: run the updated limits_probe there (prints `sfversion=` and `branch=live|x86-64`). Branch matters: x86-64 SF calls cost 2–10× more (profile `x64`).
+Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µs** (set by the user; probe measured 1500 µs), **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. Public server: **branch live, StarfallEx a631274** (limits_probe 2026-11-15). Local servers pinned to the same commit (`git checkout -B public-a631274 a631274` in addons/starfallex); sfsim API rebuilt from it.
 
 | Area | Status | Evidence | Next |
 |---|---|---|---|
@@ -12,7 +12,9 @@ Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µ
 | Bones | **real data** (838 models) | gdtest: gman_high 70 bones, head = 6, sim = game | bone positions still approximate |
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
-| string / math / table libraries | **real GMod + SF code** | stdlib_probe 70/70 | — |
+| string / math / table libraries | **real GMod + SF code** | stdlib_probe 70/70 (pairs order aside) | — |
+| net library (a631274 checks, ~8000-byte limit) | **matches game** | net_probe 19/19 | — |
+| Type-error text, regex checks on string methods | **matches game** | net_probe, rx checks | — |
 | pcall / error values, SF: chunk names | **matches game** | errors_probe 15/15 | — |
 | Entity removal timing | **matches game** (valid until end of tick) | errors_probe | — |
 | Map geometry (gm_graveltown, public) | **real mesh + terrain + static props + brush entities** | map_probe on public server: 319/324 ground, 16/16 walls | doors move (static in sim) |

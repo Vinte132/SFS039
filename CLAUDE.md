@@ -40,3 +40,5 @@ Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
 - pcall in StarfallEx returns library errors as a **table** (`err.message`), the chip's own `error(msg)` as `msg`, Lua runtime errors as strings. Read errors as `type(err) == "table" and err.message or err`.
 - A removed entity stays valid until the end of the tick (methods still work); its hologram count is freed at once.
 - GMod branch changes CPU a lot: on x86-64 most SF calls cost 2–10× more than on live (`"cpu_profile": "x64"`). `\u{...}` string escapes do not compile on the live branch.
+- Net (StarfallEx a631274): one message holds ~8000 bytes (size check is bits vs 64000). `net.writeBool` needs a boolean, `net.writeBit` a number, `net.writeData` needs its length. Split big data or use `net.writeStream`.
+- String methods in chip code (`s:gsub/find/match/gmatch`) get SF's regex limits too.

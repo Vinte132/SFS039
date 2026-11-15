@@ -15,12 +15,17 @@ local function typ(n) implType[n] = implType[n] or {} return implType[n] end
 local R -- current run (refreshed in onRunStart)
 
 local function sferr(msg, lvl) error(msg, (lvl or 1) + 1) end
+-- SF.CheckLuaType / ThrowTypeError: "Type mismatch (Expected string, got number) in function writeString"
+-- (function name as called: the last part of f)
+local TNAME = { boolean = "boolean", number = "number", string = "string", table = "table", ["function"] = "function", ["nil"] = "nil" }
+local function tmis(expected, v, f) return fmt("Type mismatch (Expected %s, got %s) in function %s", TNAME[expected] or expected, T.typeName(v), (tostring(f or "?"):match("([%w_]+)$")) or "?") end
+S.typeMismatch = tmis
 local function ck(v, t, n, f)
-  if type(v) ~= t then error(fmt("bad argument #%d to '%s' (%s expected, got %s)", n, f, t, T.typeName(v)), 3) end
+  if type(v) ~= t then error(tmis(t, v, f), 3) end
   return v
 end
-local function ckV(v, n, f) if not isV(v) then error(fmt("bad argument #%d to '%s' (Vector expected, got %s)", n, f, T.typeName(v)), 3) end return v end
-local function ckA(v, n, f) if not isA(v) then error(fmt("bad argument #%d to '%s' (Angle expected, got %s)", n, f, T.typeName(v)), 3) end return v end
+local function ckV(v, n, f) if not isV(v) then error(tmis("Vector", v, f), 3) end return v end
+local function ckA(v, n, f) if not isA(v) then error(tmis("Angle", v, f), 3) end return v end
 
 -------------------------------------------------------------------------------- GMod constant values for enums
 local GM = {
@@ -1007,32 +1012,49 @@ function HK.runRemote(...) S.unsim("hook.runRemote (other chips)") return {} end
 
 -------------------------------------------------------------------------------- net
 local N = lib("net")
-local BITS = { UInt = nil, Int = nil, Float = 32, Double = 64, Bool = 1, Bit = 1, Vector = 96, Angle = 96, Color = 32, Entity = 16, Matrix = 512, UInt64 = 64 }
+-- libs_sh/net.lua (StarfallEx a631274): type checks, messages and sizes. netSize counts BITS and the limit
+-- compares it with 64000, so one message holds ~8000 bytes (measured: 7900-char string ok, 8100 fails).
+local NETMAX = 64000
 local function netcur() local inst = S.cur local m = inst.netOut if not m then error("net message not started", 3) end return m end
 function N.start(name)
   local inst = S.cur
-  ck(name, "string", 1, "start")
   if inst.netOut then error("net message was already started", 2) end
-  inst.netOut = { name = name, data = {}, bits = (#name + 1) * 8 + 16, where = S.chipWhere(3) }
+  ck(name, "string", 1, "start")
+  inst.netOut = { name = name, data = {}, bits = 64 + (#name + 1) * 8, where = S.chipWhere(3) }
 end
-local function w(kind, bits, v, extra) local m = netcur() m.data[#m.data + 1] = { kind, v, bits, extra } m.bits = m.bits + bits end
-function N.writeUInt(v, bits) ck(v, "number", 1, "writeUInt") ck(bits, "number", 2, "writeUInt") if bits < 1 or bits > 32 then error("bad argument #2 to 'writeUInt' (bit count must be 1-32)", 2) end w("UInt", bits, floor(floor(v) % (2 ^ bits)), bits) end
-function N.writeInt(v, bits) ck(v, "number", 1, "writeInt") ck(bits, "number", 2, "writeInt") w("Int", bits, floor(v), bits) end
-function N.writeFloat(v) ck(v, "number", 1, "writeFloat") w("Float", 32, v) end
-function N.writeDouble(v) ck(v, "number", 1, "writeDouble") w("Double", 64, v) end
-function N.writeString(v) ck(v, "string", 1, "writeString") w("String", (#v + 1) * 8, v) end
-function N.writeData(v, len) ck(v, "string", 1, "writeData") len = len or #v w("Data", len * 8, v:sub(1, len), len) end
-function N.writeBool(v) w("Bool", 1, v and true or false) end
-function N.writeBit(v) w("Bool", 1, v and true or false) end
-function N.writeVector(v) ckV(v, 1, "writeVector") w("Vector", 96, V(v.x, v.y, v.z)) end
-function N.writeAngle(v) ckA(v, 1, "writeAngle") w("Angle", 96, A(v.p, v.y, v.r)) end
-function N.writeColor(v, alpha) w("Color", alpha == false and 24 or 32, C(v.r, v.g, v.b, alpha == false and 255 or v.a)) end
-function N.writeEntity(v) local rec = W2R[v] w("Entity", 16, rec) end
-function N.writeMatrix(v) w("Matrix", 512, v) end
-function N.writeUInt64(v) w("UInt64", 64, v) end
-function N.writeTable(t) ck(t, "table", 1, "writeTable") local s = S.J.encode(t) w("Table", (#s + 4) * 8, S.deepcopy(t)) end
-function N.writeType(v) w("Type", 64, v) end
-function N.writeStream(s) w("Stream", 32, s) S.unsim("net.writeStream (sent instantly)") end
+local function w(kind, bits, v, extra) local m = S.cur.netOut m.data[#m.data + 1] = { kind, v, bits, extra } m.bits = m.bits + bits end
+local function intSize(n, fname) n = floor(n) if n < 1 or n > 32 then error("Invalid int size should be 1-32: " .. n, 3) end return n end
+function N.writeUInt(v, bits) netcur() ck(v, "number", 1, "writeUInt") ck(bits, "number", 2, "writeUInt") bits = intSize(bits) w("UInt", bits, floor(floor(v) % (2 ^ bits)), bits) end
+function N.writeInt(v, bits) netcur() ck(v, "number", 1, "writeInt") ck(bits, "number", 2, "writeInt") bits = intSize(bits) w("Int", bits, floor(v), bits) end
+function N.writeFloat(v) netcur() ck(v, "number", 1, "writeFloat") w("Float", 32, v) end
+function N.writeDouble(v) netcur() ck(v, "number", 1, "writeDouble") w("Double", 64, v) end
+function N.writeString(v)
+  netcur() ck(v, "string", 1, "writeString")
+  if #v > NETMAX then error("String is too large! (Should be less than " .. NETMAX .. "): " .. #v, 2) end
+  w("String", (#v + 1) * 8, v)
+end
+function N.writeData(v, len)
+  netcur() ck(v, "string", 1, "writeData") ck(len, "number", 2, "writeData")
+  if len > #v then error("Invalid length " .. len .. " for input string of size " .. #v, 2) end
+  if len > NETMAX then error("Data is too large! (Should be less than " .. NETMAX .. "): " .. len, 2) end
+  w("Data", len * 8, v:sub(1, len), len)
+end
+function N.writeBool(v) netcur() ck(v, "boolean", 1, "writeBool") w("Bool", 1, v) end
+function N.writeBit(v) netcur() ck(v, "number", 1, "writeBit") w("Bit", 1, floor(v) % 2) end
+function N.writeVector(v) netcur() ckV(v, 1, "writeVector") w("Vector", 96, V(v.x, v.y, v.z)) end
+function N.writeAngle(v) netcur() ckA(v, 1, "writeAngle") w("Angle", 96, A(v.p, v.y, v.r)) end
+function N.writeColor(v) netcur() for _, k in ipairs({ "r", "g", "b", "a" }) do ck(v and v[k], "number", 1, "writeColor") end w("Color", 32, C(v.r, v.g, v.b, v.a)) end
+function N.writeEntity(v) netcur() local rec = W2R[v] w("Entity", 48, rec) end
+function N.writeMatrix(v) netcur() w("Matrix", 512, v) end
+function N.writeUInt64(v) netcur() ck(v, "string", 1, "writeUInt64") w("UInt64", 64, v) end
+function N.writeTable(t) netcur() ck(t, "table", 1, "writeTable") local s = S.J.encode(t) w("Table", 32 + #s * 8, S.deepcopy(t)) end
+function N.writeType(v) netcur() w("Type", 64, v) end
+function N.writeStream(s)
+  netcur() ck(s, "string", 1, "writeStream")
+  if #s == 0 then error("String is empty!", 2) end
+  if #s > 64e6 then error("String is too long!", 2) end
+  w("Stream", 64, s) S.unsim("net.writeStream (sent instantly)")
+end
 function N.abort() S.cur.netOut = nil end
 function N.cancelStream() end
 function N.isStreaming() return false end
@@ -1051,7 +1073,9 @@ function N.getBytesLeft() return floor(N.getBitsLeft() / 8) end
 
 function N.send(target, unreliable)
   local inst = S.cur
+  if unreliable ~= nil then ck(unreliable, "boolean", 2, "send") end
   local m = netcur()
+  if inst.isServer and target then ck(target, "table", 1, "send") end
   -- libs_sh/net.lua send: every recipient goes through Types.Player.Unwrap, which throws "Object no longer valid" for a
   -- player wrapper whose entity is gone (SF.Throw level 3 = the chip line that called net.send). The message stays started.
   if inst.isServer and target ~= nil then
@@ -1060,10 +1084,10 @@ function N.send(target, unreliable)
   end
   inst.netOut = nil
   burstRegen(inst)
+  if m.bits > NETMAX then error("Net message size is too large! (Should be less than " .. NETMAX .. "): " .. m.bits, 2) end
   if m.bits > inst.netBurst then error("The net message burst limit has been exceeded.", 2) end
   inst.netBurst = inst.netBurst - m.bits
   local bytes = math.ceil(m.bits / 8)
-  if bytes > 64000 then error("net message too large (" .. bytes .. " bytes > 64 kB)", 2) end
   local st = R.report.net[m.name]
   if not st then st = { msgs = 0, bytes = 0 }; R.report.net[m.name] = st end
   st.msgs = st.msgs + 1; st.bytes = st.bytes + bytes
@@ -1116,8 +1140,9 @@ function N.readFloat() return rd("Float") or 0 end
 function N.readDouble() return rd("Double") or 0 end
 function N.readString() return rd("String") or "" end
 function N.readData(len) return rd("Data") or "" end
-function N.readBool() return rd("Bool") or false end
-function N.readBit() local v = rd("Bool") return v and 1 or 0 end
+-- GMod: ReadBool after WriteBit/1-bit uint gives v ~= 0; ReadBit after WriteBool gives 1/0
+function N.readBool() local v = rd("Bool") if type(v) == "number" then return v ~= 0 end return v or false end
+function N.readBit() local v = rd("Bit") if type(v) == "boolean" then return v and 1 or 0 end return v or 0 end
 function N.readVector() local v = rd("Vector") return v and V(v.x, v.y, v.z) or V(0, 0, 0) end
 function N.readAngle() local v = rd("Angle") return v and A(v.p, v.y, v.r) or A(0, 0, 0) end
 function N.readColor() local v = rd("Color") return v and C(v.r, v.g, v.b, v.a) or C(0, 0, 0, 0) end

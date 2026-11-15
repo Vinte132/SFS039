@@ -238,29 +238,29 @@ effect	function	beamRingPoint	shared	Vector pos, number lifetime, number startRa
 effect	function	canCreate	shared		boolean	libs_sh/effect.lua:191	Returns whether another effect can be created within the burst quota
 effect	function	create	shared	string name, table data, boolean? nofilter		libs_sh/effect.lua:114	Creates an effect data structure
 effect	function	effectsLeft	shared		number	libs_sh/effect.lua:185	Returns the number of effects that can still be created within the burst quota
-file	function	append	client	string path, string data		libs_cl/file.lua:354	Appends a string to the end of a file
-file	function	asyncRead	client	string path, function callback		libs_cl/file.lua:246	Reads a file asynchronously. Can only read 'sf_file_asyncmax' files at a time
-file	function	asyncReadInGame	client	string path, function callback		libs_cl/file.lua:261	Reads a file asynchronously from path relative to base GMod directory
-file	function	createDir	client	string path		libs_cl/file.lua:449	Creates a directory
-file	function	delete	client	string path, boolean? recursive	boolean?	libs_cl/file.lua:395	Deletes a file or directory
-file	function	deleteTemp	client	string filename	boolean?	libs_cl/file.lua:414	Deletes a temp file
-file	function	exists	client	string path	boolean?	libs_cl/file.lua:368	Checks if a file exists
-file	function	existsInGame	client	string path	boolean?	libs_cl/file.lua:377	Checks if a file exists in path relative to gmod
-file	function	existsTemp	client	string filename	string?	libs_cl/file.lua:338	Returns the path of a temp file if it exists. Otherwise returns nil
-file	function	find	client	string path, string? sorting	table, table	libs_cl/file.lua:457	Enumerates a directory
-file	function	findInGame	client	string path, string? sorting	table, table	libs_cl/file.lua:469	Enumerates a directory relative to gmod
-file	function	getWriteTempBurstBytes	client		number	libs_cl/file.lua:314	Returns how many bytes you can write right now with file.writeTemp
-file	function	isDir	client	string path	boolean	libs_cl/file.lua:386	Checks if a given file is a directory or not
+file	function	append	client	string path, string data		libs_cl/file.lua:358	Appends a string to the end of a file
+file	function	asyncRead	client	string path, function callback	number	libs_cl/file.lua:246	Reads a file asynchronously. Can only read 'sf_file_asyncmax' files at a time
+file	function	asyncReadInGame	client	string path, function callback	number	libs_cl/file.lua:263	Reads a file asynchronously from path relative to base GMod directory
+file	function	createDir	client	string path		libs_cl/file.lua:453	Creates a directory
+file	function	delete	client	string path, boolean? recursive	boolean?	libs_cl/file.lua:399	Deletes a file or directory
+file	function	deleteTemp	client	string filename	boolean?	libs_cl/file.lua:418	Deletes a temp file
+file	function	exists	client	string path	boolean?	libs_cl/file.lua:372	Checks if a file exists
+file	function	existsInGame	client	string path	boolean?	libs_cl/file.lua:381	Checks if a file exists in path relative to gmod
+file	function	existsTemp	client	string filename	string?	libs_cl/file.lua:342	Returns the path of a temp file if it exists. Otherwise returns nil
+file	function	find	client	string path, string? sorting	table, table	libs_cl/file.lua:461	Enumerates a directory
+file	function	findInGame	client	string path, string? sorting	table, table	libs_cl/file.lua:473	Enumerates a directory relative to gmod
+file	function	getWriteTempBurstBytes	client		number	libs_cl/file.lua:318	Returns how many bytes you can write right now with file.writeTemp
+file	function	isDir	client	string path	boolean	libs_cl/file.lua:390	Checks if a given file is a directory or not
 file	function	open	client	string path, string mode	File?	libs_cl/file.lua:198	Opens and returns a file
 file	function	openInGame	client	string path, string mode	File?	libs_cl/file.lua:213	Opens a file from path relative to base GMod directory
 file	function	read	client	string path	string?	libs_cl/file.lua:228	Reads a file from path
 file	function	readInGame	client	string path	string?	libs_cl/file.lua:237	Reads a file from path relative to base GMod directory
-file	function	readTemp	client	string filename	string?	libs_cl/file.lua:301	Reads a temp file's data if it exists. Otherwise returns nil
-file	function	rename	client	string path, string newPath	boolean?	libs_cl/file.lua:432	Renames a file
-file	function	size	client	string path	number	libs_cl/file.lua:491	Returns the size of the file in bytes
-file	function	time	client	string path	number	libs_cl/file.lua:481	Returns when the file or folder was last modified in Unix time. Can then be used with something like os.date for a human-readable date.
-file	function	write	client	string path, string data		libs_cl/file.lua:285	Writes to a file. Throws an error if it failed to write
-file	function	writeTemp	client	string filename, string data	string	libs_cl/file.lua:320	Writes a temporary file. Throws an error if it is unable to.
+file	function	readTemp	client	string filename	string?	libs_cl/file.lua:305	Reads a temp file's data if it exists. Otherwise returns nil
+file	function	rename	client	string path, string newPath	boolean?	libs_cl/file.lua:436	Renames a file
+file	function	size	client	string path	number	libs_cl/file.lua:495	Returns the size of the file in bytes
+file	function	time	client	string path	number	libs_cl/file.lua:485	Returns when the file or folder was last modified in Unix time. Can then be used with something like os.date for a human-readable date.
+file	function	write	client	string path, string data		libs_cl/file.lua:289	Writes to a file. Throws an error if it failed to write
+file	function	writeTemp	client	string filename, string data	string	libs_cl/file.lua:324	Writes a temporary file. Throws an error if it is unable to.
 find	function	all	shared	function? filter	table	libs_sh/find.lua:181	Finds all entities
 find	function	allPlayers	shared	function? filter	table	libs_sh/find.lua:172	Finds all players (including bots)
 find	function	byClass	shared	string class, function? filter	table	libs_sh/find.lua:127	Finds entities by class name
@@ -523,52 +523,52 @@ navmesh	table	NAV_CORNER	shared				ENUMs used by NavArea methods. These Enums co
 navmesh	table	NAV_DIR	shared				NavArea direction ENUMs
 navmesh	table	NAV_MESH	shared				ENUMs used by NavArea:getAttributes and NavArea:hasAttributes
 navmesh	table	NAV_TRAVERSE_TYPE	shared				ENUMs used by NavArea:getParentHow.
-net	function	abort	shared			libs_sh/net.lua:241	Aborts the current net message so that a new one can be started.
-net	function	canReadStream	shared		boolean	libs_sh/net.lua:642	Returns whether a readStream can be initiated
-net	function	canWriteStream	shared		boolean, number	libs_sh/net.lua:648	Returns whether a writeStream can be initiated
-net	function	cancelStream	shared			libs_sh/net.lua:364	Cancels a currently running readStream
-net	function	getBitsLeft	shared		number	libs_sh/net.lua:629	Returns available bandwidth in bits
-net	function	getBytesLeft	shared		number	libs_sh/net.lua:623	Returns available bandwidth in bytes
-net	function	getStreamProgress	shared		number	libs_sh/net.lua:371	Returns the progress of a running readStream
-net	function	isStreaming	shared		boolean, boolean	libs_sh/net.lua:635	Returns whether or not the library is currently reading data from a stream
-net	function	readAngle	shared		Angle	libs_sh/net.lua:525	Reads an angle from the net message
-net	function	readBit	shared		number	libs_sh/net.lua:454	Reads a bit from the net message
-net	function	readBool	shared		boolean	libs_sh/net.lua:472	Reads a boolean from the net message
-net	function	readColor	shared		Color	libs_sh/net.lua:577	Reads a color from the net message
-net	function	readData	shared	number n	string	libs_sh/net.lua:317	Reads a string from the net message
-net	function	readDouble	shared		number	libs_sh/net.lua:490	Reads a double from the net message
-net	function	readEntity	shared	function? callback	Entity?	libs_sh/net.lua:594	Reads an entity from the net message
-net	function	readFloat	shared		number	libs_sh/net.lua:508	Reads a float from the net message
-net	function	readInt	shared	number n	number	libs_sh/net.lua:393	Reads an integer from the net message
-net	function	readMatrix	shared		VMatrix	libs_sh/net.lua:560	Reads a matrix from the net message
-net	function	readStream	shared	function cb		libs_sh/net.lua:341	Reads a large string stream from the net message.
-net	function	readString	shared		string	libs_sh/net.lua:296	Reads a string from the net message
-net	function	readTable	shared		table	libs_sh/net.lua:277	Reads an table from a net message automatically typing it Will throw an error if invalid type is read. Make sure to pcall it
-net	function	readType	shared		any	libs_sh/net.lua:257	Reads an object from a net message automatically typing it Will throw an error if invalid type is read. Make sure to pcall it
-net	function	readUInt	shared	number n	number	libs_sh/net.lua:416	Reads an unsigned integer from the net message
-net	function	readUInt64	shared		string	libs_sh/net.lua:436	Reads an unsigned 64-bit integer from the net message
-net	function	readVector	shared		Vector	libs_sh/net.lua:542	Reads a vector from the net message
-net	function	receive	shared	string name, function func		libs_sh/net.lua:613	Like glua net.Receive, adds a callback that is called when a net message with the matching name is received. If this happens, the net hook won't be called.
-net	function	send	shared	Player|table|nil target, boolean? unreliable		libs_sh/net.lua:189	Send a net message from client->server, or server->client.
-net	function	sendPVS	server	Vector pos, boolean? unreliable		libs_sh/net.lua:226	Send net message to all players within the visible area of a vector
-net	function	start	shared	string name		libs_sh/net.lua:174	Starts the net message
-net	function	writeAngle	shared	Angle t		libs_sh/net.lua:515	Writes an angle to the net message
-net	function	writeBit	shared	number t		libs_sh/net.lua:443	Writes a bit to the net message
-net	function	writeBool	shared	boolean t		libs_sh/net.lua:461	Writes a boolean to the net message
-net	function	writeColor	shared	Color t		libs_sh/net.lua:569	Writes an color to the net message
-net	function	writeData	shared	string t, number n		libs_sh/net.lua:303	Writes string containing null characters to the net message
-net	function	writeDouble	shared	number t		libs_sh/net.lua:479	Writes a double to the net message
-net	function	writeEntity	shared	Entity t		libs_sh/net.lua:584	Writes an entity to the net message
-net	function	writeFloat	shared	number t		libs_sh/net.lua:497	Writes a float to the net message
-net	function	writeInt	shared	number t, number n		libs_sh/net.lua:379	Writes an integer to the net message
-net	function	writeMatrix	shared	VMatrix t		libs_sh/net.lua:549	Writes an matrix to the net message
-net	function	writeStream	shared	string str, boolean? compress		libs_sh/net.lua:327	Streams up to 64MB strings. Anything over 20MB with compression enabled will throw cpu quota
-net	function	writeString	shared	string t		libs_sh/net.lua:285	Writes a string to the net message. Null characters will terminate the string.
-net	function	writeTable	shared	table t		libs_sh/net.lua:265	Writes a table to a net message automatically typing it.
-net	function	writeType	shared	any v		libs_sh/net.lua:246	Writes an object to a net message automatically typing it
-net	function	writeUInt	shared	number t, number n		libs_sh/net.lua:402	Writes an unsigned integer to the net message
-net	function	writeUInt64	shared	string t		libs_sh/net.lua:425	Writes an unsigned 64-bit integer to the net message
-net	function	writeVector	shared	Vector t		libs_sh/net.lua:532	Writes an vector to the net message. Has significantly lower precision than writeFloat
+net	function	abort	shared			libs_sh/net.lua:292	Aborts the current net message so that a new one can be started.
+net	function	canReadStream	shared		boolean	libs_sh/net.lua:684	Returns whether a readStream can be initiated
+net	function	canWriteStream	shared		boolean, number	libs_sh/net.lua:690	Returns whether a writeStream can be initiated
+net	function	cancelStream	shared			libs_sh/net.lua:412	Cancels a currently running readStream
+net	function	getBitsLeft	shared		number	libs_sh/net.lua:671	Returns available bandwidth in bits
+net	function	getBytesLeft	shared		number	libs_sh/net.lua:665	Returns available bandwidth in bytes
+net	function	getStreamProgress	shared		number	libs_sh/net.lua:419	Returns the progress of a running readStream
+net	function	isStreaming	shared		boolean, boolean	libs_sh/net.lua:677	Returns whether or not the library is currently reading data from a stream
+net	function	readAngle	shared		Angle	libs_sh/net.lua:565	Reads an angle from the net message
+net	function	readBit	shared		number	libs_sh/net.lua:500	Reads a bit from the net message
+net	function	readBool	shared		boolean	libs_sh/net.lua:516	Reads a boolean from the net message
+net	function	readColor	shared		Color	libs_sh/net.lua:619	Reads a color from the net message
+net	function	readData	shared	number n	string	libs_sh/net.lua:365	Reads a string from the net message
+net	function	readDouble	shared		number	libs_sh/net.lua:532	Reads a double from the net message
+net	function	readEntity	shared	function? callback	Entity?	libs_sh/net.lua:636	Reads an entity from the net message
+net	function	readFloat	shared		number	libs_sh/net.lua:548	Reads a float from the net message
+net	function	readInt	shared	number n	number	libs_sh/net.lua:440	Reads an integer from the net message
+net	function	readMatrix	shared		VMatrix	libs_sh/net.lua:600	Reads a matrix from the net message
+net	function	readStream	shared	function cb		libs_sh/net.lua:389	Reads a large string stream from the net message.
+net	function	readString	shared		string	libs_sh/net.lua:345	Reads a string from the net message
+net	function	readTable	shared		table	libs_sh/net.lua:328	Reads an table from a net message automatically typing it Will throw an error if invalid type is read. Make sure to pcall it
+net	function	readType	shared		any	libs_sh/net.lua:308	Reads an object from a net message automatically typing it Will throw an error if invalid type is read. Make sure to pcall it
+net	function	readUInt	shared	number n	number	libs_sh/net.lua:464	Reads an unsigned integer from the net message
+net	function	readUInt64	shared		string	libs_sh/net.lua:484	Reads an unsigned 64-bit integer from the net message
+net	function	readVector	shared		Vector	libs_sh/net.lua:582	Reads a vector from the net message
+net	function	receive	shared	string name, function func		libs_sh/net.lua:655	Like glua net.Receive, adds a callback that is called when a net message with the matching name is received. If this happens, the net hook won't be called.
+net	function	send	shared	Player|table|nil target, boolean? unreliable		libs_sh/net.lua:227	Send a net message from client->server, or server->client.
+net	function	sendPVS	server	Vector pos, boolean? unreliable		libs_sh/net.lua:270	Send net message to all players within the visible area of a vector
+net	function	start	shared	string name		libs_sh/net.lua:212	Starts the net message
+net	function	writeAngle	shared	Angle t		libs_sh/net.lua:555	Writes an angle to the net message
+net	function	writeBit	shared	number t		libs_sh/net.lua:491	Writes a bit to the net message
+net	function	writeBool	shared	boolean t		libs_sh/net.lua:507	Writes a boolean to the net message
+net	function	writeColor	shared	Color t		libs_sh/net.lua:609	Writes an color to the net message
+net	function	writeData	shared	string t, number n		libs_sh/net.lua:352	Writes string containing null characters to the net message
+net	function	writeDouble	shared	number t		libs_sh/net.lua:523	Writes a double to the net message
+net	function	writeEntity	shared	Entity t		libs_sh/net.lua:626	Writes an entity to the net message
+net	function	writeFloat	shared	number t		libs_sh/net.lua:539	Writes a float to the net message
+net	function	writeInt	shared	number t, number n		libs_sh/net.lua:427	Writes an integer to the net message
+net	function	writeMatrix	shared	VMatrix t		libs_sh/net.lua:589	Writes an matrix to the net message
+net	function	writeStream	shared	string str, boolean? compress		libs_sh/net.lua:375	Streams up to 64MB strings. Anything over 20MB with compression enabled will throw cpu quota
+net	function	writeString	shared	string t		libs_sh/net.lua:336	Writes a string to the net message. Null characters will terminate the string.
+net	function	writeTable	shared	table t		libs_sh/net.lua:316	Writes a table to a net message automatically typing it.
+net	function	writeType	shared	any v		libs_sh/net.lua:297	Writes an object to a net message automatically typing it
+net	function	writeUInt	shared	number t, number n		libs_sh/net.lua:451	Writes an unsigned integer to the net message
+net	function	writeUInt64	shared	string t		libs_sh/net.lua:475	Writes an unsigned 64-bit integer to the net message
+net	function	writeVector	shared	Vector t		libs_sh/net.lua:572	Writes an vector to the net message. Has significantly lower precision than writeFloat
 nextbot	function	canSpawn	server		boolean	libs_sv/nextbot.lua:127	Checks if you can spawn any more nextbots
 nextbot	function	canSpawnRagdoll	server		boolean	libs_sv/nextbot.lua:143	Checks if you can spawn any more nextbot ragdolls
 nextbot	function	create	server	Vector pos, string mdl	NextBot	libs_sv/nextbot.lua:88	Creates a customizable NextBot
@@ -618,13 +618,13 @@ render	function	clearDepth	client	boolean? clearStencil		libs_cl/render.lua:2111
 render	function	clearRGBA	client	number r, number g, number b, number a, boolean? clearDepth, boolean? clearStencil		libs_cl/render.lua:1436	Clears the active render target
 render	function	clearStencil	client			libs_cl/render.lua:675	Resets all values in the stencil buffer to zero.
 render	function	clearStencilBufferRectangle	client	number originX, number originY, number endX, number endY, number stencilValue		libs_cl/render.lua:727	Sets the stencil value in a specified rect.
-render	function	computeDynamicLighting	client	Vector pos, Vector normal	Vector	libs_cl/render.lua:2716	Calculates the lighting caused by dynamic lights for the specified surface
-render	function	computeLighting	client	Vector pos, Vector normal	Vector	libs_cl/render.lua:2706	Calculates the light color of a certain surface
+render	function	computeDynamicLighting	client	Vector pos, Vector normal	Vector	libs_cl/render.lua:2693	Calculates the lighting caused by dynamic lights for the specified surface
+render	function	computeLighting	client	Vector pos, Vector normal	Vector	libs_cl/render.lua:2683	Calculates the light color of a certain surface
 render	function	createFont	client	string font, number? size, number? weight, boolean? antialias, boolean? additive, boolean? shadow, boolean? outline, number? blursize, boolean? extended, number? scanlines	string	libs_cl/render.lua:1869	Creates a font. Does not require rendering hook
 render	function	createMaterial	client	string tx, function? cb, function? done	Material	libs_cl/render.lua:1037	Looks up a texture by file name and creates an UnlitGeneric material with it. Also supports image URLs or image data (These will create a rendertarget for the $basetexture): https://en.wikipedia.org/wiki/Data_URI_scheme Make sure to store the material to use it rather than calling this slow function repeatedly. NOTE: This no longer supports material names. Use texture names instead (Textures are .vtf, material are .vmt)
 render	function	createRenderTarget	client	string name		libs_cl/render.lua:1269	Creates a new render target to draw onto. The dimensions will always be 1024x1024
 render	function	cursorPos	client	Player? ply, Entity? screen	number?, number?	libs_cl/render.lua:2345	Gets a 2D cursor position where ply is aiming at the current rendered screen or nil if they aren't aiming at it.
-render	function	depthRange	client	number min, number max		libs_cl/render.lua:2877	Sets the depth range of the upcoming render.
+render	function	depthRange	client	number min, number max		libs_cl/render.lua:2854	Sets the depth range of the upcoming render.
 render	function	destroyRenderTarget	client	string name		libs_cl/render.lua:1284	Releases the rendertarget. Required if you reach the maximum rendertargets.
 render	function	destroyTexture	client	Material mat		libs_cl/render.lua:1058	Releases the texture. Required if you reach the maximum URL textures.
 render	function	disableScissorRect	client			libs_cl/render.lua:838	Disables a scissoring rect which limits the drawing area.
@@ -667,11 +667,11 @@ render	function	drawTexturedRectUV	client	number x, number y, number w, number h
 render	function	drawTexturedRectUVFast	client	number x, number y, number w, number h, number startU, number startV, number endU, number endV, boolean? UVHack		libs_cl/render.lua:1655	Draws a textured rectangle with UV coordinates Faster, but uses integer coordinates and will get clipped by user's screen resolution
 render	function	drawTexturedTriangleUV	client	table vert1, table vert2, table vert3		libs_cl/render.lua:1765	Draws a textured triangle with UV coordinates
 render	function	drawTriangle	client	number x1, number y1, number x2, number y2, number x3, number y3		libs_cl/render.lua:1615	Draws a triangle using the current color
-render	function	enableClipping	client	boolean state	boolean	libs_cl/render.lua:2665	Sets the status of the clip renderer, returning previous state.
+render	function	enableClipping	client	boolean state	boolean	libs_cl/render.lua:2642	Sets the status of the clip renderer, returning previous state.
 render	function	enableDepth	client	boolean enable		libs_cl/render.lua:2071	Enables or disables Depth Buffer
 render	function	enableScissorRect	client	number startX, number startY, number endX, number endY		libs_cl/render.lua:828	Enables a scissoring rect which limits the drawing area. Only works 2D contexts such as HUD or render targets.
 render	function	end3DBeam	client			libs_cl/render.lua:2216	Ends the beam mesh of a beam started with render.start3DBeam.
-render	function	getAmbientLightColor	client		Vector	libs_cl/render.lua:2734	Returns the ambient color of the map
+render	function	getAmbientLightColor	client		Vector	libs_cl/render.lua:2711	Returns the ambient color of the map
 render	function	getAngles	client		Angle	libs_cl/render.lua:653	Call EyeAngles()
 render	function	getBlend	client		number	libs_cl/render.lua:2097	Returns the current alpha blending
 render	function	getColor	client		Color	libs_cl/render.lua:965	Gets the current draw color set with render.setColor().
@@ -679,16 +679,16 @@ render	function	getColorModulation	client		number, number, number	libs_cl/render
 render	function	getDefaultFont	client		string	libs_cl/render.lua:1974	Gets the default font
 render	function	getEyePos	client		Vector	libs_cl/render.lua:645	Call EyePos()
 render	function	getEyeVector	client		Vector	libs_cl/render.lua:659	Call EyeVector()
-render	function	getFogColor	client		number, number, number	libs_cl/render.lua:2799	Get the color of the current calculated Fog
-render	function	getFogDensity	client		number	libs_cl/render.lua:2813	Get the maximum density of the current calculated Fog
-render	function	getFogDistances	client		number, number, number	libs_cl/render.lua:2806	Get the distances of the current calculated Fog
-render	function	getFogMode	client		number	libs_cl/render.lua:2793	Get the mode of the current calculated fog. See also: https://wiki.facepunch.com/gmod/Enums/MATERIAL_FOG
+render	function	getFogColor	client		number, number, number	libs_cl/render.lua:2776	Get the color of the current calculated Fog
+render	function	getFogDensity	client		number	libs_cl/render.lua:2790	Get the maximum density of the current calculated Fog
+render	function	getFogDistances	client		number, number, number	libs_cl/render.lua:2783	Get the distances of the current calculated Fog
+render	function	getFogMode	client		number	libs_cl/render.lua:2770	Get the mode of the current calculated fog. See also: https://wiki.facepunch.com/gmod/Enums/MATERIAL_FOG
 render	function	getGameResolution	client		number, number	libs_cl/render.lua:2481	Returns width and height of the game window
-render	function	getHDREnabled	client		boolean	libs_cl/render.lua:2823	Checks whether HDR is enabled. Hardware support, map and client settings are all taken into account
-render	function	getLightColor	client	Vector pos	Vector	libs_cl/render.lua:2726	Gets the light exposure on the specified position
+render	function	getHDREnabled	client		boolean	libs_cl/render.lua:2800	Checks whether HDR is enabled. Hardware support, map and client settings are all taken into account
+render	function	getLightColor	client	Vector pos	Vector	libs_cl/render.lua:2703	Gets the light exposure on the specified position
 render	function	getMatrix	client		VMatrix	libs_cl/render.lua:852	Returns a copy of the model matrix that is at the top of the stack.
 render	function	getResolution	client		number, number	libs_cl/render.lua:2468	Returns the render context's width and height. If a rendertarget is selected, will return 1024, 1024
-render	function	getScreenEffectTexture	client	number textureIndex	string	libs_cl/render.lua:2915	Obtain an texture of the screen. You must call render.updateScreenEffectTexture in order to update this texture with the currently rendered scene
+render	function	getScreenEffectTexture	client	number textureIndex	string	libs_cl/render.lua:2892	Obtain an texture of the screen. You must call render.updateScreenEffectTexture in order to update this texture with the currently rendered scene
 render	function	getScreenEntity	client		Entity	libs_cl/render.lua:2410	Returns the entity currently being rendered to
 render	function	getScreenInfo	client	Entity e	table	libs_cl/render.lua:2393	Returns information about the screen, such as world offsets, dimensions, and rotation. Note: this does a table copy so move it out of your draw hook
 render	function	getTextSize	client	string text	number, number	libs_cl/render.lua:1934	Gets the size of the specified text. Don't forget to use setFont before calling this function
@@ -697,39 +697,39 @@ render	function	getTintRGBA	client		number, number, number, number	libs_cl/rende
 render	function	getViewSetup	client	boolean? curview	table	libs_cl/render.lua:2403	Returns information about the current view setup.
 render	function	isHUDActive	client		boolean	libs_cl/render.lua:2502	Checks if the client is connected to a HUD component that's linked to this chip
 render	function	isInRenderTarget	client		boolean	libs_cl/render.lua:1297	Determines if currently rendering to a render-target
-render	function	isInRenderView	client		boolean	libs_cl/render.lua:2653	Returns whether render.renderView is being executed.
+render	function	isInRenderView	client		boolean	libs_cl/render.lua:2630	Returns whether render.renderView is being executed.
 render	function	overrideBlend	client	boolean on, number? srcBlend, number? destBlend, number? blendFunc, number? srcBlendAlpha, number? destBlendAlpha, number? blendFuncAlpha		libs_cl/render.lua:2078	Enables or disables blend mode control. Read OpenGL or DirectX docs for more info
 render	function	parseMarkup	client	string str, number? maxsize	Markup	libs_cl/render.lua:2027	Constructs a markup object for quick styled text drawing.
-render	function	pixelVisible	client	Vector position, number radius	number	libs_cl/render.lua:2885	Returns the visibility of a sphere in the world.
-render	function	popCustomClipPlane	client			libs_cl/render.lua:2696	Removes the current active clipping plane from the clip plane stack.
+render	function	pixelVisible	client	Vector position, number radius	number	libs_cl/render.lua:2862	Returns the visibility of a sphere in the world.
+render	function	popCustomClipPlane	client			libs_cl/render.lua:2673	Removes the current active clipping plane from the clip plane stack.
 render	function	popMatrix	client			libs_cl/render.lua:844	Pops a matrix from the model matrix stack.
 render	function	popViewMatrix	client			libs_cl/render.lua:913	Pops a view matrix from the matrix stack.
-render	function	pushCustomClipPlane	client	Vector normal, number distance		libs_cl/render.lua:2680	Pushes a new clipping plane of the clip plane stack.
+render	function	pushCustomClipPlane	client	Vector normal, number distance		libs_cl/render.lua:2657	Pushes a new clipping plane of the clip plane stack.
 render	function	pushMatrix	client	VMatrix transform, boolean? absolute		libs_cl/render.lua:811	Pushes a matrix onto the model matrix stack.
 render	function	pushViewMatrix	client	table tbl		libs_cl/render.lua:867	Pushes a perspective matrix onto the view matrix stack.
 render	function	readPixel	client	number x, number y	Color	libs_cl/render.lua:2447	Reads the color of the specified pixel.
 render	function	readPixelRGBA	client	number x, number y	number, number, number, number	libs_cl/render.lua:2456	Reads the color of the specified pixel.
 render	function	renderTargetExists	client	string name	boolean	libs_cl/render.lua:1261	Check if the specified render target exists.
-render	function	renderView	client	table tbl		libs_cl/render.lua:2508	Renders the scene with the specified viewData to the current active render target.
-render	function	renderViewsLeft	client		number	libs_cl/render.lua:2659	Returns how many render.renderView calls can be done in the current frame.
+render	function	renderView	client	table tbl		libs_cl/render.lua:2549	Renders the scene with the specified viewData to the current active render target.
+render	function	renderViewsLeft	client		number	libs_cl/render.lua:2636	Returns how many render.renderView calls can be done in the current frame.
 render	function	resetModelLighting	client	number r, number g, number b		libs_cl/render.lua:706	Resets the model lighting to the specified color.
 render	function	resetStencil	client			libs_cl/render.lua:795	Resets stencil operations to their default behavior
-render	function	screenShake	client	number amplitude, number frequency, number duration		libs_cl/render.lua:2868	Makes the screen shake, client must be connected to a HUD.
+render	function	screenShake	client	number amplitude, number frequency, number duration		libs_cl/render.lua:2845	Makes the screen shake, client must be connected to a HUD.
 render	function	selectRenderTarget	client	string? name		libs_cl/render.lua:1303	Selects the render target to draw on. Nil for the visible RT.
 render	function	setBackgroundColor	client	Color col, Entity? screen		libs_cl/render.lua:926	Sets background color of screen
 render	function	setBlend	client	number alpha		libs_cl/render.lua:2104	Changes alpha blending for the upcoming model drawing operations
-render	function	setChipOverlay	client	string? name		libs_cl/render.lua:2828	Sets the overlay of the chip to a user's rendertarget
+render	function	setChipOverlay	client	string? name		libs_cl/render.lua:2805	Sets the overlay of the chip to a user's rendertarget
 render	function	setColor	client	Color clr		libs_cl/render.lua:959	Sets the draw color
 render	function	setColorModulation	client	number r, number g, number b		libs_cl/render.lua:982	Sets the draw color modulation.
 render	function	setCullMode	client	number mode		libs_cl/render.lua:1413	Changes the cull mode
 render	function	setFilterMag	client	number val		libs_cl/render.lua:1391	Sets the texture filtering function when viewing a close texture
 render	function	setFilterMin	client	number val		libs_cl/render.lua:1402	Sets the texture filtering function when viewing a far texture
-render	function	setFogColor	client	Color color		libs_cl/render.lua:2749	Changes color of the fog
-render	function	setFogDensity	client	number density		libs_cl/render.lua:2758	Changes density of the fog
-render	function	setFogEnd	client	number distance		libs_cl/render.lua:2776	Sets distance at which the fog will reach it's target density
-render	function	setFogHeight	client	number height		libs_cl/render.lua:2785	Sets the height below which fog will be rendered. Only works with fog mode 2, MATERIAL_FOG.LINEAR_BELOW_FOG_Z
-render	function	setFogMode	client	number mode		libs_cl/render.lua:2740	Sets the fog mode. See: https://wiki.facepunch.com/gmod/Enums/MATERIAL_FOG
-render	function	setFogStart	client	number distance		libs_cl/render.lua:2767	Sets distance at which the fog will start appearing
+render	function	setFogColor	client	Color color		libs_cl/render.lua:2726	Changes color of the fog
+render	function	setFogDensity	client	number density		libs_cl/render.lua:2735	Changes density of the fog
+render	function	setFogEnd	client	number distance		libs_cl/render.lua:2753	Sets distance at which the fog will reach it's target density
+render	function	setFogHeight	client	number height		libs_cl/render.lua:2762	Sets the height below which fog will be rendered. Only works with fog mode 2, MATERIAL_FOG.LINEAR_BELOW_FOG_Z
+render	function	setFogMode	client	number mode		libs_cl/render.lua:2717	Sets the fog mode. See: https://wiki.facepunch.com/gmod/Enums/MATERIAL_FOG
+render	function	setFogStart	client	number distance		libs_cl/render.lua:2744	Sets distance at which the fog will start appearing
 render	function	setFont	client	string font		libs_cl/render.lua:1943	Sets the font
 render	function	setLightingMode	client	number mode		libs_cl/render.lua:951	Sets the lighting mode
 render	function	setMaterial	client	Material? mat		libs_cl/render.lua:1069	Sets or resets the current render material
@@ -742,7 +742,7 @@ render	function	setMaterialEffectTexturize	client	Material mat, Material patern,
 render	function	setModelLighting	client	number lightDirection, number r, number g, number b		libs_cl/render.lua:696	Sets up the ambient lighting for any upcoming render operation. Ambient lighting can be seen as a cube enclosing the object to be drawn, each of its faces representing a directional light source that shines towards the object.
 render	function	setRGBA	client	number r, number g, number b, number a		libs_cl/render.lua:994	Sets the draw color by RGBA values
 render	function	setRenderTargetTexture	client	string? name		libs_cl/render.lua:1351	Sets the active texture to the render target with the specified name. Nil to reset.
-render	function	setScreenDimensions	client	Entity screen, number x, number y, number w, number h		libs_cl/render.lua:2840	Using the custom screen model, sets the screen offset and size as long as its within bounds of -1024 to 1024 units
+render	function	setScreenDimensions	client	Entity screen, number x, number y, number w, number h		libs_cl/render.lua:2817	Using the custom screen model, sets the screen offset and size as long as its within bounds of -1024 to 1024 units
 render	function	setStencilCompareFunction	client	number compareFunction		libs_cl/render.lua:739	Sets the compare function of the stencil. More: https://wiki.facepunch.com/gmod/render.SetStencilCompareFunction
 render	function	setStencilEnable	client	boolean enable		libs_cl/render.lua:667	Sets whether stencil tests are carried out for each rendered pixel. Only pixels passing the stencil test are written to the render target.
 render	function	setStencilFailOperation	client	number operation		libs_cl/render.lua:747	Sets the operation to be performed on the stencil buffer values if the compare function was not successful. More: http://wiki.facepunch.com/gmod/render.SetStencilFailOperation
@@ -756,10 +756,10 @@ render	function	setTint	client	Color c		libs_cl/render.lua:1030	Sets the drawing
 render	function	setViewPort	client	number x, number y, number w, number h		libs_cl/render.lua:2436	Changes the view port position and size.
 render	function	setWriteDepthToDestAlpha	client	boolean enable		libs_cl/render.lua:688	Sets the internal parameter INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA. Allows creation of RTs with alpha masks. Check https://wiki.facepunch.com/gmod/render.SetWriteDepthToDestAlpha for example.
 render	function	start3DBeam	client	number segmentCount		libs_cl/render.lua:2199	Begin drawing a multi-segment beam.
-render	function	supportsHDR	client		boolean	libs_cl/render.lua:2818	Checks whether the hardware supports HDR
+render	function	supportsHDR	client		boolean	libs_cl/render.lua:2795	Checks whether the hardware supports HDR
 render	function	suppressEngineLighting	client	boolean suppress		libs_cl/render.lua:681	Suppresses or enables any engine lighting for any upcoming render operation.
 render	function	traceSurfaceColor	client	Vector startpos, Vector endpos	Color	libs_cl/render.lua:2491	Does a trace and returns the color of the textel the trace hits.
-render	function	updateScreenEffectTexture	client	number textureIndex		libs_cl/render.lua:2899	Copies the entire screen to the screen effect texture, which can be acquired via render.getScreenEffectTexture (Requires HUD)
+render	function	updateScreenEffectTexture	client	number textureIndex		libs_cl/render.lua:2876	Copies the entire screen to the screen effect texture, which can be acquired via render.getScreenEffectTexture (Requires HUD)
 render	table	Screen	client				
 render	table	Vertex	client				Vertex format
 socket	function	connect	client	number|string addr, number port, number? laddr, number? lport, string? family	table, string?	libs_cl/socket.lua:227	This function is a shortcut that creates and returns a TCP client object connected to a remote address at a given port. Optionally, the user can also specify the local address and port to bind (locaddr and locport), or restrict the socket family to "inet" or "inet6". Without specifying family to connect, whether a tcp or tcp6 connection is created depends on your system configuration.
@@ -1352,34 +1352,34 @@ Entity	method	worldToLocal	shared	Vector data	Vector	libs_sh/entities.lua:1595	C
 Entity	method	worldToLocalAngles	shared	Angle data	Angle	libs_sh/entities.lua:1603	Converts an angle in world space to entity local space
 Entity	method	worldToLocalVector	shared	Vector data	Vector	libs_sh/entities.lua:1568	Converts a direction vector in world space to entity local space
 File	type	File	client		DATA	libs_cl/file.lua:35	File type
-File	method	close	client			libs_cl/file.lua:505	Flushes and closes the file. The file must be opened again to use a new file object.
-File	method	endOfFile	client		boolean	libs_cl/file.lua:678	Returns whether the File object has reached the end of file or not.
-File	method	flush	client			libs_cl/file.lua:500	Wait until all changes to the file are complete
-File	method	read	client	number n	string	libs_cl/file.lua:539	Reads a certain length of the file's bytes
-File	method	readBool	client		boolean	libs_cl/file.lua:546	Reads a boolean and advances the file position
-File	method	readByte	client		number	libs_cl/file.lua:552	Reads an unsigned byte and advances the file position
-File	method	readDouble	client		number	libs_cl/file.lua:558	Reads a double and advances the file position
-File	method	readFloat	client		number	libs_cl/file.lua:564	Reads a float and advances the file position
-File	method	readLine	client		string	libs_cl/file.lua:570	Reads a line and advances the file position
-File	method	readLong	client		number	libs_cl/file.lua:576	Reads a signed integer and advances the file position
-File	method	readShort	client		number	libs_cl/file.lua:588	Reads a signed short and advances the file position
-File	method	readUInt64	client		string	libs_cl/file.lua:600	Reads an unsigned 64-bit integer and advances the file position Note: Since Lua cannot store full 64-bit integers, this function returns a string.
-File	method	readULong	client		number	libs_cl/file.lua:582	Reads an unsigned integer and advances the file position
-File	method	readUShort	client		number	libs_cl/file.lua:594	Reads an unsigned short and advances the file position
-File	method	seek	client	number n		libs_cl/file.lua:512	Sets the file position
-File	method	size	client		number	libs_cl/file.lua:533	Returns the file's size in bytes
-File	method	skip	client	number n	number	libs_cl/file.lua:519	Moves the file position relative to its current position
-File	method	tell	client		number	libs_cl/file.lua:527	Returns the current file position
-File	method	write	client	string str		libs_cl/file.lua:607	Writes a string to the file and advances the file position
-File	method	writeBool	client	boolean x		libs_cl/file.lua:614	Writes a boolean and advances the file position
-File	method	writeByte	client	number x		libs_cl/file.lua:621	Writes an unsigned byte and advances the file position
-File	method	writeDouble	client	number x		libs_cl/file.lua:628	Writes a double and advances the file position
-File	method	writeFloat	client	number x		libs_cl/file.lua:635	Writes a float and advances the file position
-File	method	writeLong	client	number x		libs_cl/file.lua:642	Writes a signed integer and advances the file position
-File	method	writeShort	client	number x		libs_cl/file.lua:656	Writes a signed short and advances the file position
-File	method	writeUInt64	client	string x		libs_cl/file.lua:670	Writes an unsigned 64-bit integer and advances the file position Note: Since Lua cannot store full 64-bit integers, this function takes a string.
-File	method	writeULong	client	number x		libs_cl/file.lua:649	Writes an unsigned integer and advances the file position
-File	method	writeUShort	client	number x		libs_cl/file.lua:663	Writes an unsigned short and advances the file position
+File	method	close	client			libs_cl/file.lua:509	Flushes and closes the file. The file must be opened again to use a new file object.
+File	method	endOfFile	client		boolean	libs_cl/file.lua:682	Returns whether the File object has reached the end of file or not.
+File	method	flush	client			libs_cl/file.lua:504	Wait until all changes to the file are complete
+File	method	read	client	number n	string	libs_cl/file.lua:543	Reads a certain length of the file's bytes
+File	method	readBool	client		boolean	libs_cl/file.lua:550	Reads a boolean and advances the file position
+File	method	readByte	client		number	libs_cl/file.lua:556	Reads an unsigned byte and advances the file position
+File	method	readDouble	client		number	libs_cl/file.lua:562	Reads a double and advances the file position
+File	method	readFloat	client		number	libs_cl/file.lua:568	Reads a float and advances the file position
+File	method	readLine	client		string	libs_cl/file.lua:574	Reads a line and advances the file position
+File	method	readLong	client		number	libs_cl/file.lua:580	Reads a signed integer and advances the file position
+File	method	readShort	client		number	libs_cl/file.lua:592	Reads a signed short and advances the file position
+File	method	readUInt64	client		string	libs_cl/file.lua:604	Reads an unsigned 64-bit integer and advances the file position Note: Since Lua cannot store full 64-bit integers, this function returns a string.
+File	method	readULong	client		number	libs_cl/file.lua:586	Reads an unsigned integer and advances the file position
+File	method	readUShort	client		number	libs_cl/file.lua:598	Reads an unsigned short and advances the file position
+File	method	seek	client	number n		libs_cl/file.lua:516	Sets the file position
+File	method	size	client		number	libs_cl/file.lua:537	Returns the file's size in bytes
+File	method	skip	client	number n	number	libs_cl/file.lua:523	Moves the file position relative to its current position
+File	method	tell	client		number	libs_cl/file.lua:531	Returns the current file position
+File	method	write	client	string str		libs_cl/file.lua:611	Writes a string to the file and advances the file position
+File	method	writeBool	client	boolean x		libs_cl/file.lua:618	Writes a boolean and advances the file position
+File	method	writeByte	client	number x		libs_cl/file.lua:625	Writes an unsigned byte and advances the file position
+File	method	writeDouble	client	number x		libs_cl/file.lua:632	Writes a double and advances the file position
+File	method	writeFloat	client	number x		libs_cl/file.lua:639	Writes a float and advances the file position
+File	method	writeLong	client	number x		libs_cl/file.lua:646	Writes a signed integer and advances the file position
+File	method	writeShort	client	number x		libs_cl/file.lua:660	Writes a signed short and advances the file position
+File	method	writeUInt64	client	string x		libs_cl/file.lua:674	Writes an unsigned 64-bit integer and advances the file position Note: Since Lua cannot store full 64-bit integers, this function takes a string.
+File	method	writeULong	client	number x		libs_cl/file.lua:653	Writes an unsigned integer and advances the file position
+File	method	writeUShort	client	number x		libs_cl/file.lua:667	Writes an unsigned short and advances the file position
 Hologram	type	Hologram	shared		Entity	libs_sh/hologram.lua:52	Hologram type
 Hologram	method	addEffects	shared	number effect		libs_sh/hologram.lua:533	Applies engine effects to the hologram
 Hologram	method	draw	client	boolean? noTint		libs_sh/hologram.lua:323	Manually draws a hologram, requires a 3d render context
@@ -2154,7 +2154,7 @@ hook	hook	MoneyPrinterPrintMoney	server	Entity moneyprinter, number amount		libs
 hook	hook	MoneyPrinterPrinted	server	Entity moneyprinter, Entity moneybag		libs_sh/darkrp2.lua:432	Called after a money printer is has printed money. DarkRP only. Not guaranteed to work for non-vanilla money printers. Only works if the owner of the chip also owns the money printer, or if the chip is running in superuser mode.
 hook	hook	MouseMoved	client	number x, number y		libs_sh/input.lua:143	Called when the mouse is moved
 hook	hook	MouseWheeled	client	number delta		libs_sh/input.lua:159	Called when the mouse wheel is rotated
-hook	hook	Net	shared	string name, number len, Player? ply		libs_sh/net.lua:657	Called when a net message arrives
+hook	hook	Net	shared	string name, number len, Player? ply		libs_sh/net.lua:699	Called when a net message arrives
 hook	hook	NetworkEntityCreated	client	Entity ent		libs_sh/hook.lua:326	Called when a clientside entity gets created or re-created via lag/PVS
 hook	hook	NotifyShouldTransmit	client	Entity ent, boolean shouldtransmit		libs_sh/hook.lua:333	Called when a clientside entity transmit state is changed. Usually when changing PVS If you want clientside render changes to persist on an entity you have to re-apply them each time it begins transmitting again
 hook	hook	OnContextMenuClose	client			libs_sh/hook.lua:388	Called when the player closes the context menu

@@ -1,0 +1,11 @@
+{"duration": 1, "players": 2, "capture": false,
+ "entities": [{"class": "npc_zombie", "pos": [200, 0, 0]},
+              {"class": "prop_physics", "pos": [100, 100, 20], "frozen": false, "owner": 2},
+              {"class": "prop_physics", "pos": [100, -100, 20], "frozen": false, "owner": 1}],
+ "expect": {"max_errors": 0, "max_warnings": 0,
+  "print_contains": ["damage\tfalse\t", "Permission entities.applyDamage: You're not the owner of this prop",
+                     "Permission entities.setVelocity: You're not the owner of this prop",
+                     "Permission entities.applyForce: You're not the owner of this prop",
+                     "Permission entities.remove: You're not the owner of this prop",
+                     "own\ttrue", "chipprop\ttrue", "read\ttrue", "hp\t50\ttrue"],
+  "asserts": ["kills == 0"]}}

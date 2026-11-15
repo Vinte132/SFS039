@@ -303,6 +303,10 @@ def summarize(rep, sheet=None, verbose=False, out=None):
     if net:
         L.append("NET " + ", ".join(f"'{k}' {v['msgs']} msgs {v['bytes']} B" for k, v in sorted(net.items(), key=lambda kv: -kv[1]["bytes"])[:6]))
     L.append(f"ENTITIES holograms server={st.get('holograms')} client={st.get('holograms_cl')}" + (f" peak={rep.get('holoPeak')}" if rep.get("holoPeak") else "") + (f" props_spawned={rep.get('propsSpawned')}" if rep.get("propsSpawned") else ""))
+    for lv in rep.get("leaves") or []:
+        L.append(f"LEAVE t={fmt_val(lv['t'])} {lv['name']}")
+    for k in rep.get("kills") or []:
+        L.append(f"KILL {k['class']}#{k['id']} t={fmt_val(k['t'])}")
     w = rep.get("wire") or {}
     if w.get("outputs"):
         L.append("WIRE out: " + " ".join(f"{k}={fmt_val(v)}" for k, v in w["outputs"].items()))
@@ -660,7 +664,7 @@ def cmd_selftest(args):
     lua = find_lua()
     ex = os.path.join(HERE, "..", "assets", "examples")
     ok = True
-    for name, want in (("hud_net.txt", 0), ("rules.txt", 0), ("broken.txt", 1)):
+    for name, want in (("hud_net.txt", 0), ("rules.txt", 0), ("leave_trace.txt", 0), ("leave_net.txt", 0), ("npc_damage.txt", 0), ("prop_protect.txt", 0), ("npc_impact.txt", 0), ("broken.txt", 1)):
         path = os.path.join(ex, name)
         if not os.path.exists(path):
             continue

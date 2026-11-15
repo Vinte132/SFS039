@@ -1,0 +1,8 @@
+{"duration": 1.2, "players": 2, "capture": false,
+ "models": {"models/test/thin.mdl": {"mins": [-1, -8, 0], "maxs": [1, 8, 72]}},
+ "entities": [{"class": "npc_zombie", "model": "models/test/thin.mdl", "pos": [289, 0, 0], "health": 5000},
+              {"class": "npc_headcrab", "pos": [380, 0, 0], "health": 50}],
+ "expect": {"max_errors": 0, "max_warnings": 0,
+  "asserts": ["npcs[1].hits == 1 and npcs[1].damage > 2000 and npcs[1].damage < 3200 and npcs[1].alive",
+              "npcs[2].hits == 0 and npcs[2].health == 50 and kills == 0",
+              "return (function() for _, e in ipairs(ents) do if e.class == 'prop_physics' then return e.pos.x < 270 and e.vel.x < 0 end end return false end)()"]}}

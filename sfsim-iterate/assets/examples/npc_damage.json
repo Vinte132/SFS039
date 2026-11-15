@@ -1,0 +1,7 @@
+{"duration": 2.5, "players": 2, "capture": false,
+ "entities": [{"class": "npc_zombie", "pos": [200, 0, 0], "health": 50, "owner": 1},
+              {"class": "npc_headcrab", "model": "models/headcrabclassic.mdl", "pos": [0, 200, 0], "owner": 1, "vel": [0, 0, 0]},
+              {"class": "npc_walker", "pos": [0, -300, 0], "vel": [40, 0, 0]}],
+ "expect": {"max_errors": 0, "max_warnings": 0,
+  "print_contains": ["npc\ttrue\t50\ttrue\tfalse", "hp\t30", "shot\ttrue\ttrue", "brush\tfalse", "alive\tfalse\t0", "gone\tfalse\t0\t0"],
+  "asserts": ["kills == 1", "npcs[1].alive == false", "npcs[2].pos.y > 250 and npcs[2].alive", "npcs[3].pos.x > 90 and npcs[3].pos.x < 110"]}}

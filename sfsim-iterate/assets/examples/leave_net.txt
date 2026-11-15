@@ -1,0 +1,17 @@
+--@name leave_net
+--@shared
+-- net.send to a cached player list that now holds a player who left: SF's Player unwrap throws "Object no longer valid".
+if SERVER then
+  local cached
+  hook.add("clientinitialized", "ci", function() cached = find.allPlayers() end)
+  net.receive("ping", function(len, ply)
+    net.start("pong") net.writeUInt(1, 8)
+    local ok, err = pcall(net.send, cached)
+    print("send", ok, err)
+    local ok2, err2 = pcall(net.send, cached[3])
+    print("send1", ok2, err2)
+  end)
+else
+  net.receive("pong", function() print("pong") end)
+  if player() == owner() then timer.simple(2, function() net.start("ping") net.send() end) end
+end

@@ -1,0 +1,18 @@
+--@name npc_damage
+--@server
+-- NPC entities: isNPC, health, applyDamage, traces, setVelocity, death removes it from find.*
+local z, hc
+timer.simple(0.5, function()
+  z = find.byClass("npc_zombie")[1]
+  hc = find.byClass("npc_headcrab")[1]
+  print("npc", z:isNPC(), z:getHealth(), z:isAlive(), owner():isNPC())
+  z:applyDamage(20)
+  print("hp", z:getHealth())
+  local tr = trace.line(Vector(0, 0, 36), Vector(400, 0, 36), owner(), MASK.SHOT)
+  print("shot", tr.Hit, tr.Entity == z)
+  local tr2 = trace.line(Vector(0, 0, 36), Vector(400, 0, 36), owner(), MASK.SOLID_BRUSHONLY)
+  print("brush", tr2.Hit)
+  hc:setVelocity(Vector(0, 300, 0))
+end)
+timer.simple(1, function() z:applyDamage(100) print("alive", z:isAlive(), z:getHealth()) end)
+timer.simple(1.5, function() print("gone", z:isValid(), #find.byClass("npc_zombie"), #find.inSphere(Vector(200, 0, 36), 100)) end)

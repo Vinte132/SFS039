@@ -142,7 +142,8 @@ end
 S.setWorld = setWorld
 
 local function typeOf(rec)
-  if rec.isPlayer then return "Player" elseif rec.isHolo then return "Hologram" elseif rec.isVehicle then return "Vehicle" end
+  if rec.isPlayer then return "Player" elseif rec.isHolo then return "Hologram" elseif rec.isVehicle then return "Vehicle"
+  elseif rec.npc and API.types.Npc then return "Npc" end
   return "Entity"
 end
 
@@ -175,7 +176,14 @@ end
 local function getent(w, fname)
   local e = W2R[w]
   if not e then error(fmt("bad argument #1 to '%s' (Entity expected, got %s)", fname or "?", T.typeName(w)), 3) end
-  if not e.valid and not e.isWorld then error("Entity is not valid.", 3) end
+  if not e.valid and not e.isWorld then
+    -- instance.lua CleanupWrappedEnt: once an entity is removed its wrapper is dropped from sf2sensitive, so every
+    -- unwrap throws "Object no longer valid" (SF.Throw level 3 = the chip's calling line). A NULL entity (wrapped
+    -- while already invalid) keeps its own, different failure.
+    if e == NULLREC then error("Entity is not valid.", 3) end
+    local where = S.chipWhere(3)
+    error((where and (where .. ": ") or "") .. "Object no longer valid", 0)
+  end
   return e
 end
 S.getent = getent
@@ -228,7 +236,7 @@ function E.getModel(self) return getent(self).model end
 function E.getClass(self) return getent(self).class end
 function E.entIndex(self) local e = W2R[self] return e and e.valid and e.id or 0 end
 function E.isPlayer(self) return getent(self).isPlayer == true end
-function E.isNPC() return false end
+function E.isNPC(self) return getent(self, "isNPC").npc == true end
 function E.isVehicle(self) return getent(self).isVehicle == true end
 function E.isWeapon() return false end
 function E.isNextBot() return false end
@@ -323,7 +331,16 @@ function E.getHealth(self) return getent(self).health or 0 end
 function E.getMaxHealth(self) return getent(self).maxhealth or 100 end
 function E.setHealth(self, h) getent(self).health = h end
 function E.setMaxHealth(self, h) getent(self).maxhealth = h end
-function E.isAlive(self) local e = getent(self) return (e.health or 1) > 0 end
+function E.isAlive(self) local e = getent(self) if e.npc and (e.dead or e.dying) then return false end return (e.health or 1) > 0 end
+-- libs_sv/entities.lua applyDamage: clamp amt to [0, 2^30]; the damage itself is the engine's TakeDamageInfo.
+function E.applyDamage(self, amt, attacker, inflictor)
+  local e = getent(self, "applyDamage")
+  ck(amt, "number", 1, "applyDamage")
+  amt = max(0, min(1073741824, amt))
+  if attacker ~= nil and not W2R[attacker] then error(fmt("bad argument #2 to 'applyDamage' (Entity expected, got %s)", T.typeName(attacker)), 2) end
+  if attacker ~= nil then getent(attacker, "applyDamage") end
+  S.damage(e, amt, W2R[attacker] or R.owner)
+end
 function E.getCreationTime(self) return getent(self).created end
 function E.getEyePos(self) local e = getent(self) local p = wpos(e) if e.isPlayer then return V(p.x, p.y, p.z + (e.crouch and 28 or 64)) end return V(p.x, p.y, p.z) end
 function E.getEyeAngles(self) local e = getent(self) if e.isPlayer then return A(e.eye.p, e.eye.y, e.eye.r) end local _, a = wpos(e) return A(a.p, a.y, a.r) end
@@ -650,6 +667,7 @@ local function rayAABB(sx, sy, sz, dx, dy, dz, mn, mx)
   return tmin, n, hitAxis == 0
 end
 
+S.rayAABB = rayAABB
 local function filterHit(filter, rec, inst)
   if filter == nil then return true end
   if type(filter) == "function" then
@@ -659,7 +677,12 @@ local function filterHit(filter, rec, inst)
   return not filter[rec]
 end
 
-function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld)
+-- NPCs live in CONTENTS_MONSTER (0x2000000); masks without it (MASK_SOLID_BRUSHONLY, MASK_OPAQUE, ...) pass through them
+local function npcMask(mask)
+  if mask == nil then return true end
+  return floor(mask / 33554432) % 2 == 1
+end
+function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld, mask)
   local inst = S.cur
   local sx, sy, sz = start.x, start.y, start.z
   local dx, dy, dz = endpos.x - sx, endpos.y - sy, endpos.z - sz
@@ -684,7 +707,7 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld)
     end
   end
   for _, e in ipairs(R.entList) do
-    if e.valid and not e.isHolo and not e.isWorld and not e.nosolid and visible(e, inst) and (filterSet == nil or filterHit(filterSet, e, inst)) then
+    if e.valid and not e.isHolo and not e.isWorld and not e.nosolid and visible(e, inst) and (not e.npc or npcMask(mask)) and (filterSet == nil or filterHit(filterSet, e, inst)) then
       local p, a = wpos(e)
       local x1, y1, z1, x2, y2, z2 = obb(e)
       local f, n, inside
@@ -715,22 +738,37 @@ function S.traceLine(start, endpos, filterSet, hullMin, hullMax, ignoreWorld)
   return res
 end
 
-local function filterArg(f)
+-- libs_sh/trace.lua convertFilter: every filter entry goes through the Entity unwrap, which throws
+-- "Object no longer valid" for a wrapper whose entity was removed (a player who left, a dead NPC). The error is raised at
+-- level 3 from the unwrap = inside trace.line/hull itself, so the message carries SF's own file:line.
+local TRACE_LINE = { line = 75, hull = 105 }
+local function staleFilter(fname)
+  error("addons/starfallex/lua/starfall/libs_sh/trace.lua:" .. (TRACE_LINE[fname] or 175) .. ": Object no longer valid", 0)
+end
+local function staleRec(r) return not r.valid and not r.isWorld and r ~= NULLREC end
+local function filterArg(f, fname)
   if f == nil then return nil end
   if type(f) == "function" then return f end
   local set = {}
-  if W2R[f] then set[W2R[f]] = true return set end
-  if type(f) == "table" then for _, w in pairs(f) do if W2R[w] then set[W2R[w]] = true end end end
+  local r = W2R[f]
+  if r then
+    if staleRec(r) then staleFilter(fname) end
+    set[r] = true return set
+  end
+  if type(f) == "table" then
+    for _, w in ipairs(f) do local rw = W2R[w] if rw and staleRec(rw) then staleFilter(fname) end end
+    for _, w in pairs(f) do if W2R[w] then set[W2R[w]] = true end end
+  end
   return set
 end
 local TR = lib("trace")
 function TR.line(s, e, filter, mask, cgroup, ignworld)
   ckV(s, 1, "line"); ckV(e, 2, "line")
-  return S.traceLine(s, e, filterArg(filter), nil, nil, ignworld)
+  return S.traceLine(s, e, filterArg(filter, "line"), nil, nil, ignworld, mask)
 end
 function TR.hull(s, e, mn, mx, filter, mask, cgroup, ignworld)
   ckV(s, 1, "hull"); ckV(e, 2, "hull"); ckV(mn, 3, "hull"); ckV(mx, 4, "hull")
-  return S.traceLine(s, e, filterArg(filter), mn, mx, ignworld)
+  return S.traceLine(s, e, filterArg(filter, "hull"), mn, mx, ignworld, mask)
 end
 function TR.intersectRayWithPlane(o, d, po, pn)
   local den = d:dot(pn); if abs(den) < 1e-9 then return nil end
@@ -788,8 +826,8 @@ function F.sortByClosest(ents, pos, furthest)
   table.sort(ents, function(a, b) if furthest then return dist[a] > dist[b] end return dist[a] < dist[b] end)
   return ents
 end
-function F.playerBySteamID(id) for _, p in ipairs(R.players) do if p.steamid == id then return S.wrap(p) end end end
-function F.playerBySteamID64(id) for _, p in ipairs(R.players) do if p.steamid64 == id then return S.wrap(p) end end end
+function F.playerBySteamID(id) for _, p in ipairs(R.players) do if p.steamid == id and not p.left then return S.wrap(p) end end end
+function F.playerBySteamID64(id) for _, p in ipairs(R.players) do if p.steamid64 == id and not p.left then return S.wrap(p) end end end
 
 -------------------------------------------------------------------------------- timer
 local TM = lib("timer")
@@ -891,6 +929,12 @@ function N.getBytesLeft() return floor(N.getBitsLeft() / 8) end
 function N.send(target, unreliable)
   local inst = S.cur
   local m = netcur()
+  -- libs_sh/net.lua send: every recipient goes through Types.Player.Unwrap, which throws "Object no longer valid" for a
+  -- player wrapper whose entity is gone (SF.Throw level 3 = the chip line that called net.send). The message stays started.
+  if inst.isServer and target ~= nil then
+    local function chk(w) local r = W2R[w] if r and not r.valid and not r.isWorld and r ~= NULLREC then error("Object no longer valid", 3) end end
+    if W2R[target] then chk(target) elseif type(target) == "table" then for _, p in ipairs(target) do chk(p) end end
+  end
   inst.netOut = nil
   burstRegen(inst)
   if m.bits > inst.netBurst then error("The net message burst limit has been exceeded.", 2) end
@@ -973,7 +1017,7 @@ function S.deliverNet()
   for _, d in ipairs(q) do
     if d.at <= R.t + 1e-9 then
       local inst = d.to
-      if inst.dead then
+      if inst.dead or d.from.left then
       elseif not inst.initialized then
         S.warn(fmt("net '%s' sent to %s before its instance initialized; it is lost (in game too). Send after the server hook 'clientinitialized'", d.msg.name, inst.name), d.from, d.msg.where)
       else

@@ -1,0 +1,5 @@
+{"duration": 3, "players": 3, "capture": false,
+ "events": [{"t": 1.5, "leave": true, "player": 3}],
+ "expect": {"max_errors": 0, "max_warnings": 0,
+  "print_contains": ["send\tfalse\t", "Object no longer valid", "send1\tfalse\t"],
+  "print_absent": ["pong"]}}

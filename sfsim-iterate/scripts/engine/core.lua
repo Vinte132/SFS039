@@ -440,15 +440,39 @@ function S.permCheck(inst, key)
   return true
 end
 
+-- Entity provider (permissions/providers_sh/entity.lua): privileges flagged ent=1 also ask who owns the target entity.
+-- checkOwner / checkCanTool / checkCanPhysgun differ only in their refusal text (the server's "entities" setting);
+-- a superadmin chip owner always passes (permissions' check() in that file), `owneraccess` is the
+-- sf_permissions_entity_owneraccess convar (default 0: even the owner's own player entity is refused).
+-- Scenario: "prop_protection": false (off) | true (default) | "admin" (admins bypass too);
+--           "prop_protection_level": "owner" (default) | "tool" | "physgun"; "prop_protection_owneraccess": true.
+local PP_TEXT = { owner = "You're not the owner of this prop", tool = "You can't toolgun this entity", physgun = "You can't physgun this entity" }
+function S.entAccess(inst, rec)
+  local cfg = R.cfg
+  local pp = cfg.prop_protection
+  if pp == false or R.scenarioLua then return true end
+  local ow = R.owner
+  if ow and (ow.superadmin or (pp == "admin" and ow.admin)) then return true end
+  if not inst.isServer and inst.isOwner then return true end -- client: LocalPlayer() == instance.player
+  if rec == ow and cfg.prop_protection_owneraccess then return true end
+  if rec.owner == ow and ow ~= nil then return true end
+  return false, PP_TEXT[cfg.prop_protection_level or "owner"] or PP_TEXT.owner
+end
+
 -- Wrap f with the permission checks SF runs first in that function. Functions whose checks can
 -- never fail with default settings (and no scenario override) are returned as they are.
 function S.guard(full, f, isServer)
   local rules = PERMS.fn[full]
   if not rules then return f end
-  local keys, ownerMsg = {}, nil
+  local keys, ownerMsg, entKeys = {}, nil, nil
   local over = R and R.cfg.permissions
   for _, r in ipairs(rules) do
     local key = r[1]
+    local p0 = PERMS.privs[key]
+    if p0 and p0.ent and (not r[2] or key == "entities.setRenderProperty") then
+      entKeys = entKeys or {}
+      entKeys[#entKeys + 1] = { key, r[2] and true or false }
+    end
     if not r[2] then
       local om = key:match("^@owner:(.*)$")
       if om then
@@ -460,7 +484,8 @@ function S.guard(full, f, isServer)
       end
     end
   end
-  if #keys == 0 and not ownerMsg then return f end
+  if #keys == 0 and not ownerMsg and not entKeys then return f end
+  local W2R = S.W2R
   return function(...)
     local inst = S.cur
     if inst then
@@ -468,6 +493,19 @@ function S.guard(full, f, isServer)
       for i = 1, #keys do
         local ok, why = S.permCheck(inst, keys[i])
         if not ok then error("Permission " .. keys[i] .. ": " .. why, 2) end
+      end
+      if entKeys and R.cfg.prop_protection ~= false then
+        local rec = W2R[(...)]
+        -- a stale wrapper fails in the unwrap first ("Object no longer valid"); the world entity is never checked
+        if rec and rec.valid and not rec.isWorld then
+          for i = 1, #entKeys do
+            -- conditional render rule: SF routes players to the (non-entity) player render privilege instead
+            if not (entKeys[i][2] and rec.isPlayer) then
+              local ok, why = S.entAccess(inst, rec)
+              if not ok then error("Permission " .. entKeys[i][1] .. ": " .. why, 2) end
+            end
+          end
+        end
       end
     end
     return f(...)

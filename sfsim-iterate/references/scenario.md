@@ -22,7 +22,11 @@ A scenario is one JSON file passed with `-s`. Every key is optional. CLI flags (
   "chip_pos": [0,0,0],
   "chip_ang": [0,90,0],        // chip angles (pitch, yaw, roll); test chips that read their own facing
   "screen_pos": [0,200,48],   // only if the chip traces/finds its screen; otherwise the screen is non-solid
-  "entities": [{"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [80,0,20], "frozen": false, "mass": 40}],
+  "entities": [{"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [80,0,20], "frozen": false, "mass": 40, "owner": 2},
+               {"class": "npc_zombie", "pos": [300,0,0], "health": 50, "vel": [20,0,0], "owner": "world"}],  // see Entities: NPCs and ownership
+  "prop_protection": true,    // entity provider (CPPI-like): ent=1 privileges refuse entities the chip owner doesn't own. false = off, "admin" = admins bypass. Default true
+  "prop_protection_level": "owner",   // refusal text: "owner" (You're not the owner of this prop), "tool" (You can't toolgun this entity), "physgun"
+  "prop_protection_owneraccess": false, // sf_permissions_entity_owneraccess: let the owner touch their own player entity (default false, like the convar)
   "models": {"models/my/thing.mdl": {"mins": [-10,-10,0], "maxs": [10,10,40]}},   // or [sx,sy,sz] centered
   "world": {"floor": 0, "gravity": 600, "boxes": [{"min": [80,-100,0], "max": [160,100,12]}]},  // floor:false = void
   "permissions": {"http.get": false},  // false: that permission is blocked for every instance (calls throw, hasPermission() is false). true: always allowed
@@ -64,7 +68,29 @@ Each event has `t` (seconds) and acts for `player` (1-based, default 1 = owner).
 | `{"t":1, "mouse":[dx,dy]}` / `{"t":1, "wheel":1}` | Client `mousemoved` / `mousewheeled`. |
 | `{"t":1, "damage":{"target":"chip", "amount":25}}` | Server `EntityTakeDamage`. |
 | `{"t":1, "lua":"return #holos", "realm":"server"}` | Runs code inside the chip's environment (globals only; locals aren't reachable). realm: server, client, shared or owner. Return values are printed. |
+| `{"t":2, "leave":true, "player":3}` | Player 3 disconnects (the owner can't). In SF's order: game event `PlayerDisconnect` (all other instances) and server `PlayerDisconnected(ply)` run while the player is still valid; then that player's client instance is shut down, the entity becomes invalid (`isValid()` false, gone from `find.*`, `players`), and later events for that player are ignored. Every wrapper the chip cached is now stale: methods throw `Object no longer valid`; a stale entity in a `trace.line`/`trace.hull` filter throws `addons/starfallex/lua/starfall/libs_sh/trace.lua:75: Object no longer valid` (`:105` for hull); `net.send` to a stale player (or a table holding one) throws `Object no longer valid`. Report line `LEAVE t=2 Player3`. |
 | `{"t":2, "remove":true}` | Removes the chip now: `removed` hooks run and the run ends. |
+
+## Entities: NPCs and ownership
+
+`entities` entries: `class`, `model`, `pos`, `ang`, `frozen` (default true), `mass`, `health`, `color`, plus:
+
+- `"npc": true` (default true when `class` starts with `npc_`). NPC: `isNPC()` true, wrapper type `Npc`, `health` default 50,
+  `getHealth()`/`isAlive()`, `applyDamage(amt)` lowers health; at 0 it dies at the end of that tick (`isValid` false, removed from
+  `find.*`, report line `KILL npc_zombie#5 t=1.005`). `"vel": [x,y,z]` is a constant walk velocity; `setVelocity` on an NPC moves it and
+  friction returns it to the walk velocity over about 0.5 s (gravity in the air). Unknown model: OBB mins (-16,-16,0) maxs (16,16,72), or a
+  `models` entry. Traces and `find.inSphere/inBox` see it; traces with a mask that lacks CONTENTS_MONSTER (`MASK.SOLID_BRUSHONLY`, `MASK.OPAQUE`) pass through. No AI.
+- A physics prop (`frozen:false`, or one the chip spawns) whose swept path this tick enters an NPC box at more than 250 u/s deals
+  `0.5*mass*speed^2/75000` damage (an approximation of Source's impact damage), stops at the contact point and bounces with 0.3 of the reflected
+  velocity. This is the engine's doing, so prop protection never blocks it.
+- `"owner"`: `"world"` (default for every scenario entity) or a player index (1 = the chip owner). Props the chip creates are owned by the chip owner.
+  `getOwner()` returns the player (or a NULL entity for the world).
+
+Prop protection (`permissions/providers_sh/entity.lua`): functions whose privilege has `ent=1` (applyDamage, applyForce*, setVelocity, setPos, remove,
+ignite, setHealth, setMass, setRenderProperty on non-players, Player setHealth/setPos, ...) throw
+`Permission entities.applyDamage: You're not the owner of this prop` when the target isn't owned by the chip owner, including the owner's own
+player entity (convar default). Superadmin owners (`player_specs[1].superadmin`) always pass, as in SF; `admin` passes only with `"prop_protection": "admin"`.
+Scenario `lua` events run as the test author and are never checked. On the owner's own client the check passes (`LocalPlayer() == instance.player`).
 
 ## expect
 
@@ -94,7 +120,8 @@ Expressions are Lua (`return` is optional). Values are live objects, so Vector/A
 | `L`, `CL` | Chip locals on the server / owner client, read from the upvalues of every hook, timer and net callback (so any top-level `local` those functions use, e.g. `L.state`, `L.CFG.speed`, `CL.msg`). |
 | `G`, `CG` | Chip globals (server / owner client environment). |
 | `holos`, `holo(i)` | Server holograms in creation order: `{id, class, model, pos, ang, scale, color, visible, vel, parent, material, anim, valid}`. `holos_cl` has the owner's client-side holograms. |
-| `ents`, `chip`, `players` | All non-player entities; the chip entity; players `{name, pos, eye, hud, view}`. |
+| `ents`, `chip`, `players` | All non-player entities; the chip entity; players `{name, pos, eye, hud, view}` (players who left are removed; their names are in `left`). |
+| `npcs`, `kills`, `left` | NPCs (alive or dead) `{id, class, pos, health, alive, vel, hits, damage}` in scenario order (`hits`/`damage` = prop impacts and damage taken); number of NPC deaths; names of players who left. |
 | `wire`, `wire_in`, `wirehist` | Output values; input values; per-output history `{{t, value}, ...}`. |
 | `files` | The owner's data/sf_filedata folder at the end: `files["mychip/save.json"]` is the content (lower-case paths). |
 | `prints`, `printed(s)` | Every printed line; substring test. |

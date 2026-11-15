@@ -1,0 +1,20 @@
+--@name prop_protect
+--@server
+-- Entity provider: ent=1 privileges refuse entities the chip owner does not own (world NPCs, other players' props).
+local z = find.byClass("npc_zombie")[1]
+local theirs, mine
+for _, e in ipairs(find.byClass("prop_physics")) do
+  if e:getOwner() == owner() then mine = e else theirs = theirs or e end
+end
+local function try(name, f) local ok, err = pcall(f) print(name, ok, err) end
+timer.simple(0.3, function()
+  try("damage", function() z:applyDamage(10) end)
+  try("vel", function() z:setVelocity(Vector(0, 0, 100)) end)
+  try("force", function() theirs:applyForceCenter(Vector(0, 0, 100)) end)
+  try("remove", function() z:remove() end)
+  try("own", function() mine:applyForceCenter(Vector(0, 0, 100)) end)
+  local chipProp = prop.create(owner():getPos() + Vector(0, 0, 80), Angle(), "models/props_junk/wood_crate001a.mdl", false)
+  try("chipprop", function() chipProp:applyForceCenter(Vector(0, 0, 100)) end)
+  try("read", function() return z:getHealth() end)
+  print("hp", z:getHealth(), z:isValid())
+end)

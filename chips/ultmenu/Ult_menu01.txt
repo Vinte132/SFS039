@@ -124,6 +124,7 @@ local CFG = {
     wallFly = true,           -- segments fly in like drop pods (chat "instant" or the toggle off = spawn at once)
     wallDoorW = 120,          -- square: width of the single entrance in units (60-250)
     wallStagger = 0.3,        -- fly-in: seconds between segment launches (0.1-0.6)
+    wallCleanOnRemove = false, -- true: also delete the finished wall props when the chip is removed (prop clean mode may keep them otherwise)
     wallFlyTime = 1.4,        -- fly-in: seconds one segment takes from the sky to its spot
     wallModels = {            -- widths are fallbacks only: the real obbSize wins once a segment spawns
         { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl",   64 },
@@ -1102,7 +1103,9 @@ local function ServerMain()
         end
         for i = #flights, 1, -1 do
             local a = flights[i]
-            if not isValid(a.h) then table.remove(flights, i)
+            if not isValid(a.h) then
+                table.remove(flights, i)
+                if a.onLost then a.onLost() end
             else
                 local k = math.min(1, (t - a.t0) / a.dur)
                 if a.kind == "wall" then
@@ -1423,7 +1426,7 @@ local function ServerMain()
         for _, sg in ipairs(b.plan) do if isValid(sg.holo) then sg.holo:remove() end end   -- in-flight pieces
         return n
     end
-    local wallPref = { shape = 4, fly = CFG.wallFly }   -- last used shape / fly-in (chat uses these when not given)
+    local wallPref = { shape = 4, fly = CFG.wallFly, model = CFG.wallModel, layers = 1 }   -- last Deploy-tab settings used (chat uses them when not given)
     local WALL_SHAPES = { ring = 1, arc = 2, line = 3, square = 4 }
     wallPref.shape = WALL_SHAPES[CFG.wallShape] or 4
     local function wallStart(c, yaw, shape, radius, mi, layers, gap, fly)
@@ -1438,7 +1441,6 @@ local function ServerMain()
         b.plan = wallPlan(b, b.w, b.h)
         wallBatches[#wallBatches + 1] = b
         while #wallBatches > math.clamp(CFG.wallMaxBatches, 1, 20) do wallRemove(table.remove(wallBatches, 1)) end
-        toast("Wall: " .. #b.plan .. " segments queued")
     end
     local function wallUndo(all)
         if not wallBatches[1] then return toast("No walls to remove") end
@@ -1449,7 +1451,12 @@ local function ServerMain()
     recv("UM_Wall", function()
         local c, yaw, shape, radius = net.readVector(), net.readFloat(), net.readUInt(8), net.readUInt(16)
         local mi, layers, gap, fly = net.readUInt(8), net.readUInt(8), net.readBool(), net.readBool()
+        local function fin(v) return type(v) == "number" and v == v and math.abs(v) < 1e9 end
+        if not (fin(c.x) and fin(c.y) and fin(c.z) and fin(yaw)) then return toast("Wall: bad position") end
+        c = Vector(math.clamp(c.x, -16384, 16384), math.clamp(c.y, -16384, 16384), math.clamp(c.z, -16384, 16384))
+        yaw = math.normalizeAngle(yaw)
         wallPref.shape, wallPref.fly = math.clamp(shape, 1, 4), fly
+        wallPref.model, wallPref.layers = math.clamp(mi, 1, #CFG.wallModels), math.clamp(layers, 1, 2)
         wallStart(c, yaw, shape, radius, mi, layers, gap, fly)
     end)
     recv("UM_WallUndo", function() wallUndo(net.readBool()) end)
@@ -1469,8 +1476,7 @@ local function ServerMain()
             b.li = b.li + 1
             b.nextL = t + math.clamp(CFG.wallStagger, 0.1, 0.6)
             local land = Vector(s.pos.x, s.pos.y, wallGround(b, s) + s.z)
-            local h = nil
-            if hologram.canSpawn() then h = newHolo({}, land + Vector(0, 0, 400), Angle(0, s.yaw, 0), b.model, 1) end
+            local h = newHolo({}, land + Vector(0, 0, 400), Angle(0, s.yaw, 0), b.model, 1)   -- nil when no hologram is available
             if not h then
                 s.ready = true                          -- no hologram available: this piece spawns at once
             else
@@ -1482,9 +1488,14 @@ local function ServerMain()
                     a0 = Angle(50, s.yaw, 0), a1 = Angle(0, s.yaw, 0), b = b,
                     onLand = function()
                         if b.dead then return end
-                        fx(CFG.podFx[1], land + UP * 4, 1)
-                        snd(h, CFG.podSnd.impact, 110, rnd(90, 105), 1)
+                        fx(CFG.podFx[1], land + UP * 4, 1)          -- fx() checks effect.canCreate()
+                        if sound.canEmitSound() and sound.emitSoundsLeft() > 2 then snd(h, CFG.podSnd.impact, 110, rnd(90, 105), 1) end
                         s.ready = true
+                    end,
+                    onLost = function()                           -- hologram removed by someone else: spawn the piece at once
+                        if b.dead then return end
+                        s.ready = true
+                        s.holo = nil
                     end,
                 }
             end
@@ -1521,10 +1532,20 @@ local function ServerMain()
                         b.alongX = sz.x > sz.y
                         b.w, b.h = math.max(sz.x, sz.y), sz.z
                         local np = wallPlan(b, b.w, b.h)
-                        if b.alongX then pcall(e.setAngles, e, Angle(0, np[1].yaw, 0)) end
+                        local old1, oldz = b.plan[1], b.gz[b.plan[1].col]
+                        b.gz = {}                                -- columns changed: ground heights are stale
                         for k = 2, #np do b.plan[k] = np[k] end
                         for k = #b.plan, #np + 1, -1 do b.plan[k] = nil end
+                        -- re-anchor the first piece onto the re-planned position / angle
+                        local f = b.plan[1]
+                        local same = (np[1].pos - old1.pos):getLength() < 1       -- spot unchanged: the trace would hit the prop itself
+                        f.pos, f.yaw, f.col, f.z = np[1].pos, np[1].yaw, np[1].col, np[1].z
+                        if same and oldz then b.gz[f.col] = oldz
+                        elseif not same then pcall(e.setPos, e, e:getPos() + Vector(0, 0, 3000)) end   -- lift it out of the ground trace
+                        pcall(e.setPos, e, Vector(f.pos.x, f.pos.y, wallGround(b, f) + f.z))
+                        pcall(e.setAngles, e, Angle(0, f.yaw, 0))
                     end
+                    toast("Wall: " .. #b.plan .. " segments queued")
                 end
             else
                 toast("Wall failed: " .. tostring(e))
@@ -1533,6 +1554,17 @@ local function ServerMain()
                 break
             end
         end
+    end)
+
+    hook.add("removed", "um_wall_cleanup", function()
+        for _, b in ipairs(wallBatches) do
+            if CFG.wallCleanOnRemove then wallRemove(b)
+            else
+                b.dead = true
+                for _, sg in ipairs(b.plan) do if isValid(sg.holo) then sg.holo:remove() end end   -- in-flight pieces always go
+            end
+        end
+        wallBatches = {}
     end)
 
     AZServer({
@@ -1547,7 +1579,7 @@ local function ServerMain()
             net.start("UM_Toggle") net.send(owner())
             return ""
         end
-        local a = string.match(txt, "^" .. CFG.chatCmd .. " wall%s*(.*)$")
+        local a = (txt == CFG.chatCmd .. " wall") and "" or string.match(txt, "^" .. CFG.chatCmd .. " wall%s+(.*)$")
         if a then
             local words, rad, gap, shape, fly = {}, nil, false, wallPref.shape, wallPref.fly
             for wd in string.gmatch(a, "%S+") do
@@ -1558,7 +1590,7 @@ local function ServerMain()
                 elseif tonumber(wd) then rad = tonumber(wd) else words[#words + 1] = wd end
             end
             if words[1] == "undo" or words[1] == "clear" then wallUndo(words[1] == "clear") return "" end
-            wallStart(owner():getPos(), owner():getEyeAngles().y, shape, math.clamp(rad or CFG.wallRadius, 64, 1500), CFG.wallModel, 1, gap, fly)
+            wallStart(owner():getPos(), owner():getEyeAngles().y, shape, math.clamp(rad or CFG.wallRadius, 64, 1500), wallPref.model, wallPref.layers, gap, fly)
             return ""
         end
     end)
@@ -1644,6 +1676,7 @@ local function ClientMain()
             end
         end
     end
+    X.S = S                              -- exposed so scenarios can read the settings table by a unique name
     X.defaults = {}
     for k, v in pairs(S) do X.defaults[k] = v end
     load()

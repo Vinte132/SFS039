@@ -112,7 +112,7 @@
  },
  "track": {
   "mapHT": "(CL.X and CL.X.mapHT or 0)",
-  "top": "CL.S.mapTop and 1 or 0",
+  "top": "(CL.X and CL.X.S.mapTop) and 1 or 0",
   "panx": "CL.mapPan and CL.mapPan.x or 0",
   "mode": "CL.viewMode == 'map' and 1 or 0",
   "mk": "CL.markerOk and 1 or 0"

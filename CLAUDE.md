@@ -22,7 +22,7 @@ You are the orchestrator (main session). You plan; workers implement; sfsim veri
 - Commit after every chip that passes lint + smoke + sim (message: `chip: <name> score <x>`).
 - Never commit a chip that fails lint.
 - Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest.
-- Remote: none yet. When the user gives the private GitHub repo URL, add it as `origin` and push `main`.
+- Remote: origin = https://github.com/Vinte132/StarfallExA-I (private). Push `main` after each commit.
 
 ## Models
 Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku

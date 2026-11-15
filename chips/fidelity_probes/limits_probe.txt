@@ -36,3 +36,5 @@ table.sort(keys)
 local out = {}
 for _, k in ipairs(keys) do out[#out + 1] = k .. "=" .. tostring(r[k]) end
 print("SFLIMITS " .. table.concat(out, " "))
+-- short line with the values that matter most (easy to copy from chat)
+print("SFKEY branch=" .. tostring(r.branch) .. " cpuMax=" .. tostring(r.cpuMax) .. " sf=" .. tostring(r.sfversion) .. " map=" .. tostring(r.map))

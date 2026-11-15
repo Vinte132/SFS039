@@ -24,7 +24,7 @@
  "lua_scale": 6.757,
  "map": "gm_graveltown",
  "name": "public",
- "note": "quota, tick and map measured on the public server (limits_probe, 2026-11-15). Function costs copied from 'dedicated' until cpu_probe is run there.",
- "quota_us": 1500,
+ "note": "quota 1200 us set by the user (limits_probe measured cpuMax 1500 us on 2026-11-15); tick and map measured on the public server. Function costs copied from 'dedicated' until cpu_probe is run there.",
+ "quota_us": 1200,
  "tickrate": 66
 }

@@ -27,16 +27,8 @@ local r = {
     concmd = try(concmdLeft),
     printLeft = try(printSizeLeft),
     sfversion = try(version),
-    -- plain-Lua speed (us per 1000 loop steps): ~3x lower on GMod's x86-64 branch (LuaJIT 2.1) than on live (2.0.4)
-    luabench = try(function()
-        local best = math.huge
-        for r = 1, 5 do
-            local t0, x = timer.systime(), 0
-            for i = 1, 20000 do x = x + i % 7 end
-            best = math.min(best, (timer.systime() - t0) / 20 * 1e6)
-        end
-        return math.round(best, 3)
-    end),
+    -- GMod branch: the "\u{48}" escape only compiles on LuaJIT 2.1 (x86-64 branch); live (LuaJIT 2.0.4) rejects it
+    branch = try(function() return loadstring("return '\\u{48}'") and "x86-64" or "live" end),
 }
 local keys = {}
 for k in pairs(r) do keys[#keys + 1] = k end

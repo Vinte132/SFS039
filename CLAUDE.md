@@ -39,3 +39,4 @@ Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
 - CPU % from sfsim uses the `dedicated` CPU profile (local dedicated server) by default. Singleplayer costs 2–10× more (`"cpu_profile": "singleplayer"`). The user's public server: quota **1200 µs**, map **gm_graveltown**, 66 tick → start chip scenarios from `scores/fidelity/public_template.json` (`"cpu_profile": "public"`, real map).
 - pcall in StarfallEx returns library errors as a **table** (`err.message`), the chip's own `error(msg)` as `msg`, Lua runtime errors as strings. Read errors as `type(err) == "table" and err.message or err`.
 - A removed entity stays valid until the end of the tick (methods still work); its hologram count is freed at once.
+- GMod branch changes CPU a lot: on x86-64 most SF calls cost 2–10× more than on live (`"cpu_profile": "x64"`). `\u{...}` string escapes do not compile on the live branch.

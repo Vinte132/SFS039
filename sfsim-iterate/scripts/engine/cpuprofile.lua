@@ -7,6 +7,7 @@
 -- Scenario: "cpu_profile": "dedicated" (default when the file exists), "singleplayer", ..., or false.
 return function(S)
 local J = S.J
+local find = string.find
 local R
 local cache = {}
 local ACTIVE = {} -- key -> seconds, for the current run
@@ -41,6 +42,55 @@ for _, key in ipairs(KEYS) do
   end
 end
 
+-- GMod branch syntax: sfsim runs LuaJIT 2.1, GMod's live branch LuaJIT 2.0.4. The "\u{XXXX}" string escape is
+-- 2.1-only: on live the whole file fails to compile ("invalid escape sequence near '"<text before it>'").
+local function liveEscape(src)
+  local i, n, line = 1, #src, 1
+  local sub, find = string.sub, string.find
+  while i <= n do
+    local c = sub(src, i, i)
+    if c == "\n" then line = line + 1 i = i + 1
+    elseif c == "-" and sub(src, i, i + 1) == "--" then
+      local lv = src:match("^%[(=*)%[", i + 2)
+      if lv then
+        local close = find(src, "]" .. lv .. "]", i, true) or n
+        for _ in sub(src, i, close):gmatch("\n") do line = line + 1 end
+        i = close + #lv + 2
+      else
+        local e = find(src, "\n", i, true) or n + 1
+        i = e
+      end
+    elseif c == "[" and src:match("^%[=*%[", i) then
+      local lv = src:match("^%[(=*)%[", i)
+      local close = find(src, "]" .. lv .. "]", i, true) or n
+      for _ in sub(src, i, close):gmatch("\n") do line = line + 1 end
+      i = close + #lv + 2
+    elseif c == '"' or c == "'" then
+      local j = i + 1
+      while j <= n do
+        local d = sub(src, j, j)
+        if d == "\\" then
+          local e = sub(src, j + 1, j + 1)
+          if e == "u" then return line, sub(src, i, j - 1) end
+          if e == "\n" then line = line + 1 end
+          j = j + 2
+        elseif d == c or d == "\n" then break
+        else j = j + 1 end
+      end
+      i = j + 1
+    else i = i + 1 end
+  end
+end
+function S.checkBranchSyntax(src, name)
+  if not R or (R.cfg.gmod_branch or "live") ~= "live" then return nil end
+  if not find(src, "\\u", 1, true) then return nil end
+  local line, near = liveEscape(src)
+  if line then
+    local short = (name or ""):gsub("^@", "")
+    return string.format("%s:%d: invalid escape sequence near '%s'", short, line, near)
+  end
+end
+
 local prevStart = S.onRunStart
 function S.onRunStart(run)
   if prevStart then prevStart(run) end
@@ -58,6 +108,7 @@ function S.onRunStart(run)
   if not run.cfg.cpu_scale and p.lua_scale then run.cpuScale = p.lua_scale end
   if not run.cfg.cpu_server and p.quota_us then run.cfg.cpu_server = p.quota_us * 1e-6 end
   if not run.cfg.tickrate and p.tickrate then run.cfg.tickrate = p.tickrate end
+  if not run.cfg.gmod_branch and p.branch then run.cfg.gmod_branch = p.branch end
   if run.cfg.engine_costs ~= false then
     for k, us in pairs(p.charges or {}) do ACTIVE[k] = us * 1e-6 end
     if p.charges and p.charges["Hologram.setPos"] then run.noHoloCharge = true end

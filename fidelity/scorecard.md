@@ -2,7 +2,7 @@
 
 Reference: local GMod server (`~/gmodds`), StarfallEx de7b8e1 (2026-11-08), GMod 2026.09.17, gm_flatgrass, 66.7 tick.
 User's game (probe runs 2026-11-15, most likely singleplayer — not the public server): limits = defaults, gm_flatgrass, 66.7 tick, same as the local server.
-Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µs** (set by the user; probe measured 1500 µs), **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and GMod branch unknown: run the updated limits_probe there (prints `sfversion=` from SF's version() and `luabench=`; local live branch, 32-bit LuaJIT 2.0.4 = ~74 µs; the x86-64 branch should be much lower).
+Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µs** (set by the user; probe measured 1500 µs), **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and GMod branch unknown: run the updated limits_probe there (prints `sfversion=` and `branch=live|x86-64`). Branch matters: x86-64 SF calls cost 2–10× more (profile `x64`).
 
 | Area | Status | Evidence | Next |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1200 µ
 | Entity:setVelocity on props | **matches game (no effect + warning)** | physics_probe | — |
 | physenv library | **real values** | physics_probe | — |
 | Chip spawn height | harness only | test harness places chips 4 u up; a placed chip sits on the ground (sim uses real sfchip bounds) | — |
-| CPU per function | **calibrated profiles** (dedicated, singleplayer; public = measured quota/tick + dedicated costs) | fidelity/cpu.md: space_sphere 9.8 % vs 8.3 % | public-server profile (needs one probe run) |
+| CPU per function | **calibrated profiles** (dedicated=live, x64, singleplayer; public = quota/tick + live costs until its branch is known) | fidelity/cpu.md: space_sphere 9.8 % vs 8.3 % | public-server profile (needs one probe run) |
 | NPC AI, effect visuals | approximate by design | — | check in game |
 
 Trace masks: brush-only masks skip players/NPCs, hit props (measured).

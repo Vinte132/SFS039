@@ -29,6 +29,10 @@ S.LUA = IS_JIT and jit.version or _VERSION
 -------------------------------------------------------------------------------- compat
 local setfenv = setfenv
 local function loadchunk(src, name, env)
+  if S.checkBranchSyntax then
+    local e = S.checkBranchSyntax(src, name)
+    if e then return nil, e end
+  end
   if setfenv then
     local f, e = loadstring(src, name)
     if f then setfenv(f, env) end

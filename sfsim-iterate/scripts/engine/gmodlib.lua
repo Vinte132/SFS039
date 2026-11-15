@@ -120,4 +120,5 @@ if type(sidx) == "table" then
   end
 end
 S.GMODLIB_COUNT = n
+S.GMODENV = env
 end

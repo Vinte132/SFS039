@@ -213,8 +213,9 @@ local function chipWhere(level)
   for l = level or 3, 40 do
     local info = debug.getinfo(l, "Sl")
     if not info then break end
-    if info.source and info.source:sub(1, 1) == "@" and R.files[info.source:sub(2)] then
-      return info.source:sub(2) .. ":" .. (info.currentline or 0)
+    local src = info.source and info.source:match("^@SF:(.*)$")
+    if src and R.files[src] then
+      return src .. ":" .. (info.currentline or 0)
     end
   end
   return nil
@@ -239,6 +240,29 @@ function S.charge(sec)
 end
 
 local KILL = {} -- sentinel table thrown for uncatchable kills
+
+-- StarfallEx error objects (SF.MakeError / SF.Throw): library errors are tables with message (position
+-- prepended), file, line, traceback; print shows the message. SF's pcall returns them sanitized (a plain
+-- copy), or the original value for the chip's own error(msg).
+local SFERR = { __tostring = function(t) return t.message end }
+S.SFERR = SFERR
+local rawerror = error
+function S.isSFError(e) return type(e) == "table" and getmetatable(e) == SFERR end
+function S.makeSFError(msg, level, uncatchable, userdata)
+  level = (level or 1) + 1
+  local info = level > 1 and debug.getinfo(level, "Sl")
+  local where = ""
+  if info then where = info.short_src .. ":" .. (info.currentline or 0) .. ": " end -- SF prepends even "[C]:-1: "
+  return setmetatable({ message = where .. (type(msg) == "string" and msg or "(error object is not a string)"),
+    file = info and info.short_src or "", line = info and info.currentline or 0, uncatchable = uncatchable or false,
+    traceback = debug.traceback("", level), userdata = userdata }, SFERR)
+end
+-- drop-in for error() inside sfsim's library files: string errors become SF error objects like SF.Throw
+function S.sfError(msg, level)
+  if type(msg) ~= "string" then rawerror(msg, (level and level > 0) and level + 1 or level) end
+  if level == 0 then rawerror(setmetatable({ message = msg, file = "", line = 0, uncatchable = false, traceback = "" }, SFERR), 0) end
+  rawerror(S.makeSFError(msg, (level or 1) + 1), 0)
+end
 
 local hookCount = 0
 local function cpuHook()
@@ -302,9 +326,10 @@ function S.instanceError(inst, label, e)
   local msg, where, tb
   if type(e) == "table" then msg, where, tb = e.msg or tostring(e.message or "error"), e.where, e.tb else msg = tostring(e) end
   if type(e) == "table" and e.sfthrow then msg = tostring(e.message) end
+  if S.isSFError(e) then msg = tostring(e.message) end
   -- shorten engine paths in message
   msg = msg:gsub("^[^\n]-engine/[%w_]+%.lua:%d+: ", "")
-  if not where then where = msg:match("^([%w_/%.%-]+%.txt:%d+):") end
+  if not where then where = msg:match("^SF:([%w_/%.%-]+%.txt:%d+):") or msg:match("^([%w_/%.%-]+%.txt:%d+):") end
   local entry = { inst = inst.name, t = math.floor(R.t * 1000 + 0.5) / 1000, hook = label, msg = msg, where = where, hint = S.hintFor(msg) }
   if tb then
     local frames = {}
@@ -746,7 +771,8 @@ function S.runFile(inst, path)
   if d.realm == "server" and not inst.isServer then return nil, "server" end
   if d.realm == "client" and inst.isServer then return nil, "client" end
   local src = S.compileFile(path)
-  local fn, err = loadchunk(src, "@" .. path, inst.env)
+  -- SF compiles chip files as "SF:<path>": errors read "SF:file.txt:3: ..." in game
+  local fn, err = loadchunk(src, "@SF:" .. path, inst.env)
   if not fn then error({ msg = err, where = err:match("^([%w_/%.%-]+:%d+)") }, 0) end
   if IS_JIT and R.cfg.jit_chip ~= true then jit.off(fn, true) end
   return fn

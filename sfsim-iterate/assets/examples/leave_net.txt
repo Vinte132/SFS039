@@ -1,15 +1,18 @@
 --@name leave_net
 --@shared
 -- net.send to a cached player list that now holds a player who left: SF's Player unwrap throws "Object no longer valid".
+-- SF pcall returns library errors as a table (err.message); the chip's own error(msg) and Lua errors as given
+local function M(e) return type(e) == "table" and e.message or e end
+local function P(ok, e, ...) return ok, M(e), ... end
 if SERVER then
   local cached
   hook.add("clientinitialized", "ci", function() cached = find.allPlayers() end)
   net.receive("ping", function(len, ply)
     net.start("pong") net.writeUInt(1, 8)
     local ok, err = pcall(net.send, cached)
-    print("send", ok, err)
+    print("send", ok, M(err))
     local ok2, err2 = pcall(net.send, cached[3])
-    print("send1", ok2, err2)
+    print("send1", ok2, M(err2))
   end)
 else
   net.receive("pong", function() print("pong") end)

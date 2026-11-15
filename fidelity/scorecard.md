@@ -13,7 +13,8 @@ Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1500 µ
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
 | string / math / table libraries | **real GMod + SF code** | stdlib_probe 70/70 | — |
-| pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
+| pcall / error values, SF: chunk names | **matches game** | errors_probe 15/15 | — |
+| Entity removal timing | **matches game** (valid until end of tick) | errors_probe | — |
 | Map geometry (gm_graveltown, public) | **real mesh + terrain + static props + brush entities** | map_probe on public server: 319/324 ground, 16/16 walls | doors move (static in sim) |
 | Map geometry (gm_flatgrass) | **real mesh, opt-in** `world.map` | map_probe in user's game: 324/324 ground, 16/16 walls | map entities, static props |
 | Gravity, drag, speed cap, friction (per surface), landing friction | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |

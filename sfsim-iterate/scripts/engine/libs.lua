@@ -1,6 +1,8 @@
 -- sfsim library implementations (everything except render). Anything in the SF API not implemented
 -- here still exists as a typed stub that records itself under UNSIMULATED.
 return function(S)
+local rawerror = error
+local error = S.sfError -- library errors are SF error objects (SF.Throw)
 local T, J, API = S.T, S.J, S.API
 local V, A, C = T.newV, T.newA, T.newC
 local isV, isA = T.isV, T.isA
@@ -198,16 +200,36 @@ local function visible(rec, inst)
   return true
 end
 
-local function removeRec(rec)
-  if not rec.valid then return end
-  rec.valid = false
-  rec.removedAt = R.t
-  for _, c in ipairs(rec.children) do if c.valid and (c.isHolo or c.parentRemoveCascade) then removeRec(c) end end
-  if rec.ownerInst then
-    if rec.isHolo then rec.ownerInst.holoCount = rec.ownerInst.holoCount - 1 end
+-- GMod removes entities at the end of the frame: a removed entity stays valid (isValid true, methods work)
+-- for the rest of the tick, while SF frees its hologram count at once (measured on the local server).
+local function removeRec(rec, now)
+  if not rec.valid or (rec.pendingRemove and not now) then
+    if now and rec.pendingRemove and rec.valid then rec.valid = false rec.removedAt = R.t end
+    return
+  end
+  if not rec.pendingRemove then
+    rec.pendingRemove = true
+    for _, c in ipairs(rec.children) do if c.valid and (c.isHolo or c.parentRemoveCascade) then removeRec(c, now) end end
+    if rec.ownerInst then
+      if rec.isHolo then rec.ownerInst.holoCount = rec.ownerInst.holoCount - 1 end
+    end
+  end
+  if now or R.cfg.deferred_remove == false then
+    rec.valid = false
+    rec.removedAt = R.t
+  else
+    local q = R.removeQ
+    if not q then q = {} R.removeQ = q end
+    q[#q + 1] = rec
   end
 end
 S.removeRec = removeRec
+function S.flushRemovals()
+  local q = R.removeQ
+  if not q then return end
+  R.removeQ = nil
+  for _, rec in ipairs(q) do if rec.valid then rec.valid = false rec.removedAt = R.t end end
+end
 
 -------------------------------------------------------------------------------- Entity methods
 local E = typ("Entity")
@@ -658,8 +680,8 @@ function H.create(pos, ang, model, scale)
   ckV(pos, 1, "create"); ckA(ang, 2, "create"); ck(model, "string", 3, "create")
   if scale ~= nil then ckV(scale, 4, "create") end
   if inst.isServer then
-    if S.GD.modelExists(model) == false then error("Invalid model", 2) end
-  elseif not model:lower():match("%.mdl$") then error("Invalid model", 2)
+    if not model:lower():match("%.mdl$") or S.GD.modelExists(model) == false then error("Invalid model: " .. model, 2) end
+  elseif not model:lower():match("%.mdl$") then error("Invalid model: " .. model, 2)
   else S.GD.check("model", model) end
   local limit = R.cfg.holo_limit or 200
   if inst.holoCount >= limit then error("Can't spawn holograms, maximum of " .. limit .. " reached.", 2) end
@@ -688,7 +710,7 @@ function PRP.create(pos, ang, model, frozen)
   ckV(pos, 1, "create"); ckA(ang, 2, "create"); ck(model, "string", 3, "create")
   local b = propBurst()
   if b.v < 1 then error("The props burst limit has been exceeded.", 2) end
-  if S.GD.modelExists(model) == false then error("Invalid model", 2) end
+  if not model:lower():match("%.mdl$") or S.GD.modelExists(model) == false then error("Invalid model: " .. model, 2) end
   b.v = b.v - 1
   local rec = newRec("prop_physics", model, pos, ang)
   rec.physics = true; rec.frozen = frozen and true or false; rec.owner = R.owner; rec.ownerInst = S.cur
@@ -1354,12 +1376,40 @@ function B.printTable(t, ind, done)
     else doPrint(string.rep("\t", ind) .. tostring(k) .. "\t=\t" .. tostring(v)) end
   end
 end
-function B.throw(msg, level, uncatchable) error({ sfthrow = true, message = msg, uncatchable = uncatchable }, (level or 1) + 1) end
-function B.error(msg, level) error(msg, (level or 1) == 0 and 0 or (level or 1) + 1) end
-function B.assert(c, msg, ...) if not c then error(msg or "assertion failed!", 2) end return c, msg, ... end
+-- SF builtins: throw = SF.Throw(msg, 1 + level, uncatchable); error = SF.Throw(msg, 1 + level, false, msg)
+function B.throw(msg, level, uncatchable) rawerror(S.makeSFError(msg, 1 + (level or 1) + 1, uncatchable), 0) end
+function B.error(msg, level)
+  local e = S.makeSFError(msg, (level == 0) and 0 or (1 + (level or 1) + 1), false, msg)
+  if level == 0 then e.message = type(msg) == "string" and msg or "(error object is not a string)" end
+  rawerror(e, 0)
+end
+function B.assert(c, msg, ...) if not c then rawerror(msg or "assertion failed!", 2) end return c, msg, ... end
 function B.try(fn, catch) local ok, e = pcall(fn) if not ok and catch then catch(realtype(e) == "table" and e or { message = e }) end end
-B.pcall = pcall
-B.xpcall = S.xpcall
+-- SF pcall / xpcall: the chip's own error(msg) comes back as msg; other SF errors as a plain copy
+-- (instance.Sanitize); Lua runtime errors as strings; uncatchable errors and CPU kills pass through
+local function sfCaught(e)
+  local inst = S.cur
+  if inst and inst.cpuKilled then rawerror(e, 0) end
+  if S.isSFError(e) then
+    if e.userdata ~= nil then return e.userdata end
+    if e.uncatchable then rawerror(e, 0) end
+    return { message = e.message, file = e.file, line = e.line, traceback = e.traceback, uncatchable = e.uncatchable }
+  end
+  if type(e) == "table" and e.sfthrow and e.uncatchable then rawerror(e, 0) end
+  return e
+end
+local function pack2(...) return select("#", ...), { ... } end
+function B.pcall(f, ...)
+  local n, r = pack2(pcall(f, ...))
+  if r[1] then return unpack(r, 1, n) end
+  return false, sfCaught(r[2])
+end
+function B.xpcall(f, cb, ...)
+  local tb
+  local n, r = pack2(S.xpcall(f, function(e) tb = debug.traceback(tostring(e), 2) return e end, ...))
+  if r[1] then return unpack(r, 1, n) end
+  return false, cb(sfCaught(r[2]), tb)
+end
 B.pairs = pairs
 B.ipairs = ipairs
 B.next = next
@@ -1377,7 +1427,8 @@ function B.getmetatable(t) if realtype(t) == "string" then return nil end return
 function B.sortedPairs(t) local keys = {} for k in pairs(t) do keys[#keys + 1] = k end table.sort(keys, function(a, b) return tostring(a) < tostring(b) end) local i = 0 return function() i = i + 1 local k = keys[i] if k ~= nil then return k, t[k] end end end
 function B.loadstring(src, name, env)
   local inst = S.cur
-  local fn, err = S.loadchunk(S.P.glua(src), "@" .. (name or "loadstring"), env or inst.env)
+  -- SF: CompileString(code, "SF:" .. (identifier or "=(load)"))
+  local fn, err = S.loadchunk(S.P.glua(src), "@SF:" .. (name or "=(load)"), env or inst.env)
   if not fn then return nil, err end
   return fn
 end
@@ -1399,7 +1450,8 @@ local function callerFile()
   for l = 3, 30 do
     local info = debug.getinfo(l, "S")
     if not info then break end
-    if info.source and info.source:sub(1, 1) == "@" and R.files[info.source:sub(2)] then return info.source:sub(2) end
+    local src = info.source and info.source:match("^@SF:(.*)$")
+    if src and R.files[src] then return src end
   end
   return R.entry
 end

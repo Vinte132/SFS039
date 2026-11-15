@@ -1,5 +1,7 @@
 -- render / material libraries: validates every call; records display lists only on capture frames.
 return function(S)
+local rawerror = error
+local error = S.sfError -- library errors are SF error objects (SF.Throw)
 local T = S.T
 local V, A, C = T.newV, T.newA, T.newC
 local fmt, type, floor, min, max = string.format, type, math.floor, math.min, math.max

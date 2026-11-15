@@ -2,17 +2,20 @@
 --@server
 -- A cached player list outlives a player: after they leave, trace filters and method calls on the stale wrapper throw
 -- "Object no longer valid" (the real G-Man Ascendant crash). Guarded with pcall here so the messages can be asserted.
+-- SF pcall returns library errors as a table (err.message); the chip's own error(msg) and Lua errors as given
+local function M(e) return type(e) == "table" and e.message or e end
+local function P(ok, e, ...) return ok, M(e), ... end
 local plys
 timer.simple(0.5, function() plys = find.allPlayers() print("cached", #plys) end)
 hook.add("PlayerDisconnected", "d", function(p) print("disc", p:getName(), p:isValid()) end)
 timer.simple(2.5, function()
   print("now", plys[3]:isValid(), #find.allPlayers())
   local ok, err = pcall(trace.line, Vector(0, 0, 50), Vector(100, 0, 50), plys)
-  print("line", ok, err)
+  print("line", ok, M(err))
   local ok2, err2 = pcall(trace.hull, Vector(0, 0, 50), Vector(100, 0, 50), Vector(-1, -1, -1), Vector(1, 1, 1), plys[3])
-  print("hull", ok2, err2)
+  print("hull", ok2, M(err2))
   local ok3, err3 = pcall(function() return plys[3]:getName() end)
-  print("method", ok3, err3)
+  print("method", ok3, M(err3))
   local live = find.allPlayers()
   local ok4 = pcall(trace.line, Vector(0, 0, 50), Vector(100, 0, 50), live)
   print("live filter ok", ok4)

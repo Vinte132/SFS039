@@ -829,6 +829,7 @@ function S.execute(job, variant)
   local nextTrack = 0
 
   local dur = cfg.duration or 5
+  S.flushRemovals() -- the chip's main chunk ran inside a game tick: its removals finish before the next one
   local nextS, nextC = R.dtServer, R.dtClient
   local joinPending = true
   local wallLimit = cfg.run_wall_limit or 20
@@ -879,6 +880,7 @@ function S.execute(job, variant)
         S.runHook(srv, "tick")
       end
       physStep(R.dtServer)
+      S.flushRemovals()
       cpuTickEndPublic(srv)
       if cfg.track and R.t + 1e-9 >= nextTrack then trackSample(); nextTrack = nextTrack + trackDt end
       nextS = nextS + R.dtServer
@@ -894,6 +896,7 @@ function S.execute(job, variant)
         end
         cpuTickEndPublic(c)
       end
+      S.flushRemovals()
       if capture then
         R.report.worldFrames = R.report.worldFrames or {}
         R.report.worldFrames[#R.report.worldFrames + 1] = S.worldSnapshot()
@@ -903,6 +906,7 @@ function S.execute(job, variant)
     end
     if clock() - wall0 > wallLimit then S.warn("run stopped early: wall-clock limit " .. wallLimit .. "s reached at t=" .. S.round(R.t, 2)) break end
   end
+  S.flushRemovals()
   -- removal
   for _, inst in ipairs(R.instances) do if inst.initialized and not inst.dead then S.runHook(inst, "removed") end end
 

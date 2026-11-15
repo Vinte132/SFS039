@@ -2,15 +2,18 @@
 --@shared
 -- Shows the game rules sfsim enforces: permissions on other players' clients, the data
 -- folder, scripted http, and burst limits. Every line prints what the game does.
+-- SF pcall returns library errors as a table (err.message); the chip's own error(msg) and Lua errors as given
+local function M(e) return type(e) == "table" and e.message or e end
+local function P(ok, e, ...) return ok, M(e), ... end
 if SERVER then
     http.get("https://example.com/motd.json", function(body, len, headers, code) print("http", code, body) end,
         function(reason) print("http failed", reason) end)
-    print("armor", pcall(function() owner():setArmor(50) end))          -- admin only on a default server
-    print("emit", pcall(function() for i = 1, 201 do chip():emitSound("buttons/button1.wav") end end))
+    print("armor", P(pcall(function() owner():setArmor(50) end)))          -- admin only on a default server
+    print("emit", P(pcall(function() for i = 1, 201 do chip():emitSound("buttons/button1.wav") end end)))
 else
     local mine = player() == owner()
     if mine then
-        print("no folder", pcall(file.write, "newdir/save.json", "{}"))   -- GMod does not create folders
+        print("no folder", P(pcall(file.write, "newdir/save.json", "{}")))   -- GMod does not create folders
         file.createDir("rules")
         file.write("rules/save.json", json.encode({ n = (json.decode(file.read("rules/old.json") or "{}").n or 0) + 1 }))
         print("saved", file.read("rules/save.json"))
@@ -18,6 +21,6 @@ else
         local m = mesh.createFromTable(verts)
         hook.add("postdrawopaquerenderables", "m", function() if mesh.trianglesLeftRender() >= 10 then m:draw() end end)
     else
-        print("other", pcall(file.read, "rules/save.json"))               -- only the owner's client may use files
+        print("other", P(pcall(file.read, "rules/save.json")))               -- only the owner's client may use files
     end
 end

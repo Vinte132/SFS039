@@ -6,6 +6,8 @@
 -- ReadLine keeps the newline, Size/Time of a missing file = 0, folder rename, non-empty folder
 -- delete does nothing) was measured on a real srcds on 2026-11-14.
 return function(S)
+local rawerror = error
+local error = S.sfError -- library errors are SF error objects (SF.Throw)
 local T, API = S.T, S.API
 local impl, implType = S.impl, S.implType
 local fmt, type, pairs, ipairs, tostring, getmetatable, setmetatable = string.format, type, pairs, ipairs, tostring, getmetatable, setmetatable

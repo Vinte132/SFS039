@@ -1,0 +1,26 @@
+--@name Fidelity errors probe
+--@author sfsim
+--@server
+-- pcall/error/xpcall/loadstring values and entity removal timing. Compare prints game vs sim.
+print(pcall(function() error("a") end))
+print(pcall(function() error("b", 2) end))
+print(pcall(function() error("c", 0) end))
+print(pcall(function() error({ k = 1 }) end))
+local ok, e = pcall(function() local t = nil; return t.x end) print(ok, type(e), tostring(e))
+print(pcall(function() assert(false, "d") end))
+
+print(pcall(hologram.create, chip():getPos(), Angle(), "models/not_a_model.mdl"))
+local ok, e = pcall(hologram.create, chip():getPos(), Angle(), "models/not_a_model.mdl") print(type(e), e.message, e.line ~= nil)
+print(xpcall(function() error("x9") end, function(m, tb) return "cb:" .. tostring(m) end))
+print(pcall(loadstring("error(\"x\")")))
+print(pcall(loadstring("error(\"y\")", "mine")))
+print(loadstring("x=", "bad"))
+local left0 = hologram.hologramsLeft()
+local h = hologram.create(chip():getPos(), Angle(), "models/holograms/cube.mdl")
+local left1 = hologram.hologramsLeft()
+h:remove()
+print("holo", isValid(h), hologram.hologramsLeft() - left0, left1 - left0, pcall(function() return h:getPos() end))
+local p = prop.create(chip():getPos() + Vector(0,0,50), Angle(), "models/props_junk/wood_crate001a.mdl", true)
+p:remove()
+print("prop", isValid(p), pcall(function() return p:getPos() end))
+timer.simple(0, function() print("next", isValid(h), isValid(p), hologram.hologramsLeft() - left0) end)

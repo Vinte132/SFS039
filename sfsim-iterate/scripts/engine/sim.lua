@@ -30,6 +30,7 @@ local function setupWorld()
     rec.keys, rec.keysPressedAt, rec.keysReleasedAt, rec.clientKeys = {}, {}, {}, {}
     rec.health, rec.maxhealth, rec.armor = 100, 100, 0
     rec.admin = sp.admin or false
+    rec.superadmin = sp.superadmin or false
     rec.hud = false
     R.players[i] = rec
   end
@@ -44,13 +45,39 @@ local function setupWorld()
     local scr = S.newRec("starfall_screen", "models/hunter/plates/plate1x1.mdl", vec(cfg.screen_pos, V(0, 200, 48)), A(0, -90, 90))
     scr.owner = R.owner; scr.frozen = true; scr.nosolid = cfg.screen_pos == nil; R.screen = scr
   end
+  R.dying, R.kills = {}, 0
+  R.hasNpc = false
   for _, e in ipairs(cfg.entities or {}) do
-    local rec = S.newRec(e.class or "prop_physics", e.model or "models/props_junk/wood_crate001a.mdl", vec(e.pos, V(0, 0, 0)), ang(e.ang, A(0, 0, 0)))
-    rec.physics = (e.class or "prop_physics") == "prop_physics"
+    local class = e.class or "prop_physics"
+    local isNpc = e.npc
+    if isNpc == nil then isNpc = class:sub(1, 4) == "npc_" end
+    local model = e.model or (isNpc and "models/zombie/classic.mdl" or "models/props_junk/wood_crate001a.mdl")
+    local rec = S.newRec(class, model, vec(e.pos, V(0, 0, 0)), ang(e.ang, A(0, 0, 0)))
+    rec.physics = class == "prop_physics" and not isNpc
     rec.frozen = e.frozen ~= false
     rec.mass = e.mass
     rec.health = e.health
     if e.color then rec.color = C(e.color[1], e.color[2], e.color[3], e.color[4] or 255) end
+    if isNpc then
+      -- NPCs: no AI. They have health, an OBB that traces/finds/props hit, and an optional constant walk velocity.
+      rec.npc = true
+      R.hasNpc = true
+      rec.health = e.health or 50
+      rec.maxhealth = rec.health
+      rec.walk = vec(e.vel, V(0, 0, 0))
+      rec.vel = V(rec.walk.x, rec.walk.y, rec.walk.z)
+      rec.frozen = false
+      local b = rec.bounds
+      if not (cfg.models and cfg.models[model:lower()]) and b[1] == -12 and b[2] == -12 and b[3] == -12 and b[4] == 12 and b[5] == 12 and b[6] == 12 then
+        rec.bounds = { -16, -16, 0, 16, 16, 72 } -- unknown model: the HL2 human hull
+      end
+    end
+    -- prop protection owner: "world" (default: map-placed entities and NPCs) or a player index
+    local ow = e.owner
+    if ow ~= nil and ow ~= "world" then
+      rec.owner = R.players[ow]
+      if not rec.owner then S.warn("scenario entity owner " .. tostring(ow) .. " is not a player index; owned by the world") end
+    end
   end
 end
 
@@ -175,6 +202,71 @@ function S.staticScan()
   for _, w in ipairs(job._static) do S.warn("STATIC " .. w.msg, nil, w.where) end
 end
 
+-------------------------------------------------------------------------------- NPCs (no AI): damage, walk velocity, prop impacts
+-- Entity:applyDamage / physics impacts. An NPC at 0 health dies at the end of the tick (reapNpcs): isValid false,
+-- gone from find.*, KILL line in the report.
+function S.damage(e, amt, attacker)
+  if amt <= 0 then return end
+  if e.npc then
+    if e.dying or e.dead then return end
+    e.health = (e.health or 50) - amt
+    e.damageTaken = (e.damageTaken or 0) + amt
+    if e.health <= 0 then e.health = 0; e.dying = true; R.dying[#R.dying + 1] = e end
+  elseif e.health ~= nil then
+    e.health = max(0, e.health - amt)
+  end
+end
+local function reapNpcs()
+  if #R.dying == 0 then return end
+  for _, e in ipairs(R.dying) do
+    if e.valid then
+      S.removeRec(e)
+      e.dead = true
+      R.kills = R.kills + 1
+      local k = R.report.kills or {}
+      R.report.kills = k
+      k[#k + 1] = { class = e.class, id = e.id, t = S.round(R.t, 3) }
+    end
+  end
+  R.dying = {}
+end
+
+local function npcStep(e, dt, g, floorZ)
+  local w = e.walk
+  local _, _, z1 = S.obb(e)
+  local p = e.pos
+  local grounded = floorZ == -math.huge or p.z + z1 <= floorZ + 0.5
+  if grounded then
+    -- friction back to the walk velocity over ~0.5 s
+    local k = min(1, dt / 0.5)
+    e.vel.x = e.vel.x + (w.x - e.vel.x) * k
+    e.vel.y = e.vel.y + (w.y - e.vel.y) * k
+    if e.vel.z < 0 then e.vel.z = 0 end
+  else
+    e.vel.z = e.vel.z - g * dt
+  end
+  p.x, p.y, p.z = p.x + e.vel.x * dt, p.y + e.vel.y * dt, p.z + e.vel.z * dt
+  if floorZ > -math.huge and p.z + z1 < floorZ then p.z = floorZ - z1; if e.vel.z < 0 then e.vel.z = 0 end end
+end
+
+-- Source-like prop impact (approximation, see fidelity.md): dmg = 0.5 * mass * speed^2 / 75000 above 250 u/s
+local IMPACT_MIN_SPEED = 250
+local function propVsNpcs(e, ox, oy, oz, dx, dy, dz, speed)
+  local px1, py1, pz1, px2, py2, pz2 = S.obb(e)
+  local bestF, bestN, bestNpc
+  for _, n in ipairs(R.entList) do
+    if n.npc and n.valid and not n.dying then
+      local np = S.wpos(n)
+      local x1, y1, z1, x2, y2, z2 = S.obb(n)
+      -- swept segment of the prop's centre against the NPC box grown by the prop's own extents (no tunnelling)
+      local f, nrm = S.rayAABB(ox, oy, oz, dx, dy, dz,
+        { np.x + x1 - px2, np.y + y1 - py2, np.z + z1 - pz2 }, { np.x + x2 - px1, np.y + y2 - py1, np.z + z2 - pz1 })
+      if f and (not bestF or f < bestF) then bestF, bestN, bestNpc = f, nrm, n end
+    end
+  end
+  return bestF, bestN, bestNpc
+end
+
 -------------------------------------------------------------------------------- physics
 local GRAV = 600
 local function physStep(dt)
@@ -188,7 +280,30 @@ local function physStep(dt)
         if not e.nogravity then e.vel.z = e.vel.z - g * dt end
         if e.drag ~= false then local d = 1 - min(1, 0.01 * dt) e.vel.x, e.vel.y, e.vel.z = e.vel.x * d, e.vel.y * d, e.vel.z * d end
         local p = e.pos
-        p.x, p.y, p.z = p.x + e.vel.x * dt, p.y + e.vel.y * dt, p.z + e.vel.z * dt
+        local ox, oy, oz = p.x, p.y, p.z
+        local dx, dy, dz = e.vel.x * dt, e.vel.y * dt, e.vel.z * dt
+        local speed = sqrt(e.vel.x * e.vel.x + e.vel.y * e.vel.y + e.vel.z * e.vel.z)
+        local hitF
+        if speed > IMPACT_MIN_SPEED and R.hasNpc then
+          local f, nrm, npc = propVsNpcs(e, ox, oy, oz, dx, dy, dz, speed)
+          if f then
+            hitF = f
+            local m = e.mass or 50
+            local dmg = 0.5 * m * speed * speed / 75000
+            S.damage(npc, dmg, e.owner)
+            npc.hits = (npc.hits or 0) + 1
+            local vx, vy, vz = e.vel.x, e.vel.y, e.vel.z
+            local nx, ny, nz = 0, 0, 0
+            if nrm then nx, ny, nz = nrm[1], nrm[2], nrm[3] end
+            if nx == 0 and ny == 0 and nz == 0 then nx, ny, nz = -vx / speed, -vy / speed, -vz / speed end
+            local vn = vx * nx + vy * ny + vz * nz
+            e.vel.x, e.vel.y, e.vel.z = (vx - 2 * vn * nx) * 0.3, (vy - 2 * vn * ny) * 0.3, (vz - 2 * vn * nz) * 0.3
+            -- stop at the contact point (a hair outside)
+            local fh = max(0, f - 1e-4)
+            p.x, p.y, p.z = ox + dx * fh, oy + dy * fh, oz + dz * fh
+          end
+        end
+        if not hitF then p.x, p.y, p.z = ox + dx, oy + dy, oz + dz end
         local av = e.angvel
         if av.x ~= 0 or av.y ~= 0 or av.z ~= 0 then
           local l = sqrt(av.x * av.x + av.y * av.y + av.z * av.z)
@@ -223,6 +338,8 @@ local function physStep(dt)
             end
           end
         end
+      elseif e.npc then
+        npcStep(e, dt, g, floorZ)
       elseif e.isHolo and (e.kvel or e.kangvel) then
         if e.kvel then local _, a = S.wpos(e) local x, y, z = T.mvec3(T.a2m(a), e.kvel.x, e.kvel.y, e.kvel.z) e.pos.x, e.pos.y, e.pos.z = e.pos.x + x * dt, e.pos.y + y * dt, e.pos.z + z * dt end
         if e.kangvel then e.ang.p, e.ang.y, e.ang.r = e.ang.p + e.kangvel.p * dt, e.ang.y + e.kangvel.y * dt, e.ang.r + e.kangvel.r * dt end
@@ -232,6 +349,7 @@ local function physStep(dt)
       end
     end
   end
+  reapNpcs()
 end
 
 -------------------------------------------------------------------------------- events
@@ -243,6 +361,7 @@ local function clientOf(ply) for _, c in ipairs(R.clients) do if c.ply == ply th
 
 local function keyEvent(ev, down)
   local ply = plyOf(ev)
+  if ply.left then return end
   local keyName = ev.key and tostring(ev.key):upper()
   local inName = ev["in"] and tostring(ev["in"]):upper()
   local keyCode
@@ -286,7 +405,9 @@ local function runLua(ev)
     if inst and inst.initialized then
       local fn, err = S.loadchunk(ev.lua, "@scenario", inst.env)
       if not fn then S.warn("scenario lua event doesn't compile: " .. tostring(err)) else
+        R.scenarioLua = true -- the test author's hand, not the chip: entity-provider checks don't apply (S.entAccess)
         local res = { S.call(inst, "scenario.lua", fn) }
+        R.scenarioLua = false
         if res[1] and #res > 1 then
           local o = {} for i = 2, #res do o[#o + 1] = tostring(res[i]) end
           R.report.prints[#R.report.prints + 1] = { S.round(R.t, 2), inst.name, "[lua] " .. table.concat(o, "\t") }
@@ -296,7 +417,36 @@ local function runLua(ev)
   end
 end
 
+-- Player leave, in GMod's order: the player_disconnect game event (shared hook PlayerDisconnect) and the server
+-- PlayerDisconnected hook run while the player is still valid; then the player's client instance is gone and the entity is
+-- invalid (libs_sh/hook.lua: PlayerDisconnected is server-only). Everything the chip cached about the player is now stale.
+local function playerLeave(ev)
+  local ply = R.players[ev.player or 0]
+  if not ply then S.warn("scenario: leave event for player " .. tostring(ev.player) .. " which does not exist") return end
+  if ply.isOwner then S.warn("scenario: the chip owner can't leave (the chip would be removed); leave event ignored") return end
+  if ply.left then return end
+  local cl = clientOf(ply)
+  for _, inst in ipairs(R.instances) do
+    if inst.initialized and not inst.dead and inst ~= cl then
+      S.runHook(inst, "playerdisconnect", ply.steamid, ply.name, S.wrap(ply, inst), "Disconnect by user.", false)
+    end
+  end
+  if not R.server.dead then S.runHook(R.server, "playerdisconnected", S.wrap(ply, R.server)) end
+  if cl then cl.dead = true; cl.left = true; cl.deadReason = "player left" end
+  ply.left = true
+  ply.keys, ply.hud, ply.viewEntity, ply.screenCursor, ply.hudCursor = {}, false, nil, nil, nil
+  S.removeRec(ply)
+  local lv = R.report.leaves or {}
+  R.report.leaves = lv
+  lv[#lv + 1] = { t = S.round(R.t, 3), name = ply.name, player = ev.player }
+end
+
 local function fireEvent(ev)
+  if ev.leave then return playerLeave(ev) end
+  do
+    local pl = R.players[ev.player or (ev.move and ev.move.player) or 1]
+    if pl and pl.left then return end
+  end
   local ply = plyOf(ev)
   if ev.key or ev["in"] then
     local down = ev.down ~= false
@@ -428,7 +578,7 @@ local function probeEnv()
   local unsimN = 0 for _ in pairs(R.report.unsimulated) do unsimN = unsimN + 1 end
   local env = {
     t = R.t, duration = R.cfg.duration, holos = holos, holos_cl = holosCL, ents = ents,
-    holo = function(i) return holos[i] end, players = {},
+    holo = function(i) return holos[i] end, players = {}, left = {}, npcs = {}, kills = R.kills or 0,
     L = harvest(srv), CL = harvest(owner), G = srv and srv.env or {}, CG = owner and owner.env or {},
     wire = R.wire.outVals, wire_in = R.wire.inVals, wirehist = R.wire.hist,
     prints = prints, printed = function(s) for _, p in ipairs(prints) do if p:find(s, 1, true) then return true end end return false end,
@@ -439,7 +589,17 @@ local function probeEnv()
     chip = entState(R.chip),
     files = (R.owner and S.fsOf and S.fsOf(R.owner).f) or {},
   }
-  for _, p in ipairs(R.players) do env.players[#env.players + 1] = { name = p.name, pos = S.wpos(p), eye = p.eye, hud = p.hud, view = p.viewEntity and p.viewEntity.id } end
+  for _, p in ipairs(R.players) do
+    if p.left then env.left[#env.left + 1] = p.name
+    else env.players[#env.players + 1] = { name = p.name, pos = S.wpos(p), eye = p.eye, hud = p.hud, view = p.viewEntity and p.viewEntity.id } end
+  end
+  for _, n in ipairs(R.entList) do
+    if n.npc then
+      local alive = n.valid and not n.dying and (n.health or 0) > 0
+      env.npcs[#env.npcs + 1] = { id = n.id, class = n.class, pos = V(n.pos.x, n.pos.y, n.pos.z), health = n.health or 0, alive = alive,
+        vel = V(n.vel.x, n.vel.y, n.vel.z), hits = n.hits or 0, damage = n.damageTaken or 0 }
+    end
+  end
   for k, v in pairs(probeLib) do env[k] = v end
   return env
 end
@@ -611,6 +771,7 @@ function S.execute(job, variant)
           if p.run then p.run()
           elseif p.clientinit then
             if not p.clientinit.dead then S.runHook(R.server, "clientinitialized", S.wrap(p.clientinit.ply, R.server)) end
+          elseif p.pressUse and plyOf(p).left then
           elseif p.pressUse then
             local ply = plyOf(p)
             keyEvent({ key = "E", player = p.player }, true)

@@ -1,0 +1,6 @@
+{"duration": 3, "players": 3, "capture": false,
+ "events": [{"t": 1.5, "leave": true, "player": 3}],
+ "expect": {"max_errors": 0, "max_warnings": 0,
+  "print_contains": ["disc\tPlayer3\ttrue", "now\tfalse\t2", "trace.lua:75: Object no longer valid", "trace.lua:105: Object no longer valid",
+                     "method\tfalse", "Object no longer valid", "live filter ok\ttrue"],
+  "asserts": ["#players == 2", "left[1] == 'Player3'"]}}

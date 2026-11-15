@@ -85,3 +85,55 @@ Buttons, each greyed out when its location doesn't exist:
 ## Out of scope
 - No new tabs, no hologram previews of the wall, no health/damage system for the wall, no non-Combine model packs,
   no changes to Anti-Zombie "shield walls" (those are hologram push boxes, unrelated).
+
+---
+
+# v2 (user request): med01a model, pod-style fly-in, square with one entrance
+
+User's words: "use this models/props_combine/combine_barricade_med01a.mdl — have them come in like the pods but
+assemble in square with one entrance".
+
+## Model
+- `CFG.wallModels[1]` = `{"Barricade medium", "models/props_combine/combine_barricade_med01a.mdl", 64}` and
+  `CFG.wallModel = 1` (the default). Keep short/tall after it as options. The runtime obbSize rule still sets spacing.
+
+## Square shape (new default)
+- Add shape `square`, make it the default (`CFG.wallShape = "square"`, UI order: Square / Ring / Arc / Line).
+- Radius = half the side length (center to edge midpoint), so the radius slider keeps working.
+- Each side: segments laid along the edge, yaw parallel to the edge, evenly spaced from corner to corner so the
+  corners close (no corner hole, no doubled corner piece).
+- **One entrance**, always for square: on the side whose outward normal is closest to the owner's aim yaw at
+  placement. Leave out the middle segment(s) of that side covering `CFG.wallDoorW` units (at least 1 segment).
+  The other three sides are complete.
+- Chat: `/um wall [radius] [square|ring|arc|line] [gap] [instant]` (any order after radius; omitted shape = the
+  current setting). `gap` only matters for ring.
+
+## Fly-in like the drop pods (default on)
+- Toggle "Fly in (pod style)" in the wall section, saved with the settings; `CFG.wallFly = true` default.
+  `instant` in chat or the toggle off = current behaviour.
+- Per segment, server-side: a hologram with the segment's model starts at `podApproach(landing)` (the sky entry
+  point the drop pod uses), flies to the landing spot with the pod easing (`podEase`) and ends at the segment's final
+  angles. Segments launch one after another, `CFG.wallStagger` seconds apart, so landings line up with the prop
+  spawn rate.
+- On landing: a light impact (one `CFG.podFx` effect + `CFG.podSnd.impact` via the existing `fx`/`snd` helpers,
+  which respect the effect/sound burst limits; skip them if a limit is near), then the real frozen prop spawns at the
+  exact landing spot through the existing rate-limited queue, and the hologram is removed once the prop exists (or
+  if the prop fails: remove the hologram, toast the reason, abort the batch).
+- No hologram available (`hologram.canSpawn()` false): that segment falls back to instant spawn.
+- Undo/clear during the fly-in removes in-flight holograms too and cancels the batch.
+- Reuse the existing `flights` / `newHolo` / `podApproach` / `podEase` machinery; don't write a second animator.
+
+## New tunables
+| name | min | max | default |
+|------|-----|-----|---------|
+| wallDoorW | 60 | 250 | 120 |
+| wallStagger | 0.1 | 0.6 | 0.3 |
+
+## Pass criteria (v2 scores)
+- `wall_square.json` (`/um wall 300 square instant`, owner at origin aiming yaw 0): every prop is on the square
+  (|max(|x|,|y|) − 300| ≤ 15); going round the perimeter there is exactly one gap wider than 1.6× the normal spacing;
+  that gap is on the +X side and between 60u and 250u wide; corners closed; 0 errors/warnings.
+- `wall_fly.json` (`/um wall 300 square`, fly-in on): barricade holograms appear and at least one is seen above
+  z = 1000 (came from the sky); by the end every segment is a frozen prop on the square, 0 barricade holograms are
+  left, server CPU < 50%, 0 errors/warnings.
+- The v1 ring/ground/gap/undo scores now pass `ring instant` explicitly; they must still pass, as must full.md.

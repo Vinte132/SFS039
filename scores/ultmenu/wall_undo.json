@@ -33,7 +33,7 @@
  "events": [
   {
    "t": 0.5,
-   "chat": "/um wall 200"
+   "chat": "/um wall 200 ring instant"
   },
   {
    "t": 9,

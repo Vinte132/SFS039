@@ -50,7 +50,7 @@
  "events": [
   {
    "t": 0.5,
-   "chat": "/um wall 300"
+   "chat": "/um wall 300 ring instant"
   }
  ],
  "probes": {

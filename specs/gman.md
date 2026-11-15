@@ -1,0 +1,106 @@
+# Chip: gman — G-Man Ascendant upgrade (v6)
+
+Edit `chips/gman/gman.txt` in place (2,339 lines; the user runs it as `walking_g-man_-_ascendant_v5.txt`).
+Bump the header to v6. Keep every existing control and power working.
+
+## User's words
+"Upgrade G-Man Ascendant: replace effects into actual good textures and realism and overall upgrade to everything,
+and make sure props on zombies NPCs work, it's hit and miss at times" — all three attacks miss sometimes:
+thrown props (H), punches / K combo, eye beams. Played on a public server, "NPC Zombies Vs. Players": the
+zombies are spawned by the server/gamemode, NOT by the user. Plus this in-game error log:
+
+```
+Hook 'calcview' errored with: libs_sh/trace.lua:75: Object no longer valid
+  SF:walking_g-man_-_ascendant_v5.txt:428: in function 'ray'
+  SF:walking_g-man_-_ascendant_v5.txt:1967: in calcview
+Callback errored with: SF:walking_g-man_-_ascendant_v5.txt:218: Object no longer valid
+```
+(right after another player left the server).
+
+## Realm
+shared (owner client simulates + streams, server relays and applies powers, every client draws).
+
+## 1. Crash fixes (must)
+- `filt()` (line ~413) caches `find.allPlayers()` for 1.5 s; a player who leaves stays in the trace filter →
+  `trace.line` throws, killing calcview/the client instance. `getOthers()` (line ~126) caches for 2 s → `net.send`
+  to a gone player throws in the `gm_st` net callback, killing the server instance.
+- Fix the cause, not with pcall-swallowing: drop invalid entries every time a cached list is used (or rebuild it on
+  `PlayerDisconnected` / `EntityRemoved`), and never pass an invalid entity to trace filters, `net.send`,
+  `find`/`applyDamage`, holograms, etc.
+- Audit every other cached entity the same way: SEAT/seat, HELD.ent, the K combo's locked NPC list (an NPC dying
+  or being removed mid-combo, especially by the combo's own punch), FILTER, readyList, beam/punch targets, ghosts.
+
+## 2. Hits on zombies (must)
+Policy (do not violate): damage only through the chip's own legitimate calls. **No invisible/hidden props, no
+spawning props to deal damage the server's prop protection blocks, no other bypass of server permissions.**
+On that server, `applyDamage` / `setVelocity` / `applyForce` on zombies the user doesn't own are expected to be
+blocked by prop protection; physics impact damage from a prop the user owns and throws is normal gameplay.
+
+a. **No silent failures.** Every damage/force call reports whether it worked. When the server blocks it (pcall
+   false; prop-protection message), show the owner a HUD notice, at most once per 10 s:
+   "Server prop protection blocks direct hits on NPCs you don't own — thrown props still hurt them".
+   Count blocked vs landed hits in a small debug readout (toggle, off by default) so the user can see which is which.
+b. **Punch registration** (when damage is allowed): the server traces from a fist position the owner's client sent
+   ~ping ago, against NPCs that kept moving. Replace "line + 9u hull" with a lag-tolerant target pick: candidates
+   are NPCs/players whose OBB is within `reach + slack` of the fist segment, where
+   `slack = punchSlack + ping * relativeSpeed` (clamped); pick the one closest to the punch direction (cone
+   `punchCone`°), then damage that entity. Keep the haymaker shock cone.
+c. **K combo**: the client sends the locked targets' entities to the server; each strike damages that entity
+   directly if it is still valid and within `comboSlack` of where G-Man struck (no trace that can whiff). Skip
+   targets that died/vanished; the combo must finish and return home cleanly.
+d. **Eye beams**: beam trace becomes a thin hull (radius `beamHull`) so it doesn't slip between a zombie's limbs;
+   the area blast also counts as a hit on NPCs inside it.
+e. **Thrown props (H)** — the path that works on server zombies, so make it reliable:
+   - Aim assist: on throw, if a zombie/NPC is within `throwAssistDeg`° of the crosshair (or one is K-locked),
+     aim at its chest, leading it by its velocity × flight time.
+   - Release point clear of G-Man's body and the seat (no first-tick collision with himself).
+   - Throw speed `throwSpeed` (tunable; 3500 = Source's cap tunnels through thin NPC hulls).
+   - Anti-tunnelling: for ~2 s after release, each tick sweep the prop's path (hull ≈ its OBB) against NPCs; if it
+     will pass through one this tick, place the prop at the contact point with its velocity intact so the engine's
+     own collision (and impact damage) happens. If direct damage is allowed, also add `throwDamage` once per NPC.
+   - Lift: if the owner tries to lift a prop they don't own, the notice explains why (existing print → HUD notice).
+
+## 3. Effects with real textures (realism pass)
+All current effects are `models/debug/debugwhite` hologram primitives (spheres/cones/tori) — that's the flat look.
+- Replace the dust, smoke, sparks, embers, flashes, glow, vapor cone, sonic-boom cloud, heat shimmer, landing /
+  ground-slam dust and beam-impact effects with **client particle emitters** (`particle.create`, every client draws
+  them, no HUD needed) using real HL2/GMod materials, e.g. smoke `particle/particle_smokegrenade`,
+  `particle/smokesprites_0001`…`0016`; sparks `effects/spark`; embers `effects/fire_embers1`; glow
+  `sprites/light_glow02_add`; refraction `particle/warp1_warp`. Put material names in `CFG.fxMat` so they can be
+  swapped, and fall back gracefully if one fails to load.
+- Use engine effects (`effect.create`, `effect.beamRingPoint`) where Source already has the real thing:
+  flesh hits `BloodImpact`, metal `MetalSpark`/`ManhackSparks`, ground pound `ThumperDust`, shock rings via
+  `beamRingPoint`. Respect `effect.canCreate()` / `effectsLeft()`; never error on the burst limit.
+- Keep geometry that is geometry: concrete debris chunks (already a real model+material), G-Man's rig, afterimage
+  ghosts (give them a real translucent material instead of debugwhite). Eye-beam cores may stay holograms (others
+  must see them) but use a real material + particle glow/heat along the beam.
+- Tie particle counts to the existing adaptive quality `QUAL` and distance LOD. Check
+  `particle.particleEmittersLeft()`; reuse a few emitters instead of creating one per burst.
+- Remove the debugwhite pieces you replaced (don't draw both). Hologram count must go down or stay equal.
+
+## 4. Overall upgrade (bounded)
+- Flesh-hit realism: NPC/player punches get blood + a heavier body-impact sound layer; props/world keep theirs.
+- HUD: the existing HUD shows the hit/blocked notice (2a) and the lock brackets keep working.
+- No new powers, no control changes.
+
+## Tunable CFG values (optimizer; never tune by reasoning)
+| name | min | max | default |
+|------|-----|-----|---------|
+| punchSlack | 0 | 60 | 24 |
+| punchCone | 10 | 60 | 30 |
+| comboSlack | 40 | 300 | 140 |
+| beamHull | 2 | 16 | 6 |
+| throwAssistDeg | 0 | 20 | 8 |
+| throwSpeed | 1200 | 3500 | 2200 |
+| throwDamage | 0 | 200 | 60 |
+
+## Pass criteria (scores/gman/, written by the orchestrator against the patched sfsim)
+- A player leaves mid-drive (stale filter + net.send paths) → 0 errors on every instance.
+- Owner-owned NPCs: jab / haymaker / K combo / beam land on moving NPCs at 0.15 s latency (hit-rate score).
+- World-owned NPCs with prop protection on: 0 errors, owner sees the notice, NPC health unchanged by
+  punches (honest), and a thrown owned prop at it damages it with no tunnelling.
+- K combo where a target dies mid-combo → finishes, returns home, 0 errors.
+- Existing chips/gman/*.json still pass; CPU peak < 50% everywhere; hologram count ≤ before.
+
+## Out of scope
+- Any bypass of server permissions/prop protection (see policy). New powers. Rig/animation changes.

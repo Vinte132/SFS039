@@ -12,6 +12,9 @@ local TESTS = {
     { name = "air_drag",   model = "models/props_c17/oildrum001.mdl",    off = Vector(300, 0, 1500),  vel = Vector(2000, 0, 0),  grav = false, drag = true,  dur = 1.0 },
     { name = "speed_cap",  model = "models/props_c17/oildrum001.mdl",    off = Vector(450, 0, 2500),  vel = Vector(20000, 0, 0), grav = false, drag = false, dur = 0.3 },
     { name = "slide",      model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 0, 25),    vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0 },
+    { name = "slide_ice",  model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 150, 25),  vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "gmod_ice" },
+    { name = "slide_rubber",model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 300, 25),   vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "phx_rubbertire2" },
+    { name = "slide_glass",model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 450, 25),  vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0, mat = "combine_glass" },
     { name = "bounce",     model = "models/props_c17/oildrum001.mdl",    off = Vector(750, 0, 300),   vel = Vector(0, 0, 0),     grav = true,  drag = true,  dur = 2.5 },
 }
 
@@ -22,6 +25,7 @@ local function start(T)
     local p = prop.create(base + T.off, Angle(0, 0, 0), T.model, true)
     p:enableGravity(T.grav)
     p:enableDrag(T.drag)
+    if T.mat then p:setPhysMaterial(T.mat) end
     p:setFrozen(false)
     p:getPhysicsObject():wake()
     p:getPhysicsObject():setVelocity(T.vel)
@@ -44,7 +48,7 @@ hook.add("tick", "probe", function()
             L.s[#L.s + 1] = { r(t), r(pos.x - base.x - L.T.off.x), r(pos.z - L.z0), r(v.x), r(v.z) }
         end
         if t >= L.T.dur then
-            print("PHYS " .. json.encode({ name = L.T.name, mass = isValid(L.p) and L.p:getMass() or -1, s = L.s }))
+            print("PHYS " .. json.encode({ name = L.T.name, mat = isValid(L.p) and L.p:getPhysMaterial() or "", mass = isValid(L.p) and L.p:getMass() or -1, s = L.s }))
             if isValid(L.p) then L.p:remove() end
             table.remove(live, k)
         end

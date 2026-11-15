@@ -401,9 +401,23 @@ function parts.models()
 	write("models", { realm = "server", models = out, failed = bad })
 end
 
+------------------------------------------------------------------ surface properties (friction, elasticity, density)
+-- Measured: sliding friction = friction(prop material) * friction(ground material).
+function parts.surfaces()
+	local out = {}
+	for i = 0, 1023 do
+		local n = util.GetSurfacePropName(i)
+		if not n or n == "" then break end
+		local d = util.GetSurfaceData(i)
+		if d then out[n] = { friction = math.Round(d.friction, 4), elasticity = math.Round(d.elasticity, 4), density = math.Round(d.density, 1) } end
+	end
+	local tr = util.TraceLine({ start = Vector(0, 0, 100), endpos = Vector(0, 0, -30000) })
+	write("surfaces", { realm = "server", surfaces = out, ground = util.GetSurfacePropName(tr.SurfaceProps) })
+end
+
 ------------------------------------------------------------------ runner (spreads work across ticks)
 local queue, running = {}, nil
-local ORDER = { "manifest", "constants", "limits", "map", "assets", "models" }
+local ORDER = { "manifest", "constants", "limits", "map", "assets", "models", "surfaces" }
 
 local function enqueue(which)
 	if which == "all" or which == "" then

@@ -12,8 +12,8 @@ Public server: limits = defaults (client cvarlist, not proven), version and map 
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
 | pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
-| Map geometry | dumped, not used | map_gm_flatgrass.json in gamedata | step 4 |
-| Gravity, drag, speed cap, friction | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
+| Map geometry | dumped, not used — probe lanes >~1000 u from the harness spot slide off a slope in game | map_gm_flatgrass.json in gamedata | step 4 |
+| Gravity, drag, speed cap, friction (per surface material) | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
 | Prop→NPC impact damage | **Source rule, calibrated** | impact_probe: 6/8 exact, 8/8 within one step | player damage table |
 | Entity:setVelocity on props | **matches game (no effect + warning)** | physics_probe | — |
 | physenv library | **real values** | physics_probe | — |

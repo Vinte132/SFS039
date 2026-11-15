@@ -730,6 +730,16 @@ def cmd_import_dump(args):
             with open(os.path.join(out, "assets_%s.txt" % kind), "w") as f:
                 f.write("\n".join(a.get(kind, [])) + "\n")
         done.append("assets " + " ".join("%s=%d" % (k, len(a.get(k, []))) for k in ("materials", "sounds", "soundscripts", "models")))
+    sf = load("surfaces")
+    if sf:
+        # one surface per line: name friction elasticity density
+        with open(os.path.join(out, "surfaces.txt"), "w") as f:
+            for name in sorted(sf["surfaces"]):
+                r = sf["surfaces"][name]
+                if " " in name:
+                    continue
+                f.write("%s %s %s %s\n" % (name.lower(), num(r["friction"]), num(r["elasticity"]), num(r["density"])))
+        done.append("surfaces %d (ground: %s)" % (len(sf["surfaces"]), sf.get("ground")))
     mp = load("map")
     if mp:
         done.append("map %s (stored as-is, not used yet)" % mp.get("map"))

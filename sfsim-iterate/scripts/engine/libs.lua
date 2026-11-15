@@ -317,6 +317,13 @@ function E.isFrozen(self) return getent(self).frozen == true end
 function E.enableMotion(self, b) local e = getent(self) e.frozen = not b end
 function E.enableGravity(self, b) getent(self).nogravity = not b end
 function E.enableDrag(self, b) getent(self).drag = b and true or false end
+function E.setPhysMaterial(self, m)
+  local e = getent(self, "setPhysMaterial"); ck(m, "string", 1, "setPhysMaterial")
+  if e.isPlayer then error("Target is a player!", 2) end
+  if S.GD.surface("default") and not S.GD.surface(m) then m = "default" end -- unknown names fall back like VPhysics
+  e.surfmat = m
+end
+function E.getPhysMaterial(self) local e = getent(self, "getPhysMaterial") return e.surfmat or (S.GD.model(e.model) or {}).mat or "default" end
 local function obb(e) local b, s = e.bounds, e.scale return b[1] * s.x, b[2] * s.y, b[3] * s.z, b[4] * s.x, b[5] * s.y, b[6] * s.z end
 S.obb = obb
 function E.obbMins(self) local x1, y1, z1 = obb(getent(self)) return V(x1, y1, z1) end

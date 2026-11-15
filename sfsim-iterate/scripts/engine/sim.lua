@@ -289,7 +289,15 @@ end
 -------------------------------------------------------------------------------- physics
 local GRAV = 600
 local DRAG_C = 1.62e-5  -- fitted (fidelity/physics.md)
-local FRICTION = 0.63   -- fitted (fidelity/physics.md)
+local FRICTION = 0.64   -- default*default surface friction (0.8 * 0.8), measured 0.63 (fidelity/physics.md)
+-- sliding friction = friction(prop surface) * friction(ground surface), like VPhysics
+local function frictionOf(e, w)
+  if w.friction then return w.friction end
+  local sp = S.GD.surface(e.surfmat or "default")
+  local sg = S.GD.surface(w.ground_material or "default")
+  if not sp and not sg then return FRICTION end
+  return (sp and sp.friction or 0.8) * (sg and sg.friction or 0.8)
+end
 local function physStep(dt)
   local w = R.cfg.world or {}
   local boxes = w.boxes
@@ -357,7 +365,7 @@ local function physStep(dt)
           -- sliding friction: constant deceleration mu*g (fitted: cube on flatgrass, mu 0.63)
           local hs = sqrt(e.vel.x * e.vel.x + e.vel.y * e.vel.y)
           if hs > 0 then
-            local f = max(0, hs - (w.friction or FRICTION) * g * dt) / hs
+            local f = max(0, hs - frictionOf(e, w) * g * dt) / hs
             e.vel.x, e.vel.y = e.vel.x * f, e.vel.y * f
           end
           local f = max(0, 1 - 6 * dt)

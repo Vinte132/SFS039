@@ -83,6 +83,22 @@ function GD.bones(m)
   return bones and bones[normModel(m)]
 end
 
+-- surface properties: name -> { friction, elasticity, density } (nil without gamedata)
+local surfaces
+function GD.surface(name)
+  if surfaces == nil then
+    local s = lines("surfaces.txt")
+    surfaces = false
+    if s then
+      surfaces = {}
+      for n, f, e, d in s:gmatch("(%S+) (%S+) (%S+) (%S+)\n") do
+        surfaces[n] = { friction = tonumber(f), elasticity = tonumber(e), density = tonumber(d) }
+      end
+    end
+  end
+  return surfaces and surfaces[(name or "default"):lower()]
+end
+
 -- material name as SF code passes it -> exists? (nil = cannot tell)
 function GD.materialExists(name)
   if type(name) ~= "string" or name == "" then return nil end

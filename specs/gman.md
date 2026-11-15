@@ -31,10 +31,19 @@ shared (owner client simulates + streams, server relays and applies powers, ever
   or being removed mid-combo, especially by the combo's own punch), FILTER, readyList, beam/punch targets, ghosts.
 
 ## 2. Hits on zombies (must)
-Policy (do not violate): damage only through the chip's own legitimate calls. **No invisible/hidden props, no
-spawning props to deal damage the server's prop protection blocks, no other bypass of server permissions.**
 On that server, `applyDamage` / `setVelocity` / `applyForce` on zombies the user doesn't own are expected to be
-blocked by prop protection; physics impact damage from a prop the user owns and throws is normal gameplay.
+blocked by prop protection; physics impact damage from a prop the user owns and throws is normal gameplay. The user
+says the server's rules allow chip-driven prop attacks in PvE.
+
+Policy (do not violate):
+- Direct calls (`applyDamage` etc.) first. When the server blocks them on an **NPC**, G-Man may deliver the hit as a
+  **physical impact**: a real, **visible** prop the user owns (see 2f), so the game's physics does the damage.
+- **NPCs only.** Impact props never target, home on or get launched at players (PvE only). If a player is in the
+  way, skip the impact.
+- **Never invisible** (no alpha 0, no nodraw, no tiny/hidden models), never a way around anything else
+  (no setPos onto NPCs, no other permission workaround).
+- Respect `prop.canSpawn()` and the prop burst; never error on the limit; remove every impact prop shortly after
+  (`impactLife` s) and in `Removed`.
 
 a. **No silent failures.** Every damage/force call reports whether it worked. When the server blocks it (pcall
    false; prop-protection message), show the owner a HUD notice, at most once per 10 s:
@@ -59,6 +68,17 @@ e. **Thrown props (H)** — the path that works on server zombies, so make it re
      will pass through one this tick, place the prop at the contact point with its velocity intact so the engine's
      own collision (and impact damage) happens. If direct damage is allowed, also add `throwDamage` once per NPC.
    - Lift: if the owner tries to lift a prop they don't own, the notice explains why (existing print → HUD notice).
+f. **Impact fallback for blocked NPC hits** (toggle `CFG.impactProps`, default on; HUD toggle in the debug readout):
+   when a punch / K-combo strike / beam tick lands on an NPC but `applyDamage` is blocked, launch a visible owned
+   prop at that NPC so physics deals the hit, then clean it up:
+   - Punch / combo: a concrete chunk (`models/props_debris/concrete_chunk05g.mdl` or similar base-HL2 debris,
+     fits the existing debris look) spawned at the fist's contact point, launched into the NPC's chest at a speed
+     that matches the punch strength (`impactSpeed` × k), mass set to scale damage (`impactMass`).
+   - Beam: at most one impact every `beamImpactEvery` s per target (a molten slug / small debris), not per tick.
+   - Use the same anti-tunnelling sweep as 2e so the impact actually connects.
+   - Rate limit with `prop.canSpawn()`; if no prop can spawn, show the blocked-hit notice instead.
+   - Remove each impact prop `impactLife` s after spawning; cancel them all on chip removal.
+   - Count impacts separately in the debug readout (direct / impact / blocked).
 
 ## 3. Effects with real textures (realism pass)
 All current effects are `models/debug/debugwhite` hologram primitives (spheres/cones/tori) — that's the flat look.
@@ -93,14 +113,21 @@ All current effects are `models/debug/debugwhite` hologram primitives (spheres/c
 | throwAssistDeg | 0 | 20 | 8 |
 | throwSpeed | 1200 | 3500 | 2200 |
 | throwDamage | 0 | 200 | 60 |
+| impactSpeed | 800 | 3500 | 2000 |
+| impactMass | 5 | 200 | 40 |
+| impactLife | 0.5 | 5 | 1.5 |
+| beamImpactEvery | 0.2 | 2 | 0.6 |
 
 ## Pass criteria (scores/gman/, written by the orchestrator against the patched sfsim)
 - A player leaves mid-drive (stale filter + net.send paths) → 0 errors on every instance.
 - Owner-owned NPCs: jab / haymaker / K combo / beam land on moving NPCs at 0.15 s latency (hit-rate score).
-- World-owned NPCs with prop protection on: 0 errors, owner sees the notice, NPC health unchanged by
-  punches (honest), and a thrown owned prop at it damages it with no tunnelling.
+- World-owned NPCs with prop protection on: 0 errors; with `impactProps` off the owner sees the notice and
+  punches leave NPC health unchanged (honest); with it on, punches/combo/beam damage the NPC through impact props,
+  every impact prop is visible and gone after `impactLife`; a thrown owned prop damages it with no tunnelling.
+- A player standing where an impact would go is never hit by an impact prop (PvE only).
 - K combo where a target dies mid-combo → finishes, returns home, 0 errors.
 - Existing chips/gman/*.json still pass; CPU peak < 50% everywhere; hologram count ≤ before.
 
 ## Out of scope
-- Any bypass of server permissions/prop protection (see policy). New powers. Rig/animation changes.
+- Anything outside the 2-policy (invisible props, targeting players, other permission workarounds). New powers.
+  Rig/animation changes.

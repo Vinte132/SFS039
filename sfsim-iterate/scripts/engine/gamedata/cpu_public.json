@@ -1,0 +1,30 @@
+{
+ "charges": {
+  "Entity.getAngles": -0.3224,
+  "Entity.getClass": -0.1236,
+  "Entity.getPos": -0.4515,
+  "Entity.getVelocity": -0.361,
+  "Entity.localToWorld": -1.0617,
+  "Hologram.setAngles": -0.8962,
+  "Hologram.setColor": 5.8453,
+  "Hologram.setPos": -0.5874,
+  "PhysObj.getMass": -0.815,
+  "builtins.isValid": -0.09,
+  "builtins.localToWorld": -17.756,
+  "find.byClass": -0.3603,
+  "find.inSphere": 20.5848,
+  "hologram.create": 105.388,
+  "json.encode": 10.2908,
+  "prop.create": 437.694,
+  "timer.curtime": -0.1618,
+  "trace.hull": -10.0776,
+  "trace.line": 0.975
+ },
+ "costs_from": "dedicated",
+ "lua_scale": 6.757,
+ "map": "gm_graveltown",
+ "name": "public",
+ "note": "quota, tick and map measured on the public server (limits_probe, 2026-11-15). Function costs copied from 'dedicated' until cpu_probe is run there.",
+ "quota_us": 1500,
+ "tickrate": 66
+}

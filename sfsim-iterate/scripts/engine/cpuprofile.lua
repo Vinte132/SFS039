@@ -57,6 +57,7 @@ function S.onRunStart(run)
   run.cpuProfile = name
   if not run.cfg.cpu_scale and p.lua_scale then run.cpuScale = p.lua_scale end
   if not run.cfg.cpu_server and p.quota_us then run.cfg.cpu_server = p.quota_us * 1e-6 end
+  if not run.cfg.tickrate and p.tickrate then run.cfg.tickrate = p.tickrate end
   if run.cfg.engine_costs ~= false then
     for k, us in pairs(p.charges or {}) do ACTIVE[k] = us * 1e-6 end
     if p.charges and p.charges["Hologram.setPos"] then run.noHoloCharge = true end

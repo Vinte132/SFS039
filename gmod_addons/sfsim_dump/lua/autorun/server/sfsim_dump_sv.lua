@@ -421,6 +421,75 @@ function parts.surfaces()
 	write("surfaces", { realm = "server", surfaces = out, ground = util.GetSurfacePropName(tr.SurfaceProps) })
 end
 
+------------------------------------------------------------------ map extras: static prop models and brush entities
+-- staticmodels: bounds of the models listed in data/sfsim_dump/model_list.txt (one per line; written by
+-- sfsim from the map's static prop lump). Run with the map loaded so its packed models exist.
+function parts.staticmodels()
+	local out, bad = {}, {}
+	local i = 0
+	for line in string.gmatch(file.Read(OUT .. "/model_list.txt", "DATA") or "", "[^\r\n]+") do
+		local m = string.lower(line)
+		local d = ents.Create("prop_dynamic")
+		if IsValid(d) then
+			d:SetModel(m)
+			d:SetPos(Vector(0, 0, -30000))
+			if pcall(d.Spawn, d) and d:GetModel() == m then
+				out[m] = { mins = v3(d:OBBMins()), maxs = v3(d:OBBMaxs()) }
+			else bad[#bad + 1] = m end
+			d:Remove()
+		end
+		-- collision shape: the physics mesh (convex pieces, triangle lists in model space)
+		if out[m] and util.IsValidProp(m) then
+			local e = ents.Create("prop_physics")
+			if IsValid(e) then
+				e:SetModel(m)
+				e:SetPos(Vector(0, 0, -30000))
+				if pcall(e.Spawn, e) then
+					local po = e:GetPhysicsObject()
+					local cv = IsValid(po) and po.GetMeshConvexes and po:GetMeshConvexes()
+					if cv then
+						local hulls = {}
+						for _, hull in ipairs(cv) do
+							local flat = {}
+							for _, vtx in ipairs(hull) do local q = vtx.pos flat[#flat + 1] = r1(q.x) flat[#flat + 1] = r1(q.y) flat[#flat + 1] = r1(q.z) end
+							hulls[#hulls + 1] = flat
+						end
+						out[m].hulls = hulls
+					end
+				end
+				e:Remove()
+			end
+		end
+		i = i + 1
+		if i % 15 == 0 then coroutine.yield() end
+	end
+	write("staticmodels_" .. game.GetMap(), { realm = "server", map = game.GetMap(), models = out, failed = bad })
+end
+
+-- brushents: faces of solid brush-model entities (doors, func_brush, func_wall...) in world space
+function parts.brushents()
+	local list = {}
+	for _, e in ipairs(ents.GetAll()) do
+		local mdl = e:GetModel()
+		if mdl and mdl:sub(1, 1) == "*" and e:GetSolid() ~= SOLID_NONE and e.GetBrushSurfaces then
+			local surfs = e:GetBrushSurfaces() or {}
+			local polys = {}
+			for _, sf in ipairs(surfs) do
+				if not sf:IsSky() and not (sf.IsWater and sf:IsWater()) then
+					local p = {}
+					for _, v in ipairs(sf:GetVertices() or {}) do
+						local w = e:LocalToWorld(v)
+						p[#p + 1] = r1(w.x) p[#p + 1] = r1(w.y) p[#p + 1] = r1(w.z)
+					end
+					if #p >= 9 then polys[#polys + 1] = p end
+				end
+			end
+			if #polys > 0 then list[#list + 1] = { class = e:GetClass(), model = mdl, polys = polys } end
+		end
+	end
+	write("brushents_" .. game.GetMap(), { realm = "server", map = game.GetMap(), ents = list })
+end
+
 ------------------------------------------------------------------ runner (spreads work across ticks)
 local queue, running = {}, nil
 local ORDER = { "manifest", "constants", "limits", "map", "assets", "models", "surfaces" }

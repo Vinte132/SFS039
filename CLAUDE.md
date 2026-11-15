@@ -36,4 +36,4 @@ Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
 - `Entity:setVelocity` does nothing on physics props in game (sfsim warns). Use `ent:getPhysicsObject():setVelocity(v)`.
 - Prop→NPC impact damage is Source's step table (5/10/50/100/500 per hit; zombie dies at 50). Do not plan on one throw doing hundreds of damage.
 - Real map: add `"world": {"map": "gm_flatgrass"}` to a scenario when the chip traces the world, places things on the ground, or throws props far. The spawn platform ends ~400–1700 u from (0,0) with a 512 u drop.
-- CPU % from sfsim uses the `dedicated` CPU profile (local dedicated server) by default. Singleplayer costs 2–10× more (`"cpu_profile": "singleplayer"`). The public server may have a 1200 µs quota (`"cpu_server": 0.0012`) until a public profile is measured.
+- CPU % from sfsim uses the `dedicated` CPU profile (local dedicated server) by default. Singleplayer costs 2–10× more (`"cpu_profile": "singleplayer"`). The user's public server: quota **1500 µs**, map **gm_graveltown**, 66 tick → start chip scenarios from `scores/fidelity/public_template.json` (`"cpu_profile": "public"`, real map).

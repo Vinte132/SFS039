@@ -2,24 +2,25 @@
 
 Reference: local GMod server (`~/gmodds`), StarfallEx de7b8e1 (2026-11-08), GMod 2026.09.17, gm_flatgrass, 66.7 tick.
 User's game (probe runs 2026-11-15, most likely singleplayer — not the public server): limits = defaults, gm_flatgrass, 66.7 tick, same as the local server.
-Public server: NOT measured yet. User believes its server CPU quota is 1200 µs (default 5000). StarfallEx version and addons unknown.
+Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1500 µs**, **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and addons unknown.
 
 | Area | Status | Evidence | Next |
 |---|---|---|---|
-| sf_* limits, map, tick | local = user's game; public server not measured (quota maybe 1200 µs) | limits_probe | run limits_probe on the public server |
+| sf_* limits, map, tick | **public measured**: quota 1500 µs, gm_graveltown, 66 tick → `cpu_profile: public` | limits_probe | — |
 | Model bounds | **real data** (6614 models) | gdtest: oildrum 29x29x45.56 sim = game | — |
 | Model mass / surface material | **real data** (5465 models) | gdtest: oildrum 30 kg sim = game | — |
 | Bones | **real data** (838 models) | gdtest: gman_high 70 bones, head = 6, sim = game | bone positions still approximate |
 | Invalid model (server holo/prop) | **errors like SF** | gdtest | — |
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
 | pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
+| Map geometry (gm_graveltown, public) | **real mesh + terrain + static props + brush entities** | map_probe on public server: 319/324 ground, 16/16 walls | doors move (static in sim) |
 | Map geometry (gm_flatgrass) | **real mesh, opt-in** `world.map` | map_probe in user's game: 324/324 ground, 16/16 walls | map entities, static props |
 | Gravity, drag, speed cap, friction (per surface), landing friction | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
 | Prop→NPC impact damage | **Source rule, calibrated** | impact_probe: 6/8 exact, 8/8 within one step | player damage table |
 | Entity:setVelocity on props | **matches game (no effect + warning)** | physics_probe | — |
 | physenv library | **real values** | physics_probe | — |
 | Chip spawn height | harness only | test harness places chips 4 u up; a placed chip sits on the ground (sim uses real sfchip bounds) | — |
-| CPU per function | **calibrated profiles** (dedicated, singleplayer) | fidelity/cpu.md: space_sphere 9.8 % vs 8.3 % | public-server profile (needs one probe run) |
+| CPU per function | **calibrated profiles** (dedicated, singleplayer; public = measured quota/tick + dedicated costs) | fidelity/cpu.md: space_sphere 9.8 % vs 8.3 % | public-server profile (needs one probe run) |
 | NPC AI, effect visuals | approximate by design | — | check in game |
 
 Trace masks: brush-only masks skip players/NPCs, hit props (measured).

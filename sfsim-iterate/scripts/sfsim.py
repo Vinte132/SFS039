@@ -13,6 +13,7 @@
   sfsim.py selftest
   sfsim.py build-api <StarfallEx>/lua/starfall                        (regenerate the API index from SF source)
   sfsim.py cpu-profile <name> <cpu_probe output.txt> [--quota us]      (measured CPU costs of a game environment)
+  sfsim.py import-props <map.bsp> [dumpdir]                           (static props + brush entities of a map)
   sfsim.py import-dump [garrysmod/data/sfsim_dump]                    (real model sizes/mass/bones + asset lists from GMod)
 
 CHIP is a .txt file (its folder is the starfall root for --@include) or a folder containing main.txt.
@@ -754,6 +755,16 @@ def cmd_import_dump(args):
                     for k in range(1, len(v) - 1):
                         f.write(" ".join(num(c) for c in v[0] + v[k] + v[k + 1]) + " %d\n" % flag)
                         n += 1
+        dh = mp.get("disp_heights")
+        if dh and dh.get("rows") and any(c for r in dh["rows"] for c in r):
+            # displacement terrain as a height grid: header x0 y0 step nx ny, then one row per line,
+            # points separated by spaces, layers by "/", "-" for no terrain
+            rows = dh["rows"]
+            with open(os.path.join(out, "map_%s.disp" % name), "w") as f:
+                f.write("%s %s %s %d %d\n" % (num(dh["x0"]), num(dh["y0"]), num(dh["step"]), len(rows[0]), len(rows)))
+                for r in rows:
+                    f.write(" ".join(("/".join(num(z) for z in c) if isinstance(c, list) else num(c)) if c else "-" for c in r) + "\n")
+            done.append("terrain grid %dx%d (step %s)" % (len(rows[0]), len(rows), dh["step"]))
         if mp.get("bounds"):
             with open(os.path.join(out, "map_%s.bounds" % name), "w") as f:
                 f.write(" ".join(num(c) for c in mp["bounds"]) + "\n")
@@ -824,6 +835,108 @@ def cmd_cpu_profile(args):
     return 0
 
 
+def _angle_matrix(p, y, r):
+    sp, cp = math.sin(math.radians(p)), math.cos(math.radians(p))
+    sy, cy = math.sin(math.radians(y)), math.cos(math.radians(y))
+    sr, cr = math.sin(math.radians(r)), math.cos(math.radians(r))
+    return [[cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy],
+            [cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy],
+            [-sp, sr * cp, cr * cp]]
+
+
+def _box_tris(mins, maxs, origin, ang):
+    """12 triangles of a rotated box, wound so the computed normal points into the box (like brush faces)."""
+    m = _angle_matrix(*ang)
+    def w(x, y, z):
+        return [origin[i] + m[i][0] * x + m[i][1] * y + m[i][2] * z for i in range(3)]
+    c = [w(x, y, z) for x in (mins[0], maxs[0]) for y in (mins[1], maxs[1]) for z in (mins[2], maxs[2])]
+    ctr = [sum(v[i] for v in c) / 8 for i in range(3)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    out = []
+    for f in faces:
+        q = [c[i] for i in f]
+        for a, b, d in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
+            e = [b[i] - a[i] for i in range(3)]; g = [d[i] - a[i] for i in range(3)]
+            n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]]
+            fc = [(a[i] + b[i] + d[i]) / 3 - ctr[i] for i in range(3)]
+            if sum(n[i] * fc[i] for i in range(3)) > 0:   # points out of the box: flip
+                b, d = d, b
+            out.append(a + b + d)
+    return out
+
+
+def cmd_import_props(args):
+    """Static props (from the BSP) + solid brush entities (from the dump) -> gamedata/map_<name>.extra.tri"""
+    sys.path.insert(0, os.path.join(HERE, "tools"))
+    import bsp_props
+    src = os.path.expanduser(args.dumpdir)
+    name = os.path.splitext(os.path.basename(args.bsp))[0]
+    sp = bsp_props.static_props(args.bsp) or {"props": []}
+    def load(fn):
+        p = os.path.join(src, fn)
+        return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
+    sm = load("staticmodels_%s_sv.txt" % name) or {"models": {}}
+    be = load("brushents_%s_sv.txt" % name) or {"ents": []}
+    def num(x):
+        return ("%.2f" % x).rstrip("0").rstrip(".")
+    n_props = n_tris = n_skip = 0
+    # static props, instanced: "M <model> <ntris>" + model-space triangles (physics mesh, wound into the
+    # solid like brush faces; a box when the model has no physics mesh), then "I <model> x y z pitch yaw roll"
+    # Source: SOLID_VPHYSICS (6) static props collide by their physics mesh (none -> no collision);
+    # SOLID_BBOX (2) by their bounding box; 0 = not solid
+    def collides(mdl, solid):
+        b = sm["models"].get(mdl)
+        if not b or not solid:
+            return False
+        return bool(b.get("hulls")) if solid == 6 else True
+    used = {}
+    for mdl, x, y, z, ap, ay, ar, solid in sp["props"]:
+        if collides(mdl, solid):
+            used[mdl] = "hull" if solid == 6 else "box"
+    def hull_tris(h):
+        v = [h[i:i + 3] for i in range(0, len(h) - 2, 3)]
+        ctr = [sum(p[i] for p in v) / max(1, len(v)) for i in range(3)]
+        out = []
+        for k in range(0, len(v) - 2, 3):
+            a, b, d = v[k], v[k + 1], v[k + 2]
+            e = [b[i] - a[i] for i in range(3)]; g = [d[i] - a[i] for i in range(3)]
+            n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]]
+            fc = [(a[i] + b[i] + d[i]) / 3 - ctr[i] for i in range(3)]
+            if sum(n[i] * fc[i] for i in range(3)) > 0:
+                b, d = d, b
+            out.append(a + b + d)
+        return out
+    with open(os.path.join(HERE, "engine", "gamedata", "map_%s.props" % name), "w") as f:
+        for mdl in sorted(used):
+            b = sm["models"][mdl]
+            tris = [t for h in b.get("hulls") or [] for t in hull_tris(h)] if used[mdl] == "hull" else []
+            if not tris:
+                tris = _box_tris(b["mins"], b["maxs"], (0, 0, 0), (0, 0, 0))
+            f.write("M %s %d\n" % (mdl, len(tris)))
+            for t in tris:
+                f.write(" ".join(num(c) for c in t) + "\n")
+        for mdl, x, y, z, ap, ay, ar, solid in sp["props"]:
+            if not collides(mdl, solid):
+                n_skip += 1
+                continue
+            f.write("I %s %s %s %s %s %s %s\n" % (mdl, num(x), num(y), num(z), num(ap), num(ay), num(ar)))
+            n_props += 1
+    with open(os.path.join(HERE, "engine", "gamedata", "map_%s.extra.tri" % name), "w") as f:
+        n_ents = 0
+        for e in be["ents"]:
+            if e["class"].startswith("trigger_"):
+                continue
+            n_ents += 1
+            for p in e["polys"]:
+                v = [p[i:i + 3] for i in range(0, len(p) - 2, 3)]
+                for k in range(1, len(v) - 1):
+                    f.write(" ".join(num(c) for c in v[0] + v[k] + v[k + 1]) + " 0\n")
+                    n_tris += 1
+    print("import-props %s: %d static props on %d models (%d skipped: not solid or no size), %d brush entities (%d triangles)" % (
+        name, n_props, len(used), n_skip, n_ents, n_tris))
+    return 0
+
+
 def main():
     sys.path.insert(0, HERE)
     import signal
@@ -874,6 +987,7 @@ def main():
     p = sp.add_parser("build-api"); p.add_argument("sfdir"); p.set_defaults(fn=cmd_build_api)
     p = sp.add_parser("cpu-profile"); p.add_argument("name"); p.add_argument("probe_output"); p.add_argument("--quota", type=int, help="server CPU quota in us")
     p.add_argument("--runs", type=int, default=3); p.add_argument("--probe"); p.set_defaults(fn=cmd_cpu_profile)
+    p = sp.add_parser("import-props"); p.add_argument("bsp"); p.add_argument("dumpdir", nargs="?", default="~/gmodds/garrysmod/data/sfsim_dump"); p.set_defaults(fn=cmd_import_props)
     p = sp.add_parser("import-dump"); p.add_argument("dumpdir", nargs="?", default="~/gmodds/garrysmod/data/sfsim_dump"); p.set_defaults(fn=cmd_import_dump)
     import story
     story.add_parser(sp)

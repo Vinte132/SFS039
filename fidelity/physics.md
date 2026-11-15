@@ -13,18 +13,21 @@ Run in game: `python3 ~/gmodds/sftest.py <probe> --seconds 6`. Run in sim: `sfsi
 | Entity:setVelocity on a prop | **no effect** | moved the prop | no effect + warning; PhysObj:setVelocity works |
 | Prop→NPC impact damage | Source step table 5/10/50/100/500 (zombie mass 100) | 0.5·m·v²/75000 (10–50× too high) | Source rule, c=0.8; 8/8 lanes within one step, 6/8 exact |
 
-Impact lanes (crate 30 kg, cube 64 kg, zombie):
+Impact lanes (crate 30 kg, cube 64 kg, zombie mass 100), two game runs:
 
-| Throw | Game damage | sfsim now |
-|---|---|---|
-| crate 300 / 500 | 0 / 0 | 0 / 0 |
-| crate 800 | 5 | 5 |
-| crate 1200 | 15 (5+10, two contact events) | 10 |
-| crate 2000 | 110 (100+10) | 100 |
-| cube 300 / 500 | 0 / 5 | 0 / 5 |
+| Throw | Game run 1 | Game run 2 | sfsim now |
+|---|---|---|---|
+| crate 300 | 0 | – | 0 |
+| crate 500 | 0 | 0 | 0 |
+| crate 800 | 5 | 5 | 5 |
+| crate 1200 | 15 (5+10) | 15 (5+10) | 10 |
+| crate 2000 | 110 (100+10) | 150 (100+50) | 100 |
+| cube 300 | 0 | 0 | 0 |
+| cube 500 | 5 | 0 | 5 |
+| cube 800 | miss | 10 (5+5) | 10 |
 
-Friction model confirmed by reading Gmod-vphysics (Bullet port: friction = product of both surfaces; its drag is linear,
-but real GMod drag measured quadratic, so its drag formula was not used).
+Game damage changes by up to one table step between runs (a hit splits into 1 or 2 contact events).
+sfsim is within one step of every game result. Plan chips with a margin of one step.
 
 Still approximate: high friction (mu > ~1, e.g. phx_rubbertire2) makes a box tip and tumble in game (travels 309 u), sfsim stops it (100 u); rotation and tipping (barrel lands on its side in game, flat in sim), bounce on landing,
 props hitting each other, multi-event hits. Tunable in a scenario: `world.drag_c`, `world.friction`, `world.maxvel`, `world.gravity`.

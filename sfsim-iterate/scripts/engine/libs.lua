@@ -270,7 +270,18 @@ function E.setParent(self, parent, attach, bone)
 end
 function E.getVelocity(self) local e = getent(self) return V(e.vel.x, e.vel.y, e.vel.z) end
 function E.getLocalVelocity(self) local e = getent(self) local _, a = wpos(e) local x, y, z = T.mvec3(T.mT(T.a2m(a)), e.vel.x, e.vel.y, e.vel.z) return V(x, y, z) end
-function E.setVelocity(self, v) local e = getent(self); ckV(v, 1, "setVelocity"); e.vel = V(v.x, v.y, v.z) end
+local function setVel(e, v) e.vel = V(v.x, v.y, v.z) end
+S.setVel = setVel
+-- SF Entity:setVelocity calls GMod Entity:SetVelocity, which does nothing on VPhysics props
+-- (measured: chips/fidelity_probes/physics_probe.txt). PhysObj:setVelocity and addVelocity work.
+function E.setVelocity(self, v)
+  local e = getent(self); ckV(v, 1, "setVelocity")
+  if e.physics then
+    S.warn("Entity:setVelocity has no effect on physics props in GMod; use ent:getPhysicsObject():setVelocity(v)")
+    return
+  end
+  setVel(e, v)
+end
 function E.addVelocity(self, v) local e = getent(self); e.vel = e.vel + v end
 function E.getAngleVelocity(self) local e = getent(self) return V(e.angvel.x, e.angvel.y, e.angvel.z) end
 function E.getAngleVelocityAngle(self) local e = getent(self) return A(e.angvel.y, e.angvel.z, e.angvel.x) end
@@ -305,7 +316,7 @@ function E.setFrozen(self, b) local e = getent(self) e.frozen = b and true or fa
 function E.isFrozen(self) return getent(self).frozen == true end
 function E.enableMotion(self, b) local e = getent(self) e.frozen = not b end
 function E.enableGravity(self, b) getent(self).nogravity = not b end
-function E.enableDrag(self, b) getent(self).drag = b end
+function E.enableDrag(self, b) getent(self).drag = b and true or false end
 local function obb(e) local b, s = e.bounds, e.scale return b[1] * s.x, b[2] * s.y, b[3] * s.z, b[4] * s.x, b[5] * s.y, b[6] * s.z end
 S.obb = obb
 function E.obbMins(self) local x1, y1, z1 = obb(getent(self)) return V(x1, y1, z1) end
@@ -438,7 +449,10 @@ for _, n in ipairs({ "getPos", "getAngles", "getVelocity", "getLocalVelocity", "
   "setPos", "setAngles", "setVelocity", "setAngleVelocity", "addAngleVelocity", "getMassCenter" }) do
   PO[n] = function(self, ...) return E[n](asEnt(self), ...) end
 end
-function PO.setVelocityInstantaneous(self, v) return E.setVelocity(asEnt(self), v) end
+function PO.setVelocity(self, v) ckV(v, 1, "setVelocity") setVel(pe(self), v) end
+function PO.setVelocityInstantaneous(self, v) ckV(v, 1, "setVelocityInstantaneous") setVel(pe(self), v) end
+function PO.setDragCoefficient(self, c) ck(c, "number", 1, "setDragCoefficient") pe(self).dragcoef = c end
+function PO.isDragEnabled(self) return pe(self).drag ~= false end
 function PO.setAngleVelocityInstantaneous(self, v) return E.setAngleVelocity(asEnt(self), v) end
 function PO.wake(self) pe(self).awake = true end
 function PO.sleep(self) local e = pe(self) e.vel = V(0, 0, 0) end
@@ -447,6 +461,17 @@ function PO.isMoveable(self) return not pe(self).frozen end
 function PO.isGravityEnabled(self) return not pe(self).nogravity end
 function PO.getInertia(self) local x, y, z = inertia(pe(self)) return V(x, y, z) end
 function PO.getAABB(self) local x1, y1, z1, x2, y2, z2 = obb(pe(self)) return V(x1, y1, z1), V(x2, y2, z2) end
+
+-------------------------------------------------------------------------------- physenv (measured on the local server)
+local PHE = lib("physenv")
+function PHE.getGravity() local w = R.cfg.world or {} return V(0, 0, -(w.gravity or 600)) end
+function PHE.getAirDensity() return 2 end
+function PHE.getPerformanceSettings()
+  local w = R.cfg.world or {}
+  return { MaxVelocity = w.maxvel or 4000, MaxAngularVelocity = 7272.7275390625, MaxCollisionChecksPerTimestep = 50000,
+    MaxCollisionsPerObjectPerTimestep = 10, LookAheadTimeObjectsVsObject = 0.5, LookAheadTimeObjectsVsWorld = 1,
+    MinFrictionMass = 10, MaxFrictionMass = 2500 }
+end
 
 -------------------------------------------------------------------------------- Players
 local PL = typ("Player")

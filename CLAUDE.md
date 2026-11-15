@@ -33,3 +33,5 @@ Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
 - sfsim runs the chip's `removed` hook at the end of every run, BEFORE asserts/score. Cleanup-on-remove features empty the world first: give them a CFG switch and turn it off in the scenario's `cfg`.
 - `CL.<name>` / `L.<name>` is found by scanning closure upvalues in hash order; a short name like `S` can collide with sfsim internals (intermittent wrong table). Expose state through a uniquely named table (e.g. `X.S`) and probe that.
 - Scenarios that click fixed HUD coordinates break when a tab's layout changes: re-check them after any UI compaction.
+- `Entity:setVelocity` does nothing on physics props in game (sfsim warns). Use `ent:getPhysicsObject():setVelocity(v)`.
+- Prop→NPC impact damage is Source's step table (5/10/50/100/500 per hit; zombie dies at 50). Do not plan on one throw doing hundreds of damage.

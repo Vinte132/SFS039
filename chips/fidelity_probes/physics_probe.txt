@@ -1,0 +1,56 @@
+--@name Fidelity: physics probe
+--@author sfsim
+--@server
+-- Runs the same physics tests in sfsim and in GMod. Prints one "PHYS <json>" line per test.
+-- Samples: {t, x, z, vx, vz} every 2 ticks for each test's duration.
+
+local base = chip():getPos()
+local TESTS = {
+    -- name, model, offset, start velocity, gravity, drag, duration
+    { name = "fall",       model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(0, 0, 900),     vel = Vector(0, 0, 0),     grav = true,  drag = true,  dur = 2.2 },
+    { name = "fall_nodrag",model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(150, 0, 900),   vel = Vector(0, 0, 0),     grav = true,  drag = false, dur = 2.2 },
+    { name = "air_drag",   model = "models/props_c17/oildrum001.mdl",    off = Vector(300, 0, 1500),  vel = Vector(2000, 0, 0),  grav = false, drag = true,  dur = 1.0 },
+    { name = "speed_cap",  model = "models/props_c17/oildrum001.mdl",    off = Vector(450, 0, 2500),  vel = Vector(20000, 0, 0), grav = false, drag = false, dur = 0.3 },
+    { name = "slide",      model = "models/hunter/blocks/cube1x1x1.mdl", off = Vector(600, 0, 25),    vel = Vector(600, 0, 0),   grav = true,  drag = true,  dur = 2.0 },
+    { name = "bounce",     model = "models/props_c17/oildrum001.mdl",    off = Vector(750, 0, 300),   vel = Vector(0, 0, 0),     grav = true,  drag = true,  dur = 2.5 },
+}
+
+local function r(x) return math.round(x, 1) end
+local live = {}
+
+local function start(T)
+    local p = prop.create(base + T.off, Angle(0, 0, 0), T.model, true)
+    p:enableGravity(T.grav)
+    p:enableDrag(T.drag)
+    p:setFrozen(false)
+    p:getPhysicsObject():wake()
+    p:getPhysicsObject():setVelocity(T.vel)
+    live[#live + 1] = { T = T, p = p, t0 = timer.curtime(), n = 0, s = {}, z0 = base.z }
+end
+
+local i = 0
+timer.create("probe_spawn", 0.3, #TESTS, function()
+    i = i + 1
+    start(TESTS[i])
+end)
+
+hook.add("tick", "probe", function()
+    for k = #live, 1, -1 do
+        local L = live[k]
+        local t = timer.curtime() - L.t0
+        L.n = L.n + 1
+        if L.n % 2 == 1 and isValid(L.p) then
+            local pos, v = L.p:getPos(), L.p:getVelocity()
+            L.s[#L.s + 1] = { r(t), r(pos.x - base.x - L.T.off.x), r(pos.z - L.z0), r(v.x), r(v.z) }
+        end
+        if t >= L.T.dur then
+            print("PHYS " .. json.encode({ name = L.T.name, mass = isValid(L.p) and L.p:getMass() or -1, s = L.s }))
+            if isValid(L.p) then L.p:remove() end
+            table.remove(live, k)
+        end
+    end
+end)
+
+local ps = physenv.getPerformanceSettings()
+print("PHYSENV " .. json.encode({ gravity = physenv.getGravity().z, air = physenv.getAirDensity(),
+    maxvel = ps.MaxVelocity, maxangvel = ps.MaxAngularVelocity, tick = game.getTickInterval() }))

@@ -1,12 +1,12 @@
 --@name npc_impact
 --@server
--- The chip's own prop thrown at 3500 u/s hits a world-owned NPC: engine impact damage is not blocked by prop protection,
+-- The chip's own prop thrown at 3500 u/s hits a world-owned NPC: engine impact damage (Source NPC table: 100 here) is not blocked by prop protection,
 -- and the swept path stops the prop at the first NPC (no tunnelling through the 32-unit box).
 local p
 timer.simple(0.2, function()
   p = prop.create(Vector(0, 0, 40), Angle(), "models/props_junk/wood_crate001a.mdl", false)
   p:enableGravity(false)
-  p:setVelocity(Vector(3500, 0, 0))
+  p:getPhysicsObject():setVelocity(Vector(3500, 0, 0)) -- Entity:setVelocity does nothing on props in GMod
   print("mass", p:getMass())
 end)
 timer.simple(1, function() print("hp", find.byClass("npc_zombie")[1]:getHealth(), find.byClass("npc_headcrab")[1]:getHealth()) end)

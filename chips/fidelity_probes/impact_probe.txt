@@ -1,0 +1,67 @@
+--@name Fidelity: impact damage probe
+--@author sfsim
+--@server
+-- Throws props at NPCs at known speeds and prints the real damage of every hit.
+-- Game only: it spawns its own zombies with prop.createSent.
+-- Output: "LANE <json>" per throw (mass, NPC mass, prop speed before/after), "IMPACT <json>" per damage event.
+
+local base = chip():getPos()
+local LANES = {
+    { "models/props_junk/wood_crate001a.mdl", 300 },
+    { "models/props_junk/wood_crate001a.mdl", 500 },
+    { "models/props_junk/wood_crate001a.mdl", 800 },
+    { "models/props_junk/wood_crate001a.mdl", 1200 },
+    { "models/props_junk/wood_crate001a.mdl", 2000 },
+    { "models/hunter/blocks/cube1x1x1.mdl", 300 },
+    { "models/hunter/blocks/cube1x1x1.mdl", 500 },
+    { "models/hunter/blocks/cube1x1x1.mdl", 800 },
+}
+local GAP, SPACING = 70, 160
+
+local npcLane, lanes = {}, {}
+hook.add("EntityTakeDamage", "probe", function(target, attacker, inflictor, amount, dtype)
+    local i = npcLane[target]
+    if i then print("IMPACT " .. json.encode({ lane = i, dmg = math.round(amount, 2), type = dtype, t = math.round(timer.curtime() - lanes[i].t0, 3) })) end
+end)
+
+local function startLane(i)
+    local L = LANES[i]
+    local y = (i - 1) * SPACING
+    local ok, n = pcall(prop.createSent, base + Vector(GAP + 40, y, 0), Angle(0, 180, 0), "npc_zombie", false)
+    if not (ok and isValid(n)) then print("LANE " .. json.encode({ lane = i, err = tostring(n) })) return end
+    npcLane[n] = i
+    timer.simple(0.15, function()
+        local p = prop.create(base + Vector(-GAP, y, 36), Angle(), L[1], true)
+        p:enableGravity(false)
+        p:setFrozen(false)
+        local ph = p:getPhysicsObject()
+        ph:wake()
+        ph:setVelocity(Vector(L[2], 0, 0))
+        local nph = n:getPhysicsObject()
+        lanes[i] = { i = i, p = p, n = n, t0 = timer.curtime(), vmax = 0, vafter = nil, model = L[1], speed = L[2],
+            mass = p:getMass(), npcmass = isValid(nph) and nph:getMass() or -1, npcx = n:getPos().x - base.x, minx = 1e9 }
+    end)
+end
+
+hook.add("tick", "probe", function()
+    for i, L in pairs(lanes) do
+        if not L.done then
+            local t = timer.curtime() - L.t0
+            if isValid(L.p) then
+                local vx = L.p:getVelocity().x
+                if not L.hit and vx > L.vmax then L.vmax = vx end
+                if not L.hit and L.vmax > 0 and vx < L.vmax * 0.8 then L.hit = true L.vafter = vx L.thit = t end
+            end
+            if t > 0.8 then
+                L.done = true
+                print("LANE " .. json.encode({ lane = i, model = L.model, speed = L.speed, mass = L.mass, npcmass = L.npcmass,
+                    npcx = math.round(L.npcx, 1), vpre = math.round(L.vmax, 1), vpost = L.vafter and math.round(L.vafter, 1), thit = L.thit and math.round(L.thit, 3) }))
+                if isValid(L.p) then L.p:remove() end
+                if isValid(L.n) then L.n:remove() end
+            end
+        end
+    end
+end)
+
+local k = 0
+timer.create("probe", 0.5, #LANES, function() k = k + 1 startLane(k) end)

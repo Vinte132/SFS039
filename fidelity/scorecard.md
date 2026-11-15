@@ -13,7 +13,11 @@ Public server: limits = defaults (client cvarlist, not proven), version and map 
 | Asset names (material/sound/model) | **warns** `ASSET ...` | gdtest | particles/effects not checked yet |
 | pcall error value | GAP | game returns SF error table, sim returns string | fix in core |
 | Map geometry | dumped, not used | map_gm_flatgrass.json in gamedata | step 4 |
-| Physics (gravity, drag, impact damage, tunnelling) | guessed | — | step 3: probe chips |
+| Gravity, drag, speed cap, friction | **calibrated** | fidelity/physics.md | rotation/tipping still approximate |
+| Prop→NPC impact damage | **Source rule, calibrated** | impact_probe: 6/8 exact, 8/8 within one step | player damage table |
+| Entity:setVelocity on props | **matches game (no effect + warning)** | physics_probe | — |
+| physenv library | **real values** | physics_probe | — |
+| Chip spawn height | GAP | game chip origin ~4 u above ground, sim at ground | check |
 | CPU per function | partial (chips/sfsim_fixes) | — | step 5 |
 | NPC AI, effect visuals | approximate by design | — | check in game |
 

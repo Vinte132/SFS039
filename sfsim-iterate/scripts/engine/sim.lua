@@ -249,8 +249,27 @@ local function npcStep(e, dt, g, floorZ)
   if floorZ > -math.huge and p.z + z1 < floorZ then p.z = floorZ - z1; if e.vel.z < 0 then e.vel.z = 0 end end
 end
 
--- Source-like prop impact (approximation, see fidelity.md): dmg = 0.5 * mass * speed^2 / 75000 above 250 u/s
-local IMPACT_MIN_SPEED = 250
+-- Prop -> NPC impact damage: Source's rule (game/server/physics_impact_damage.cpp, NPC table),
+-- calibrated with chips/fidelity_probes/impact_probe.txt (fidelity/physics.md).
+--   E = (c * dv)^2 * m_prop / m_npc   (x4 when m_prop >= 500 kg), dv = speed lost by the prop
+--   damage = step table on E: >=150^2 5, >=250^2 10, >=350^2 50, >=500^2 100, >=1000^2 500
+--   props < 2 kg do no damage; props < 5 kg do at most 5 and need > 36 u/s
+local IMPACT_MIN_SPEED = 24
+local IMPACT_C = 0.8          -- fitted: GMod splits one hit into several contact events
+local IMPACT_REBOUND = 0.3    -- prop keeps 30% of its speed (measured 0.15-0.35)
+local NPC_TABLE = { { 150 * 150, 5 }, { 250 * 250, 10 }, { 350 * 350, 50 }, { 500 * 500, 100 }, { 1000 * 1000, 500 } }
+local function npcImpactDamage(m, speed, npcMass)
+  if m < 2 then return 0 end
+  if m < 5 and speed < 36 then return 0 end
+  local dv = IMPACT_C * speed * (1 - IMPACT_REBOUND)
+  local E = dv * dv * m / (npcMass or 100)
+  if m >= 500 then E = E * 4 end
+  local d = 0
+  for _, row in ipairs(NPC_TABLE) do if E >= row[1] then d = row[2] else break end end
+  if m < 5 and d > 5 then d = 5 end
+  return d
+end
+S.npcImpactDamage = npcImpactDamage
 local function propVsNpcs(e, ox, oy, oz, dx, dy, dz, speed)
   local px1, py1, pz1, px2, py2, pz2 = S.obb(e)
   local bestF, bestN, bestNpc
@@ -269,6 +288,8 @@ end
 
 -------------------------------------------------------------------------------- physics
 local GRAV = 600
+local DRAG_C = 1.62e-5  -- fitted (fidelity/physics.md)
+local FRICTION = 0.63   -- fitted (fidelity/physics.md)
 local function physStep(dt)
   local w = R.cfg.world or {}
   local boxes = w.boxes
@@ -278,7 +299,24 @@ local function physStep(dt)
     if e.valid then
       if e.physics and not e.frozen and not e.parent then
         if not e.nogravity then e.vel.z = e.vel.z - g * dt end
-        if e.drag ~= false then local d = 1 - min(1, 0.01 * dt) e.vel.x, e.vel.y, e.vel.z = e.vel.x * d, e.vel.y * d, e.vel.z * d end
+        local vx, vy, vz = e.vel.x, e.vel.y, e.vel.z
+        local sp = sqrt(vx * vx + vy * vy + vz * vz)
+        -- air drag, fitted to GMod: dv/dt = -k v^2, k = DRAG_C * projected area / mass
+        if e.drag ~= false and sp > 0.01 then
+          local b, s = e.bounds, e.scale
+          local sx, sy, sz = (b[4] - b[1]) * s.x, (b[5] - b[2]) * s.y, (b[6] - b[3]) * s.z
+          local lx, ly, lz = T.mvec3(T.mT(T.a2m(e.ang)), vx, vy, vz)
+          local area = (abs(lx) * sy * sz + abs(ly) * sx * sz + abs(lz) * sx * sy) / sp
+          local k = (w.drag_c or DRAG_C) * (e.dragcoef or 1) * area / (e.mass or 50)
+          local ns = sp / (1 + k * sp * dt) -- implicit step, never reverses
+          local f = ns / sp
+          vx, vy, vz = vx * f, vy * f, vz * f
+          sp = ns
+        end
+        -- physenv MaxVelocity clamp (4000 measured)
+        local vmax = w.maxvel or 4000
+        if sp > vmax then local f = vmax / sp vx, vy, vz = vx * f, vy * f, vz * f end
+        e.vel.x, e.vel.y, e.vel.z = vx, vy, vz
         local p = e.pos
         local ox, oy, oz = p.x, p.y, p.z
         local dx, dy, dz = e.vel.x * dt, e.vel.y * dt, e.vel.z * dt
@@ -289,15 +327,16 @@ local function physStep(dt)
           if f then
             hitF = f
             local m = e.mass or 50
-            local dmg = 0.5 * m * speed * speed / 75000
-            S.damage(npc, dmg, e.owner)
+            local dmg = npcImpactDamage(m, speed, npc.mass or 100)
+            if dmg > 0 then S.damage(npc, dmg, e.owner) end
             npc.hits = (npc.hits or 0) + 1
             local vx, vy, vz = e.vel.x, e.vel.y, e.vel.z
             local nx, ny, nz = 0, 0, 0
             if nrm then nx, ny, nz = nrm[1], nrm[2], nrm[3] end
             if nx == 0 and ny == 0 and nz == 0 then nx, ny, nz = -vx / speed, -vy / speed, -vz / speed end
             local vn = vx * nx + vy * ny + vz * nz
-            e.vel.x, e.vel.y, e.vel.z = (vx - 2 * vn * nx) * 0.3, (vy - 2 * vn * ny) * 0.3, (vz - 2 * vn * nz) * 0.3
+            local rb = IMPACT_REBOUND
+            e.vel.x, e.vel.y, e.vel.z = (vx - 2 * vn * nx) * rb, (vy - 2 * vn * ny) * rb, (vz - 2 * vn * nz) * rb
             -- stop at the contact point (a hair outside)
             local fh = max(0, f - 1e-4)
             p.x, p.y, p.z = ox + dx * fh, oy + dy * fh, oz + dz * fh
@@ -315,8 +354,13 @@ local function physStep(dt)
         if floorZ > -math.huge and p.z + z1 < floorZ then
           p.z = floorZ - z1
           if e.vel.z < 0 then e.vel.z = -e.vel.z * (e.elasticity or 0.15) if abs(e.vel.z) < 20 then e.vel.z = 0 end end
+          -- sliding friction: constant deceleration mu*g (fitted: cube on flatgrass, mu 0.63)
+          local hs = sqrt(e.vel.x * e.vel.x + e.vel.y * e.vel.y)
+          if hs > 0 then
+            local f = max(0, hs - (w.friction or FRICTION) * g * dt) / hs
+            e.vel.x, e.vel.y = e.vel.x * f, e.vel.y * f
+          end
           local f = max(0, 1 - 6 * dt)
-          e.vel.x, e.vel.y = e.vel.x * f, e.vel.y * f
           av.x, av.y, av.z = av.x * f, av.y * f, av.z * f
           e.onGround = true
         else e.onGround = false end

@@ -2,7 +2,7 @@
 
 Reference: local GMod server (`~/gmodds`), StarfallEx de7b8e1 (2026-11-08), GMod 2026.09.17, gm_flatgrass, 66.7 tick.
 User's game (probe runs 2026-11-15, most likely singleplayer — not the public server): limits = defaults, gm_flatgrass, 66.7 tick, same as the local server.
-Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1500 µs**, **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and addons unknown.
+Public server (limits_probe + map_probe, 2026-11-15): **server CPU quota 1500 µs**, **gm_graveltown**, tick 66 (0.01515 s), other limits = defaults. StarfallEx version and GMod branch unknown: run the updated limits_probe there (prints `sfversion=` from SF's version() and `luabench=`; local live branch, 32-bit LuaJIT 2.0.4 = ~74 µs; the x86-64 branch should be much lower).
 
 | Area | Status | Evidence | Next |
 |---|---|---|---|

@@ -12,6 +12,7 @@
   sfsim.py lua                                                        (which Lua is used; builds LuaJIT if missing)
   sfsim.py selftest
   sfsim.py build-api <StarfallEx>/lua/starfall                        (regenerate the API index from SF source)
+  sfsim.py import-dump [garrysmod/data/sfsim_dump]                    (real model sizes/mass/bones + asset lists from GMod)
 
 CHIP is a .txt file (its folder is the starfall root for --@include) or a folder containing main.txt.
 """
@@ -689,6 +690,54 @@ def cmd_build_api(args):
     return 0
 
 
+def cmd_import_dump(args):
+    """Convert sfsim_dump output (garrysmod/data/sfsim_dump/*_sv.txt) into engine/gamedata/*.txt."""
+    src = os.path.expanduser(args.dumpdir)
+    out = os.path.join(HERE, "engine", "gamedata")
+    os.makedirs(out, exist_ok=True)
+
+    def load(name):
+        p = os.path.join(src, name + "_sv.txt")
+        if not os.path.exists(p):
+            return None
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+
+    def num(x):
+        return ("%.3f" % x).rstrip("0").rstrip(".")
+
+    done = []
+    man, lim = load("manifest"), load("limits")
+    meta = {"manifest": man, "convars": (lim or {}).get("convars", {}), "tick_interval": (lim or man or {}).get("tick_interval"),
+            "source": src}
+    with open(os.path.join(out, "meta.json"), "w") as f:
+        json.dump(meta, f, indent=1, sort_keys=True)
+    done.append("meta")
+    mdl = load("models")
+    if mdl:
+        # one model per line: name x1 y1 z1 x2 y2 z2 mass|- surfmat|-
+        with open(os.path.join(out, "models.txt"), "w") as f, open(os.path.join(out, "bones.txt"), "w") as fb:
+            for name in sorted(mdl["models"]):
+                r = mdl["models"][name]
+                b = r["mins"] + r["maxs"]
+                f.write(" ".join([name] + [num(x) for x in b] + [num(r["mass"]) if "mass" in r else "-", r.get("mat") or "-"]) + "\n")
+                if r.get("bones"):
+                    fb.write(name + "\t" + "\t".join(r["bones"]) + "\n")
+        done.append("models %d" % len(mdl["models"]))
+    a = load("assets")
+    if a:
+        for kind in ("models", "materials", "sounds", "soundscripts", "pcf"):
+            with open(os.path.join(out, "assets_%s.txt" % kind), "w") as f:
+                f.write("\n".join(a.get(kind, [])) + "\n")
+        done.append("assets " + " ".join("%s=%d" % (k, len(a.get(k, []))) for k in ("materials", "sounds", "soundscripts", "models")))
+    mp = load("map")
+    if mp:
+        done.append("map %s (stored as-is, not used yet)" % mp.get("map"))
+        shutil.copyfile(os.path.join(src, "map_sv.txt"), os.path.join(out, "map_%s.json" % mp.get("map", "unknown")))
+    print("import-dump -> %s\n  " % out + "\n  ".join(done))
+    return 0
+
+
 def main():
     sys.path.insert(0, HERE)
     import signal
@@ -737,6 +786,7 @@ def main():
     sp.add_parser("lua").set_defaults(fn=cmd_lua)
     sp.add_parser("selftest").set_defaults(fn=cmd_selftest)
     p = sp.add_parser("build-api"); p.add_argument("sfdir"); p.set_defaults(fn=cmd_build_api)
+    p = sp.add_parser("import-dump"); p.add_argument("dumpdir", nargs="?", default="~/gmodds/garrysmod/data/sfsim_dump"); p.set_defaults(fn=cmd_import_dump)
     import story
     story.add_parser(sp)
     args = ap.parse_args()

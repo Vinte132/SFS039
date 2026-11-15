@@ -161,6 +161,7 @@ For checks sfsim can't do (the real server realm, many chips at once, mesh previ
 ## Maintenance
 
 - New SF version on the user's server: `python3 $SF/sfsim.py build-api <StarfallEx>/lua/starfall` (from a clone or their
+- Real game data: `python3 $SF/sfsim.py import-dump` reads `~/gmodds/garrysmod/data/sfsim_dump/` (from `sfsim_dump_sv all` on the local server) into `engine/gamedata/`. sfsim then uses real model bounds, mass and bones, errors on invalid server hologram/prop models like SF, and warns `ASSET ... does not exist on the server` for wrong material, sound and model names.
   addon folder) regenerates `engine/sfapi.lua`, `sfperms.lua`, `api_index.tsv` and the bundled middleclass.
 - Engine layout, if you need to read or fix it: `engine/core.lua` (instances, sandbox, CPU, hints), `libs.lua` (entities,
   holograms, props, traces, net, wire, builtins), `render.lua` (2D render, RTs, layout checks), `rules.lua` (permission requests, limits, file system, http, sounds, meshes), `sfperms.lua` (generated permission rules), `sim.lua` (scheduler,

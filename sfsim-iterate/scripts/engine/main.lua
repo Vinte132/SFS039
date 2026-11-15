@@ -3,6 +3,7 @@
 --   lua main.lua serve <job.json>              persistent worker: one variant JSON per stdin line -> one result line
 local DIR = (debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./")
 local S = dofile(DIR .. "core.lua")
+dofile(DIR .. "gamedata.lua")(S)
 dofile(DIR .. "libs.lua")(S)
 dofile(DIR .. "render.lua")(S)
 dofile(DIR .. "rules.lua")(S)

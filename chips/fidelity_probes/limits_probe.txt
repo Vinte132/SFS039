@@ -1,0 +1,35 @@
+--@name Fidelity: limits probe
+--@author sfsim
+--@server
+-- Place once on the server. It prints the real server limits as one line.
+-- Copy the line from chat or console and paste it to Claude.
+local function try(f) local ok, v = pcall(f) if ok then return v end return "n/a" end
+local r = {
+    map = try(game.getMap),
+    tick = try(game.getTickInterval),
+    cpuMax = try(cpuMax),
+    ramMax = try(ramMax),
+    holo = try(hologram.hologramsLeft),
+    props = try(prop.propsLeft),
+    propRate = try(prop.spawnRate),
+    cons = try(constraint.constraintsLeft),
+    nextbots = try(nextbot.nextbotsLeft),
+    ragdolls = try(nextbot.ragdollsLeft),
+    timers = try(timer.getTimersLeft),
+    netBytes = try(net.getBytesLeft),
+    effects = try(effect.effectsLeft),
+    sounds = try(sound.soundsLeft),
+    emits = try(sound.emitSoundsLeft),
+    decals = try(trace.decalsLeft),
+    bullets = try(game.bulletsLeft),
+    bulletDPS = try(game.bulletsDPSLeft),
+    bones = try(prop.manipulateBonesLeft),
+    concmd = try(concmdLeft),
+    printLeft = try(printSizeLeft),
+}
+local keys = {}
+for k in pairs(r) do keys[#keys + 1] = k end
+table.sort(keys)
+local out = {}
+for _, k in ipairs(keys) do out[#out + 1] = k .. "=" .. tostring(r[k]) end
+print("SFLIMITS " .. table.concat(out, " "))

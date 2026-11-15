@@ -393,7 +393,7 @@ local function mat(name)
   end
   return setmetatable({ _name = name }, matMeta)
 end
-function ML.load(path) ck(path, "string", 1, "load") return mat(path) end
+function ML.load(path) ck(path, "string", 1, "load") S.GD.check("material", path) return mat(path) end
 function ML.create(shader) ck(shader, "string", 1, "create") R.matN = (R.matN or 0) + 1 return mat("sfsim_mat" .. R.matN .. "(" .. shader .. ")") end
 function ML.createFromImage(path) return mat(path) end
 function ML.getTexture(path, key) return path end

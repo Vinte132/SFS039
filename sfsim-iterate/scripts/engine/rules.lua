@@ -140,6 +140,7 @@ local function checkSound(path)
   if path:match("[\"?']") then error("Sound path contains invalid characters!", 3) end
   local flags, cp = path:match("^([^%w_/%.]*)(.*)")
   if #flags > 2 or flags:match("[^@#<>%^%)]") then error("Invalid sound flags! " .. flags, 3) end
+  S.GD.check("sound", cp)
   local inst = S.cur
   local u = inst.uniqueSounds
   if not u then u = {}; inst.uniqueSounds = u; inst.uniqueSoundN = 0 end

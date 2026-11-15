@@ -81,6 +81,8 @@ local function modelBounds(model)
     return { -over[1] / 2, -over[2] / 2, -over[3] / 2, over[1] / 2, over[2] / 2, over[3] / 2 }
   end
   if MODELS[model] then return MODELS[model] end
+  local gb = S.GD.bounds(model)
+  if gb then return gb end
   local a, b, c = model:match("hunter/blocks/cube(%d+)x(%d+)x(%d+)")
   local u = 47.45
   if a then
@@ -231,7 +233,7 @@ function E.worldToLocalAngles(self, wa) local _, a = wposOf(self) return T.m2a(T
 function E.getColor(self) local c = getent(self).color return C(c.r, c.g, c.b, c.a) end
 function E.setColor(self, c) local e = getent(self, "setColor") if getmetatable(c) ~= "Color" then error("bad argument #1 to 'setColor' (Color expected, got " .. T.typeName(c) .. ")", 2) end e.color = C(c.r, c.g, c.b, c.a) end
 function E.getMaterial(self) return getent(self).material end
-function E.setMaterial(self, m) getent(self).material = tostring(m or "") end
+function E.setMaterial(self, m) getent(self).material = tostring(m or "") S.GD.check("material", getent(self).material) end
 function E.getModel(self) return getent(self).model end
 function E.getClass(self) return getent(self).class end
 function E.entIndex(self) local e = W2R[self] return e and e.valid and e.id or 0 end
@@ -357,9 +359,15 @@ function E.getChipName(self) return R.chipName or "" end
 function E.getChipAuthor(self) return R.chipAuthor or "" end
 function E.getAttachment(self, idx) local p, a = wposOf(self) return V(p.x, p.y, p.z + (getent(self).bounds[6] * 0.9)), a end
 function E.lookupAttachment(self, name) return 1 end
-function E.lookupBone(self, name) return 0 end
+function E.lookupBone(self, name)
+  local b = S.GD.bones(getent(self).model)
+  if not b then return 0 end
+  for i, n in ipairs(b) do if n == name then return i - 1 end end
+  return nil
+end
+function E.getBoneName(self, i) local b = S.GD.bones(getent(self).model) if b then return b[(i or 0) + 1] or "__INVALIDBONE__" end return "static_prop" end
 function E.getBonePosition(self, i) local p, a = wposOf(self) return p, a end
-function E.getBoneCount(self) return 1 end
+function E.getBoneCount(self) local b = S.GD.bones(getent(self).model) return b and #b or 1 end
 function E.lookupSequence(self, name) S.unsim("model animation sequences") return 1, 1 end
 function E.sequenceDuration(self) return 1 end
 function E.getSkin(self) return getent(self).props.Skin or 0 end
@@ -378,7 +386,7 @@ function E.ignite() S.unsim("Entity:ignite") end
 function E.extinguish() end
 function E.setRenderMode(self, m) getent(self).rendermode = m end
 function E.getRenderMode(self) return getent(self).rendermode or 0 end
-function E.setSubMaterial(self, i, m) getent(self).props["SubMaterial" .. tostring(i)] = m end
+function E.setSubMaterial(self, i, m) getent(self).props["SubMaterial" .. tostring(i)] = m S.GD.check("material", m) end
 function E.getSubMaterial(self, i) return getent(self).props["SubMaterial" .. tostring(i)] or "" end
 function E.setNWVar() end
 
@@ -570,7 +578,7 @@ function HL.setLocalAngles(self, a) local e = hr(self); ckA(a, 1, "setLocalAngle
 function HL.setScale(self, v) local e = hr(self, "setScale"); ckV(v, 1, "setScale") e.scale = V(v.x, v.y, v.z) holoCharge(e, "setScale", v.x, v.y, v.z) end
 -- inherited Entity setters, charged for holograms only (bodies copied so error/warning levels stay the same)
 function HL.setColor(self, c) local e = getent(self, "setColor") if getmetatable(c) ~= "Color" then error("bad argument #1 to 'setColor' (Color expected, got " .. T.typeName(c) .. ")", 2) end e.color = C(c.r, c.g, c.b, c.a) if e.isHolo then holoCharge(e, "setColor", c.r, c.g, c.b, c.a) end end
-function HL.setMaterial(self, m) local e = getent(self) e.material = tostring(m or "") if e.isHolo then holoCharge(e, "setMaterial", e.material) end end
+function HL.setMaterial(self, m) local e = getent(self) e.material = tostring(m or "") S.GD.check("material", e.material) if e.isHolo then holoCharge(e, "setMaterial", e.material) end end
 function HL.setNoDraw(self, b)
   local e = getent(self); e.nodraw = b and true or false
   if b and e.isHolo and S.cur.isServer then S.warn("setNoDraw(true) on a server hologram also stops it networking to clients (children/view entity break); hide with an alpha-0 color instead", nil, S.chipWhere(3)) end
@@ -581,7 +589,7 @@ function HL.getSkin(self) return getent(self).skin or 0 end
 function HL.getScale(self) local e = hr(self) return V(e.scale.x, e.scale.y, e.scale.z) end
 function HL.setSize(self, v) local e = hr(self, "setSize"); ckV(v, 1, "setSize") local b = e.bounds local sx, sy, sz = b[4] - b[1], b[5] - b[2], b[6] - b[3]
   e.scale = V(sx > 0 and v.x / sx or 1, sy > 0 and v.y / sy or 1, sz > 0 and v.z / sz or 1) end
-function HL.setModel(self, m) local e = hr(self, "setModel"); ck(m, "string", 1, "setModel") e.model = m; e.bounds = modelBounds(m) end
+function HL.setModel(self, m) local e = hr(self, "setModel"); ck(m, "string", 1, "setModel") S.GD.check("model", m) e.model = m; e.bounds = modelBounds(m) end
 function HL.remove(self) local e = hr(self, "remove") removeRec(e) end
 function HL.setClip(self, idx, enabled, origin, normal, ent) local e = hr(self) e.clips = e.clips or {} e.clips[idx] = enabled and { origin, normal } or nil end
 function HL.suppressEngineLighting(self, b) hr(self).fullbright = b end
@@ -600,6 +608,10 @@ function H.create(pos, ang, model, scale)
   local inst = S.cur
   ckV(pos, 1, "create"); ckA(ang, 2, "create"); ck(model, "string", 3, "create")
   if scale ~= nil then ckV(scale, 4, "create") end
+  if inst.isServer then
+    if S.GD.modelExists(model) == false then error("Invalid model", 2) end
+  elseif not model:lower():match("%.mdl$") then error("Invalid model", 2)
+  else S.GD.check("model", model) end
   local limit = R.cfg.holo_limit or 200
   if inst.holoCount >= limit then error("Can't spawn holograms, maximum of " .. limit .. " reached.", 2) end
   local rec = newRec("starfall_hologram", model, pos, ang, (not inst.isServer) and inst or nil)
@@ -627,11 +639,14 @@ function PRP.create(pos, ang, model, frozen)
   ckV(pos, 1, "create"); ckA(ang, 2, "create"); ck(model, "string", 3, "create")
   local b = propBurst()
   if b.v < 1 then error("The props burst limit has been exceeded.", 2) end
+  if S.GD.modelExists(model) == false then error("Invalid model", 2) end
   b.v = b.v - 1
   local rec = newRec("prop_physics", model, pos, ang)
   rec.physics = true; rec.frozen = frozen and true or false; rec.owner = R.owner; rec.ownerInst = S.cur
   local x1, y1, z1, x2, y2, z2 = obb(rec)
-  rec.mass = math.max(1, (x2 - x1) * (y2 - y1) * (z2 - z1) * 0.0005)
+  local gm = S.GD.model(model)
+  rec.mass = gm and gm.mass or math.max(1, (x2 - x1) * (y2 - y1) * (z2 - z1) * 0.0005)
+  rec.surfmat = gm and gm.mat
   R.report.propsSpawned = (R.report.propsSpawned or 0) + 1
   return S.wrap(rec)
 end

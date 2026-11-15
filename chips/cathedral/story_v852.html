@@ -1,0 +1,199 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Cathedral Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 07:45</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> try with this / seems not working (pasted: engine materials test chip, active line test:setMaterial(&quot;engine/writez&quot;))</p>
+<p>The user pasted a second test chip, a catalogue of engine and post-process materials with notes, and said the lower floor &quot;seems not working&quot;. The one line not commented out was <code>test:setMaterial(&quot;engine/writez&quot;)</code>, noted as &quot;blocks rendering of ents within/beyond&quot;. Two failures could hide behind those words. One: writez writes depth and no colour, so it can never be seen on a floor drawn after the scene, and it only hides what is drawn later behind it. Two: my floor could be broken for every material. v8.5 had passed sfsim, but sfsim does not rasterize 3D, so a floor that never appears on screen would still pass.</p>
+<h2>2. Plan</h2>
+<p>I looked for a reason the floor would vanish with any engine material. Every other mesh in the chip uses a material the chip creates with the $nocull flag. A loaded engine .vmt keeps back-face culling. The Source SDK in this folder (imaterialsystem.h) says the default <code>MATERIAL_CULLMODE_CCW</code> &quot;culls polygons with counterclockwise winding&quot;. My grid triangles went (x0,y0), (x1,y0), (x1,y1): counter-clockwise seen from above. With Source axes, the view from above keeps that orientation on screen, so every lower-floor triangle faced away from the eye. Flat copy mode used a $nocull material, which explains why only it could work. Goals: 1) wind the grid clockwise; 2) prove the winding with a signed-area check, since sfsim cannot show culling; 3) tell the user which materials on their list can show on a floor and which never can. Test: the floor2 scenario and the full set must still pass; the signed area of both triangles must be negative.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<p>Before the runs, a signed-area check on the new grid gave both triangles as clockwise seen from above, and the old first triangle as counter-clockwise. That is the only proof I have for the fix: sfsim draws no 3D, so culling cannot fail or pass in it. Runs 1 to 18 were the full set, with the lower floor on in floor2 and menu_floor2. All passed; they prove the change broke nothing, not that the floor now shows.</p>
+<h3>Run 1 · run · 07:45:26</h3>
+<p><code>sfsim.py run prof_new.txt -s scen_floor2.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.9% of quota</li>
+<li>probes: f2tris=1, mat=models/props_combine/stasisshield_sheet, on=true, fa=2, srvMat=models/props_combine/stasisshield_sheet</li>
+<li>not simulated: render.setStencilWriteMask, render.setStencilZFailOperation, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable</li>
+</ul>
+<h3>Run 2 · run · 07:45:26</h3>
+<p><code>sfsim.py run prof_new.txt -s scen_inside.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 8.8% of quota</li>
+<li>probes: imps=15, main=True, jobs=4.7645, build=6.1343, sky=5.33349, arcade=8.87278</li>
+<li>not simulated: render.setStencilCompareFunction, render.setStencilFailOperation, Mesh:destroy, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 3 · run · 07:45:27</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_chat.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 4.6% of quota</li>
+<li>probes: mat=models/props_combine/stasisshield_sheet, on=false, series=-1,0,0,0,1,1,1,1,1,1,0,0,0,0,0,0</li>
+<li>not simulated: 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, Mesh:destroy, mesh.createFromTable, file.write, file.read</li>
+</ul>
+<h3>Run 4 · run · 07:45:28</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_menu_floor2.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8.3% of quota</li>
+<li>probes: scroll=190, contentH=726, tab=8, viewH=536</li>
+<li>not simulated: Mesh:destroy, mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder)</li>
+</ul>
+<h3>Run 5 · run · 07:45:29</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_skybox.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.1% of quota</li>
+<li>CPU client:Guest: peak 14.3% of quota</li>
+<li>probes: series=0,0,1,1,1,1,1,0,0,0,0,0,0,0, end=false</li>
+<li>not simulated: 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder), mesh.createFromTable, mesh.trianglesLeftRender, Mesh:destroy, file.read</li>
+</ul>
+<h3>Run 6 · run · 07:45:29</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_skybox_off.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.7% of quota</li>
+<li>CPU client:Guest: peak 0.1% of quota</li>
+<li>probes: end=false, series=0,0,0,0,0,0,0,0,0,0,0,0,0,0</li>
+<li>not simulated: 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.trianglesLeftRender, material:setTextureURL (image drawn as placeholder), file.read, Mesh:destroy, mesh.createFromTable</li>
+</ul>
+<h3>Run 7 · run · 07:45:30</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_default.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>probes: halo=True, ready=True, tris=7124, items=6, sm=True, shafts=False</li>
+<li>not simulated: material:setTextureURL (image drawn as placeholder), Mesh:destroy, render.pushViewMatrix (3D camera), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 8 · run · 07:45:30</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_noarcade.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8.6% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: floor=5088, ready=True, sm=False, items=0, tris=896, halo=False</li>
+<li>not simulated: file.read, material:setTextureURL (image drawn as placeholder), mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 9 · run · 07:45:31</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_colonnade.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8.7% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>probes: tris=3332, items=6, halo=False, sm=True</li>
+<li>not simulated: Mesh:destroy, render.pushViewMatrix (3D camera), mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, file.read, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 10 · run · 07:45:32</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_tree.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 7.8% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>probes: sm=False, items=1, tris=2912</li>
+<li>not simulated: material:setTextureURL (image drawn as placeholder), 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable, Mesh:destroy, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, file.read</li>
+</ul>
+<h3>Run 11 · run · 07:45:32</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_notree.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 7.5% of quota</li>
+<li>CPU client:Player2: peak 0.3% of quota</li>
+<li>probes: tris=896, items=0, sm=False</li>
+<li>not simulated: 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, Mesh:destroy, file.read, material:setTextureURL (image drawn as placeholder), mesh.createFromTable</li>
+</ul>
+<h3>Run 12 · run · 07:45:33</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_menu.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 6.6% of quota</li>
+<li>probes: scroll=0, tab=8, contentH=460, viewH=536</li>
+<li>not simulated: material:setTextureURL (image drawn as placeholder), Mesh:destroy, mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, file.read, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 13 · run · 07:45:34</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_menu2.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 9.1% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: contentH=554, arcade=False, srvArcade=False, tab=7, p2Items=0, scroll=18</li>
+<li>not simulated: Mesh:destroy, file.read, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.write</li>
+</ul>
+<h3>Run 14 · run · 07:45:35</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_undo.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.9% of quota</li>
+<li>CPU client:Player2: peak 0.3% of quota</li>
+<li>probes: srvGr=0.65, past=2, pal=7, fut=0, gr=0.65, tab=2</li>
+<li>not simulated: Mesh:destroy, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.write, file.read</li>
+</ul>
+<h3>Run 15 · run · 07:45:36</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_leave.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8% of quota</li>
+<li>CPU client:Player2: peak 10.9% of quota</li>
+<li>probes: vis=0, p2hud=false, mid=1</li>
+<li>not simulated: render.pushViewMatrix (3D camera), Mesh:destroy, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.read</li>
+</ul>
+<h3>Run 16 · run · 07:45:37</h3>
+<p><code>sfsim.py run cathedral.txt -s scen_kick.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.9% of quota</li>
+<li>CPU client:Player2: peak 15.8% of quota</li>
+<li>probes: p2hud=false, vis=0, tab=10</li>
+<li>not simulated: material:setTextureURL (image drawn as placeholder), mesh.trianglesLeftRender, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.read</li>
+</ul>
+<h3>Run 17 · run · 07:45:37</h3>
+<p><code>sfsim.py run test_v852.txt -s scen_persist.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8.2% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: srvPal=9, gloss=0.33, srvArc=False, pal=9, disk={&quot;floorTileDist&quot;:6000,&quot;archHaze&quot;:1,&quot;farDist&quot;:12000,&quot;gpuShadows&quot;:true,&quot;shadowSoft&quot;:1,&quot;palette&quot;:9,&quot;occlusion&quot;:true,&quot;noFog&quot;:true,&quot;shafts&quot;:0.8,&quot;size&quot;:1100,&quot;batch&quot;:true,&quot;treeMode&quot;:false,&quot;stampBrush&quot;:true,&quot;racks&quot;:true,&quot;errPx&quot;:4,&quot;haloGlow&quot;:1,&quot;hideProps&quot;:true,&quot;batchHz&quot;:3,&quot;bay&quot;:470,&quot;propCull&quot;:0,&quot;pier&quot;:110,&quot;spring&quot;:600,&quot;motes&quot;:true,&quot;roofTop&quot;:920,&quot;stars&quot;:1,&quot;courtHalf&quot;:3,&quot;tree&quot;:true,&quot;treeHeight&quot;:900,&quot;bodySize&quot;:4,&quot;paintedClouds&quot;:true,&quot;arcade&quot;:false,&quot;moonPhase&quot;:0.62,&quot;mist&quot;:true,&quot;gloss&quot;:0.33,&quot;mistDensity&quot;:0.55,&quot;floor2&quot;:false,&quot;altitude&quot;:2800,&quot;floor2Depth&quot;:320,&quot;sunGlow&quot;:true,&quot;altJitter&quot;:500,&quot;cirrus&quot;:0,&quot;floor2Tile&quot;:256,&quot;dayStars&quot;:0,&quot;mistHeight&quot;:56,&quot;floor2Mix&quot;:0.85,&quot;mapSun&quot;:false,&quot;floor2See&quot;:0.5,&quot;sunYaw&quot;:140,&quot;rowFrac&quot;:0.18,&quot;doorX&quot;:0,&quot;floor2Copy&quot;:false,&quot;reflect&quot;:true,&quot;sunPitch&quot;:52,&quot;coverage&quot;:0,&quot;doorSet&quot;:false,&quot;fieldR&quot;:10000,&quot;heroSize&quot;:3100,&quot;doorY&quot;:0,&quot;doorZ&quot;:0,&quot;bankCount&quot;:12,&quot;mistLayers&quot;:5,&quot;towerFrac&quot;:0.22,&quot;absorb&quot;:0.6,&quot;mistScale&quot;:1600,&quot;doorF&quot;:0,&quot;hazeDist&quot;:30000,&quot;mistSpeed&quot;:24,&quot;floor2Bright&quot;:1,&quot;rayLength&quot;:1,&quot;mistRise&quot;:0.3,&quot;bankNear&quot;:1.1,&quot;godRays&quot;:1.2,&quot;roof&quot;:true,&quot;bankFar&quot;:1.8,&quot;impostors&quot;:true,&quot;treeSpread&quot;:1.3,&quot;silver&quot;:1,&quot;windSpeed&quot;:14,&quot;mapBounds&quot;:true,&quot;floor2Mat&quot;:&quot;models/props_combine/portalball001_sheet&quot;,&quot;orbRadius&quot;:2500,&quot;windYaw&quot;:30,&quot;treeSeed&quot;:7,&quot;billow&quot;:0.6,&quot;floorDrop&quot;:80,&quot;bankAlt&quot;:0,&quot;bankSize&quot;:1700,&quot;orbFloor&quot;:true,&quot;lifeMin&quot;:6,&quot;floorPlates&quot;:18,&quot;seed&quot;:11,&quot;heroDist&quot;:18000,&quot;lifeMax&quot;:12,&quot;pierCollide&quot;:true,&quot;quality&quot;:600,&quot;orbNoFog&quot;:true,&quot;impSharp&quot;:true,&quot;ownerHud&quot;:true,&quot;fresnel&quot;:true,&quot;hideOwner&quot;:false,&quot;haze&quot;:0.25,&quot;sceneYaw&quot;:0,&quot;cpuTarget&quot;:700,&quot;hero&quot;:true,&quot;horizon&quot;:0.5,&quot;floor2R&quot;:9000,&quot;cloudDetail&quot;:1.25,&quot;floorTile&quot;:120,&quot;water&quot;:false,&quot;detailPx&quot;:24,&quot;floorLines&quot;:1}, arc=False</li>
+<li>not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, Mesh:destroy, mesh.createFromTable, material:setTextureURL (image drawn as placeholder)</li>
+</ul>
+<h3>Run 18 · run · 07:45:38</h3>
+<p><code>sfsim.py run test_v852.txt -s scen_slots.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.4% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: pal=7, arc=True, roof=False, srvPal=7, slots={&quot;s1&quot;:{&quot;when&quot;:&quot;14 Nov 07:45&quot;,&quot;name&quot;:&quot;Frozen Citadel, open&quot;,&quot;values&quot;:{&quot;palette&quot;:9,&quot;gloss&quot;:0.33,&quot;arcade&quot;:false}},&quot;s2&quot;:{&quot;when&quot;:&quot;x&quot;,&quot;name&quot;:&quot;Night, colonnade&quot;,&quot;values&quot;:{&quot;palette&quot;:7,&quot;roof&quot;:false}}}</li>
+<li>not simulated: mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, Mesh:destroy, material:setTextureURL (image drawn as placeholder)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I delivered v8.5.2 over the same file; v8.5.1 is kept as v851_backup.txt. The fix is one line of vertex order, and it is unverified in game. writez stays invisible by design: it writes depth only, and nothing is drawn behind the lower floor after it. In game: type <code>!floor2</code> with the default material and look down; then try <code>!floor2 matsys_regressiontest/background</code>, which is an opaque picture and easy to spot; then <code>!floor2 pp/videoupscale</code>. If the floor is still missing, check whether Flat copy shows it: if Flat copy works and the shader does not, culling or lighting is still the cause. Send the material path and what you saw.</p>
+<p>Terminal insight: a chip that only ever draws with its own $nocull materials hides its winding mistakes. The first engine material exposes them, so set the winding right, clockwise toward the eye, whenever a mesh can take a foreign material.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>cathedral.txt</code> · 287224 bytes · sha256 7805eb32ea245d92</li>
+<li>install path: <code>/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt</code></li>
+<li>runs logged: 18 · last result: PASS</li>
+<li>closed: 2026-11-14 07:45</li>
+</ul>

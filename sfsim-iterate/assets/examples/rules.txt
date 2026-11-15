@@ -1,0 +1,23 @@
+--@name sfsim rules example
+--@shared
+-- Shows the game rules sfsim enforces: permissions on other players' clients, the data
+-- folder, scripted http, and burst limits. Every line prints what the game does.
+if SERVER then
+    http.get("https://example.com/motd.json", function(body, len, headers, code) print("http", code, body) end,
+        function(reason) print("http failed", reason) end)
+    print("armor", pcall(function() owner():setArmor(50) end))          -- admin only on a default server
+    print("emit", pcall(function() for i = 1, 201 do chip():emitSound("buttons/button1.wav") end end))
+else
+    local mine = player() == owner()
+    if mine then
+        print("no folder", pcall(file.write, "newdir/save.json", "{}"))   -- GMod does not create folders
+        file.createDir("rules")
+        file.write("rules/save.json", json.encode({ n = (json.decode(file.read("rules/old.json") or "{}").n or 0) + 1 }))
+        print("saved", file.read("rules/save.json"))
+        local verts = {} for i = 1, 30 do verts[i] = { pos = Vector(i, 0, 0) } end
+        local m = mesh.createFromTable(verts)
+        hook.add("postdrawopaquerenderables", "m", function() if mesh.trianglesLeftRender() >= 10 then m:draw() end end)
+    else
+        print("other", pcall(file.read, "rules/save.json"))               -- only the owner's client may use files
+    end
+end

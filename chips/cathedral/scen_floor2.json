@@ -1,0 +1,48 @@
+{
+ "duration": 20,
+ "players": 1,
+ "cfg_table": "DEFAULTS",
+ "probes": {
+  "mat": "CL.CFG.floor2Mat",
+  "srvMat": "L.CFG.floor2Mat",
+  "f2tris": "CL.ARC and CL.ARC.drawFloor2 and 1",
+  "fa": "CL.ARC.floor[1] and #CL.ARC.floor",
+  "on": "tostring(CL.CFG.floor2)"
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "print_contains": "lower floor on: models/props_combine/stasisshield_sheet",
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'",
+   "L.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'",
+   "CL.F2.tris == 1152",
+   "string.find(tostring(CL.F2.mat), 'stasisshield') ~= nil"
+  ]
+ },
+ "cfg": {
+  "floor2": true
+ },
+ "events": [
+  {
+   "t": 12,
+   "chat": "!floor2 materials/models/props_combine/stasisshield_sheet.vmt",
+   "player": 1
+  }
+ ]
+}

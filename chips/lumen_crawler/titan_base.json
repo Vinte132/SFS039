@@ -1,0 +1,355 @@
+{
+ "players": 2,
+ "models": {
+  "models/hunter/plates/plate3x5.mdl": {
+   "mins": [
+    -71.4,
+    -118.9,
+    -1.8
+   ],
+   "maxs": [
+    71.4,
+    118.9,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate2x5.mdl": {
+   "mins": [
+    -47.7,
+    -118.9,
+    -1.8
+   ],
+   "maxs": [
+    47.7,
+    118.9,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate2x3.mdl": {
+   "mins": [
+    -47.7,
+    -71.4,
+    -1.8
+   ],
+   "maxs": [
+    47.7,
+    71.4,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate1x2.mdl": {
+   "mins": [
+    -23.9,
+    -47.7,
+    -1.8
+   ],
+   "maxs": [
+    23.9,
+    47.7,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate05x2.mdl": {
+   "mins": [
+    -12.1,
+    -47.7,
+    -1.8
+   ],
+   "maxs": [
+    12.1,
+    47.7,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate025x5.mdl": {
+   "mins": [
+    -6.2,
+    -118.9,
+    -1.8
+   ],
+   "maxs": [
+    6.2,
+    118.9,
+    1.8
+   ]
+  },
+  "models/hunter/blocks/cube025x025x025.mdl": {
+   "mins": [
+    -6.2,
+    -6.2,
+    -6.2
+   ],
+   "maxs": [
+    6.2,
+    6.2,
+    6.2
+   ]
+  },
+  "models/nova/airboat_seat.mdl": {
+   "mins": [
+    -11,
+    -13,
+    -0.8
+   ],
+   "maxs": [
+    11,
+    14.2,
+    24.2
+   ]
+  },
+  "models/props_combine/combine_intmonitor001.mdl": {
+   "mins": [
+    -9.9,
+    -45.7,
+    0
+   ],
+   "maxs": [
+    6.3,
+    37.1,
+    65
+   ]
+  },
+  "models/props_lab/monitor01a.mdl": {
+   "mins": [
+    -14.1,
+    -13.1,
+    -13.1
+   ],
+   "maxs": [
+    14,
+    11.8,
+    13.6
+   ]
+  },
+  "models/props_interiors/furniture_couch01a.mdl": {
+   "mins": [
+    -21.4,
+    -39,
+    -21.6
+   ],
+   "maxs": [
+    18.5,
+    39,
+    21.6
+   ]
+  },
+  "models/props_lab/powerbox01a.mdl": {
+   "mins": [
+    -13.8,
+    -16.1,
+    -25.5
+   ],
+   "maxs": [
+    13.6,
+    16,
+    26.3
+   ]
+  },
+  "models/props_c17/furnituretable001a.mdl": {
+   "mins": [
+    -24.2,
+    -24.9,
+    -18.2
+   ],
+   "maxs": [
+    25.4,
+    24.2,
+    18.8
+   ]
+  },
+  "models/props_lab/partsbin01.mdl": {
+   "mins": [
+    -6.1,
+    -12.2,
+    -13.4
+   ],
+   "maxs": [
+    5.9,
+    12.3,
+    13.3
+   ]
+  },
+  "models/props_interiors/furniture_couch02a.mdl": {
+   "mins": [
+    -18.9,
+    -23.4,
+    -21.8
+   ],
+   "maxs": [
+    18.8,
+    23.4,
+    21.9
+   ]
+  },
+  "models/props_lab/reciever_cart.mdl": {
+   "mins": [
+    -16.2,
+    -23.2,
+    -35.5
+   ],
+   "maxs": [
+    16.8,
+    22.6,
+    35.6
+   ]
+  },
+  "models/hunter/plates/plate4x6.mdl": {
+   "mins": [
+    -95.2,
+    -142.6,
+    -1.8
+   ],
+   "maxs": [
+    95.2,
+    142.6,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate3x6.mdl": {
+   "mins": [
+    -71.4,
+    -142.6,
+    -1.8
+   ],
+   "maxs": [
+    71.4,
+    142.6,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate2x6.mdl": {
+   "mins": [
+    -47.7,
+    -142.6,
+    -1.8
+   ],
+   "maxs": [
+    47.7,
+    142.6,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate2x4.mdl": {
+   "mins": [
+    -47.7,
+    -95.1,
+    -1.8
+   ],
+   "maxs": [
+    47.7,
+    95.1,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate2x2.mdl": {
+   "mins": [
+    -47.7,
+    -47.7,
+    -1.8
+   ],
+   "maxs": [
+    47.7,
+    47.7,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate025x6.mdl": {
+   "mins": [
+    -6.2,
+    -142.6,
+    -1.8
+   ],
+   "maxs": [
+    6.2,
+    142.6,
+    1.8
+   ]
+  },
+  "models/hunter/plates/plate5x7.mdl": {
+   "mins": [
+    -118.6,
+    -166.1,
+    -1.8
+   ],
+   "maxs": [
+    118.6,
+    166.1,
+    1.8
+   ]
+  },
+  "models/hunter/blocks/cube1x2x1.mdl": {
+   "mins": [
+    -23.7,
+    -47.45,
+    -23.7
+   ],
+   "maxs": [
+    23.7,
+    47.45,
+    23.7
+   ]
+  },
+  "models/hunter/blocks/cube1x2x05.mdl": {
+   "mins": [
+    -23.7,
+    -47.45,
+    -11.9
+   ],
+   "maxs": [
+    23.7,
+    47.45,
+    11.9
+   ]
+  },
+  "models/hunter/blocks/cube075x1x1.mdl": {
+   "mins": [
+    -17.8,
+    -23.7,
+    -23.7
+   ],
+   "maxs": [
+    17.8,
+    23.7,
+    23.7
+   ]
+  },
+  "models/hunter/plates/plate5x8.mdl": {
+   "mins": [
+    -118.6,
+    -189.8,
+    -1.8
+   ],
+   "maxs": [
+    118.6,
+    189.8,
+    1.8
+   ]
+  }
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -900,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    0,
+    -900,
+    0
+   ],
+   "ang": [
+    0,
+    90,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "floor": 0
+ }
+}

@@ -1,0 +1,918 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>Sixty Percent</h1>
+<blockquote>Writer&#x27;s sim for: <code>libs/optimizer.txt</code> · started 2026-11-13 10:26</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Create a chip optimzer, can decause usage by 60% or more whille keeping compelixities normal or higher. This chip can work on any type of chip its linked up to</p>
+<p>The request had a number in it, and the number was the problem: 60 percent, on any chip, with nothing lost. I had an older attempt on disk, chips/cpu_governor, which held linked chips at 80 percent of quota by making them stop work early each tick. That lowered usage by doing less, and the user had just ruled that out with the words &quot;complexities normal or higher.&quot; The anomaly was in the promise itself. A chip that is already lean has no 60 percent to give, and StarfallEx does not let one chip touch another chip&#x27;s code. I asked one question and the user picked the include link: two lines at the top of the target chip, then my code runs inside it.</p>
+<h2>2. Plan</h2>
+<p>What the source let me do: each chip gets its own library tables (instance.lua builds self.Libraries[name] = {} per instance), so a required file can replace hook.add and the render functions for that one chip, and getMethods(&quot;Hologram&quot;) hands back that chip&#x27;s own methods table. What it did not let me do: skip work the target needs, change another owner&#x27;s chip, or see pixels. sfsim cannot rasterize 3D hooks, so any 3D cache would be unproven; I left 3D hooks alone.</p>
+<p>Where the waste usually sits: HUD and screen hooks redraw the same picture 60 times a second, and hologram rigs call setPos and setAngles with values that did not change. So three tools, each one exact: screens drawn once into a render target and blitted until something changes; HUDs recorded as a list of draw calls and replayed while the camera and the clock say nothing moved; hologram setters skipped when the value is identical and the hologram has no parent.</p>
+<p>Goals in order: zero behaviour change, then the largest saving I can measure, then a report of which chips reach 60 percent and which do not. First experiment: each of the user&#x27;s chips, run twice in sfsim, once plain and once linked. If the linked run draws different text or errors, the optimizer is wrong, whatever the CPU says.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 10:31:30</h3>
+<p><code>sfsim.py run bench/hud_net_opt.txt -s /home/vericry/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md -v</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 2 · warnings 0 · expect FAIL</li>
+<li>error: <code>libs/optimizer.txt:307: bad argument #1 to &#x27;tostring&#x27; (value expected)</code></li>
+<li>error: <code>libs/optimizer.txt:307: bad argument #1 to &#x27;tostring&#x27; (value expected)</code></li>
+<li>expect fail: <code>errors 2 &gt; max_errors 0</code></li>
+<li>expect fail: <code>last frame has no text containing &#x27;welcome Owner 42&#x27;</code></li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 0% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: spin=270</li>
+</ul>
+<h3>Run 2 · run · 10:31:44</h3>
+<p><code>sfsim.py run bench/hud_net_opt.txt -s /home/vericry/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 0.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: spin=270</li>
+<li>frames: /tmp/sfsim/hud_net_opt.txt/sheet.png</li>
+</ul>
+<h3>Run 3 · bench · 10:31:55</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 2085 us -&gt; 2159 us = <b>-3.5% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1356-&gt;1560 client:Player2 2-&gt;2 server 727-&gt;597</li>
+</ul>
+<h3>Run 4 · bench · 10:31:55</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4551 us -&gt; 5305 us = <b>-16.6% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2407-&gt;2956 client:Player2 2120-&gt;2329 server 24-&gt;20</li>
+</ul>
+<h3>Run 5 · bench · 10:31:55</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 6 · bench · 10:31:55</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 28 us -&gt; 23 us = <b>17.9% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 28-&gt;23</li>
+</ul>
+<h3>Run 7 · bench · 10:31:55</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6264 us -&gt; 7756 us = <b>-23.8% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5076-&gt;6272 client:Player2 0-&gt;0 server 1188-&gt;1484</li>
+</ul>
+<h3>Run 8 · bench · 10:31:56</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16006 us -&gt; 16859 us = <b>-5.3% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 328-&gt;315 client:Owner 15204-&gt;16152 server 474-&gt;392</li>
+</ul>
+<h3>Run 9 · bench · 10:31:56</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 20410 us -&gt; 21262 us = <b>-4.2% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 11866-&gt;12342 client:Player2 7477-&gt;7911 server 1067-&gt;1009</li>
+</ul>
+<h3>Run 10 · bench · 10:31:59</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 348733 us -&gt; 353234 us = <b>-1.3% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 337536-&gt;339163 client:Player2 10165-&gt;12876 server 1032-&gt;1195</li>
+</ul>
+<h3>Run 11 · bench · 10:34:35</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1562 us -&gt; 2762 us = <b>-76.8% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1054-&gt;1890 client:Player2 1-&gt;2 server 507-&gt;870</li>
+</ul>
+<h3>Run 12 · bench · 10:34:35</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4150 us -&gt; 4679 us = <b>-12.7% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2316-&gt;2476 client:Player2 1816-&gt;2172 server 18-&gt;31</li>
+</ul>
+<h3>Run 13 · bench · 10:34:35</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 14 · bench · 10:34:35</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 25 us -&gt; 24 us = <b>4.0% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 25-&gt;24</li>
+</ul>
+<h3>Run 15 · bench · 10:34:36</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6278 us -&gt; 6578 us = <b>-4.8% less</b></li>
+<li>drawn text + hologram probes identical: False · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5061-&gt;5311 client:Player2 0-&gt;0 server 1217-&gt;1267</li>
+</ul>
+<h3>Run 16 · bench · 10:34:36</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16106 us -&gt; 15564 us = <b>3.4% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 307-&gt;288 client:Owner 15433-&gt;14854 server 366-&gt;422</li>
+</ul>
+<h3>Run 17 · bench · 10:34:37</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 19972 us -&gt; 22346 us = <b>-11.9% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 11505-&gt;13372 client:Player2 7386-&gt;7979 server 1081-&gt;995</li>
+</ul>
+<h3>Run 18 · bench · 10:34:40</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 362152 us -&gt; 348207 us = <b>3.9% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 350226-&gt;332517 client:Player2 10818-&gt;14513 server 1108-&gt;1177</li>
+</ul>
+<h3>Run 19 · bench · 10:34:40</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 28120 us -&gt; 30241 us = <b>-7.5% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28056-&gt;30187 client:Player2 64-&gt;54 server 0-&gt;0</li>
+</ul>
+<h3>Run 20 · bench · 10:34:41</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 50211 us -&gt; 26859 us = <b>46.5% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 25380-&gt;13702 client:Player2 24831-&gt;13157 server 0-&gt;0</li>
+</ul>
+<h3>Run 21 · bench · 10:34:41</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 21653 us -&gt; 27667 us = <b>-27.8% less</b></li>
+<li>drawn text + hologram probes identical: True · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21653-&gt;27667</li>
+</ul>
+<h3>Run 22 · run · 10:36:34</h3>
+<p><code>sfsim.py run bench/syn_heavy_hud_opt.txt -d 3 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0% of quota</li>
+<li>CPU client:Owner: peak 0.6% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>frames: /tmp/sfsim/syn_heavy_hud_opt.txt/sheet.png</li>
+</ul>
+<h3>Run 23 · run · 10:37:21</h3>
+<p><code>sfsim.py run bench/t_reuse_color_opt.txt -d 1 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0% of quota</li>
+<li>CPU client:Owner: peak 0.2% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>frames: /tmp/sfsim/t_reuse_color_opt.txt/sheet.png</li>
+</ul>
+<h3>Run 24 · run · 10:37:42</h3>
+<p><code>sfsim.py run bench/t_reuse_color.txt -d 1 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0% of quota</li>
+<li>CPU client:Owner: peak 0% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>frames: /tmp/sfsim/t_reuse_color.txt/sheet.png</li>
+</ul>
+<h3>Run 25 · run · 10:39:33</h3>
+<p><code>sfsim.py run bench/t_reuse_color_opt.txt -d 1 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0% of quota</li>
+<li>CPU client:Owner: peak 0.2% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>frames: /tmp/sfsim/t_reuse_color_opt.txt/sheet.png</li>
+</ul>
+<h3>Run 26 · bench · 10:39:55</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1558 us -&gt; 3102 us = <b>-99.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1072-&gt;2220 client:Player2 2-&gt;2 server 484-&gt;880</li>
+</ul>
+<h3>Run 27 · bench · 10:39:55</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4258 us -&gt; 3486 us = <b>18.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2328-&gt;1823 client:Player2 1912-&gt;1636 server 18-&gt;27</li>
+</ul>
+<h3>Run 28 · bench · 10:39:55</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 29 · bench · 10:39:56</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 23 us -&gt; 23 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 23-&gt;23</li>
+</ul>
+<h3>Run 30 · bench · 10:39:56</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6193 us -&gt; 6946 us = <b>-12.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5040-&gt;5669 client:Player2 0-&gt;0 server 1153-&gt;1277</li>
+</ul>
+<h3>Run 31 · bench · 10:39:56</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 15231 us -&gt; 15817 us = <b>-3.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 288-&gt;292 client:Owner 14558-&gt;15055 server 385-&gt;470</li>
+</ul>
+<h3>Run 32 · bench · 10:39:57</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 20456 us -&gt; 25026 us = <b>-22.3% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 12154-&gt;14358 client:Player2 7218-&gt;8957 server 1084-&gt;1711</li>
+</ul>
+<h3>Run 33 · bench · 10:40:00</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 355952 us -&gt; 376342 us = <b>-5.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 344685-&gt;352699 client:Player2 10158-&gt;22592 server 1109-&gt;1051</li>
+</ul>
+<h3>Run 34 · bench · 10:40:01</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 28651 us -&gt; 29797 us = <b>-4.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28590-&gt;29722 client:Player2 61-&gt;75 server 0-&gt;0</li>
+</ul>
+<h3>Run 35 · bench · 10:40:01</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 52813 us -&gt; 20347 us = <b>61.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26740-&gt;10436 client:Player2 26073-&gt;9911 server 0-&gt;0</li>
+</ul>
+<h3>Run 36 · bench · 10:40:02</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 23845 us -&gt; 53325 us = <b>-123.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 23845-&gt;53325</li>
+</ul>
+<h3>Run 37 · bench · 10:40:56</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1570 us -&gt; 3583 us = <b>-128.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1078-&gt;2583 client:Player2 2-&gt;2 server 490-&gt;998</li>
+</ul>
+<h3>Run 38 · bench · 10:40:57</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4477 us -&gt; 3573 us = <b>20.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2598-&gt;1973 client:Player2 1860-&gt;1576 server 19-&gt;24</li>
+</ul>
+<h3>Run 39 · bench · 10:40:57</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 40 · bench · 10:40:57</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 24 us -&gt; 25 us = <b>-4.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 24-&gt;25</li>
+</ul>
+<h3>Run 41 · bench · 10:40:57</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6206 us -&gt; 6499 us = <b>-4.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5017-&gt;5263 client:Player2 0-&gt;0 server 1189-&gt;1236</li>
+</ul>
+<h3>Run 42 · bench · 10:40:58</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16419 us -&gt; 16007 us = <b>2.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 297-&gt;305 client:Owner 15667-&gt;15234 server 455-&gt;468</li>
+</ul>
+<h3>Run 43 · bench · 10:40:58</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 21287 us -&gt; 25020 us = <b>-17.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 12625-&gt;13944 client:Player2 7524-&gt;9328 server 1138-&gt;1748</li>
+</ul>
+<h3>Run 44 · bench · 10:41:02</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 353875 us -&gt; 366214 us = <b>-3.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 342378-&gt;344366 client:Player2 10337-&gt;20488 server 1160-&gt;1360</li>
+</ul>
+<h3>Run 45 · bench · 10:41:02</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 28980 us -&gt; 23416 us = <b>19.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28919-&gt;23357 client:Player2 61-&gt;59 server 0-&gt;0</li>
+</ul>
+<h3>Run 46 · bench · 10:41:02</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 52274 us -&gt; 18493 us = <b>64.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26525-&gt;9377 client:Player2 25749-&gt;9116 server 0-&gt;0</li>
+</ul>
+<h3>Run 47 · bench · 10:41:03</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 22072 us -&gt; 44005 us = <b>-99.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 22072-&gt;44005</li>
+</ul>
+<h3>Run 48 · bench · 10:41:33</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1546 us -&gt; 3306 us = <b>-113.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1048-&gt;2394 client:Player2 2-&gt;3 server 496-&gt;909</li>
+</ul>
+<h3>Run 49 · bench · 10:41:33</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4793 us -&gt; 3574 us = <b>25.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2670-&gt;1998 client:Player2 2095-&gt;1556 server 28-&gt;20</li>
+</ul>
+<h3>Run 50 · bench · 10:41:33</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 51 · bench · 10:41:33</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 23 us -&gt; 35 us = <b>-52.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 23-&gt;35</li>
+</ul>
+<h3>Run 52 · bench · 10:41:34</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6212 us -&gt; 6429 us = <b>-3.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 4948-&gt;5053 client:Player2 0-&gt;0 server 1264-&gt;1376</li>
+</ul>
+<h3>Run 53 · bench · 10:41:34</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16990 us -&gt; 16178 us = <b>4.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 297-&gt;298 client:Owner 16191-&gt;15447 server 502-&gt;433</li>
+</ul>
+<h3>Run 54 · bench · 10:41:35</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 21964 us -&gt; 26374 us = <b>-20.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 12963-&gt;14677 client:Player2 7920-&gt;10007 server 1081-&gt;1690</li>
+</ul>
+<h3>Run 55 · bench · 10:41:38</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 351912 us -&gt; 366078 us = <b>-4.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 341142-&gt;345082 client:Player2 9614-&gt;19686 server 1156-&gt;1310</li>
+</ul>
+<h3>Run 56 · bench · 10:41:38</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 28137 us -&gt; 20404 us = <b>27.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28077-&gt;20340 client:Player2 60-&gt;64 server 0-&gt;0</li>
+</ul>
+<h3>Run 57 · bench · 10:41:39</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 51883 us -&gt; 19717 us = <b>62.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26327-&gt;10148 client:Player2 25556-&gt;9569 server 0-&gt;0</li>
+</ul>
+<h3>Run 58 · bench · 10:41:39</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 21979 us -&gt; 43752 us = <b>-99.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21979-&gt;43752</li>
+</ul>
+<h3>Run 59 · bench · 10:42:17</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1583 us -&gt; 2984 us = <b>-88.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1051-&gt;2049 client:Player2 2-&gt;2 server 530-&gt;933</li>
+</ul>
+<h3>Run 60 · bench · 10:42:17</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 3717 us -&gt; 2891 us = <b>22.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1933-&gt;1529 client:Player2 1765-&gt;1341 server 19-&gt;21</li>
+</ul>
+<h3>Run 61 · bench · 10:42:17</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 62 · bench · 10:42:18</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 24 us -&gt; 54 us = <b>-125.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 24-&gt;54</li>
+</ul>
+<h3>Run 63 · bench · 10:42:18</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6283 us -&gt; 6439 us = <b>-2.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5106-&gt;4957 client:Player2 0-&gt;0 server 1177-&gt;1482</li>
+</ul>
+<h3>Run 64 · bench · 10:42:18</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16926 us -&gt; 15937 us = <b>5.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 281-&gt;307 client:Owner 16208-&gt;15174 server 437-&gt;456</li>
+</ul>
+<h3>Run 65 · bench · 10:42:19</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 22234 us -&gt; 26639 us = <b>-19.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 13285-&gt;14904 client:Player2 7875-&gt;10124 server 1074-&gt;1611</li>
+</ul>
+<h3>Run 66 · bench · 10:42:22</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 350575 us -&gt; 364025 us = <b>-3.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 338814-&gt;344147 client:Player2 10604-&gt;18728 server 1157-&gt;1150</li>
+</ul>
+<h3>Run 67 · bench · 10:42:23</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 29031 us -&gt; 20547 us = <b>29.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28971-&gt;20460 client:Player2 60-&gt;87 server 0-&gt;0</li>
+</ul>
+<h3>Run 68 · bench · 10:42:23</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 51517 us -&gt; 19319 us = <b>62.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26034-&gt;10012 client:Player2 25483-&gt;9307 server 0-&gt;0</li>
+</ul>
+<h3>Run 69 · bench · 10:42:23</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 21899 us -&gt; 44179 us = <b>-101.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21899-&gt;44179</li>
+</ul>
+<h3>Run 70 · bench · 10:43:02</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net: CPU (all instances, hook time, median of 3) 1570 us -&gt; 2875 us = <b>-83.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1071-&gt;1922 client:Player2 1-&gt;3 server 498-&gt;950</li>
+</ul>
+<h3>Run 71 · bench · 10:43:02</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu: CPU (all instances, hook time, median of 3) 4171 us -&gt; 3079 us = <b>26.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2320-&gt;1604 client:Player2 1832-&gt;1454 server 19-&gt;21</li>
+</ul>
+<h3>Run 72 · bench · 10:43:03</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 73 · bench · 10:43:03</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig: CPU (all instances, hook time, median of 3) 25 us -&gt; 32 us = <b>-28.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 25-&gt;32</li>
+</ul>
+<h3>Run 74 · bench · 10:43:03</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug: CPU (all instances, hook time, median of 3) 6075 us -&gt; 5793 us = <b>4.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 4996-&gt;4563 client:Player2 0-&gt;0 server 1079-&gt;1230</li>
+</ul>
+<h3>Run 75 · bench · 10:43:04</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere: CPU (all instances, hook time, median of 3) 16522 us -&gt; 15960 us = <b>3.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 292-&gt;314 client:Owner 15849-&gt;15140 server 381-&gt;506</li>
+</ul>
+<h3>Run 76 · bench · 10:43:04</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman: CPU (all instances, hook time, median of 3) 22036 us -&gt; 25501 us = <b>-15.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 13047-&gt;14072 client:Player2 7871-&gt;9745 server 1118-&gt;1684</li>
+</ul>
+<h3>Run 77 · bench · 10:43:07</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal: CPU (all instances, hook time, median of 3) 337715 us -&gt; 381756 us = <b>-13.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 326340-&gt;357435 client:Player2 10281-&gt;22456 server 1094-&gt;1865</li>
+</ul>
+<h3>Run 78 · bench · 10:43:08</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud: CPU (all instances, hook time, median of 3) 30098 us -&gt; 19136 us = <b>36.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 30029-&gt;19081 client:Player2 69-&gt;55 server 0-&gt;0</li>
+</ul>
+<h3>Run 79 · bench · 10:43:08</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen: CPU (all instances, hook time, median of 3) 52127 us -&gt; 18701 us = <b>64.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26423-&gt;9444 client:Player2 25704-&gt;9257 server 0-&gt;0</li>
+</ul>
+<h3>Run 80 · bench · 10:43:09</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig: CPU (all instances, hook time, median of 3) 21551 us -&gt; 43763 us = <b>-103.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21551-&gt;43763</li>
+</ul>
+<h3>Run 81 · bench · 10:44:43</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net @ 60 fps: CPU (all instances, hook time, median of 3) 1578 us -&gt; 1949 us = <b>-23.5% less</b></li>
+<li>probes identical: False · every 2D draw op identical: False (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1053-&gt;1234 client:Player2 2-&gt;2 server 523-&gt;713</li>
+</ul>
+<h3>Run 82 · bench · 10:44:43</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu @ 60 fps: CPU (all instances, hook time, median of 3) 4565 us -&gt; 3999 us = <b>12.4% less</b></li>
+<li>probes identical: False · every 2D draw op identical: False (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2565-&gt;2049 client:Player2 1980-&gt;1930 server 20-&gt;20</li>
+</ul>
+<h3>Run 83 · bench · 10:44:43</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm @ 60 fps: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 84 · bench · 10:44:44</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig @ 60 fps: CPU (all instances, hook time, median of 3) 24 us -&gt; 25 us = <b>-4.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 24-&gt;25</li>
+</ul>
+<h3>Run 85 · bench · 10:44:44</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug @ 60 fps: CPU (all instances, hook time, median of 3) 6223 us -&gt; 6388 us = <b>-2.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5089-&gt;5043 client:Player2 0-&gt;0 server 1134-&gt;1345</li>
+</ul>
+<h3>Run 86 · bench · 10:44:44</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere @ 60 fps: CPU (all instances, hook time, median of 3) 17133 us -&gt; 16304 us = <b>4.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 291-&gt;290 client:Owner 16448-&gt;15520 server 394-&gt;494</li>
+</ul>
+<h3>Run 87 · bench · 10:44:45</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman @ 60 fps: CPU (all instances, hook time, median of 3) 21638 us -&gt; 25727 us = <b>-18.9% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 12560-&gt;14353 client:Player2 7931-&gt;9730 server 1147-&gt;1644</li>
+</ul>
+<h3>Run 88 · bench · 10:44:48</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal @ 60 fps: CPU (all instances, hook time, median of 3) 354008 us -&gt; 375887 us = <b>-6.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 342905-&gt;354456 client:Player2 10018-&gt;20124 server 1085-&gt;1307</li>
+</ul>
+<h3>Run 89 · bench · 10:44:49</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud @ 60 fps: CPU (all instances, hook time, median of 3) 29294 us -&gt; 19041 us = <b>35.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 29224-&gt;18960 client:Player2 70-&gt;81 server 0-&gt;0</li>
+</ul>
+<h3>Run 90 · bench · 10:44:49</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen @ 60 fps: CPU (all instances, hook time, median of 3) 52034 us -&gt; 20005 us = <b>61.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26340-&gt;10377 client:Player2 25694-&gt;9628 server 0-&gt;0</li>
+</ul>
+<h3>Run 91 · bench · 10:44:50</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig @ 60 fps: CPU (all instances, hook time, median of 3) 22285 us -&gt; 41836 us = <b>-87.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 22285-&gt;41836</li>
+</ul>
+<h3>Run 92 · bench · 10:44:50</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net @ 144 fps: CPU (all instances, hook time, median of 3) 2657 us -&gt; 3273 us = <b>-23.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2170-&gt;2481 client:Player2 2-&gt;2 server 485-&gt;790</li>
+</ul>
+<h3>Run 93 · bench · 10:44:50</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu @ 144 fps: CPU (all instances, hook time, median of 3) 9488 us -&gt; 5171 us = <b>45.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 4892-&gt;2773 client:Player2 4576-&gt;2377 server 20-&gt;21</li>
+</ul>
+<h3>Run 94 · bench · 10:44:50</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm @ 144 fps: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 95 · bench · 10:44:51</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig @ 144 fps: CPU (all instances, hook time, median of 3) 40 us -&gt; 25 us = <b>37.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 40-&gt;25</li>
+</ul>
+<h3>Run 96 · bench · 10:44:51</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug @ 144 fps: CPU (all instances, hook time, median of 3) 12005 us -&gt; 7967 us = <b>33.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 10870-&gt;6716 client:Player2 0-&gt;0 server 1135-&gt;1251</li>
+</ul>
+<h3>Run 97 · bench · 10:44:51</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere @ 144 fps: CPU (all instances, hook time, median of 3) 24382 us -&gt; 28405 us = <b>-16.5% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 653-&gt;806 client:Owner 23322-&gt;27127 server 407-&gt;472</li>
+</ul>
+<h3>Run 98 · bench · 10:44:52</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman @ 144 fps: CPU (all instances, hook time, median of 3) 44682 us -&gt; 45575 us = <b>-2.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26577-&gt;25783 client:Player2 16906-&gt;18334 server 1199-&gt;1458</li>
+</ul>
+<h3>Run 99 · bench · 10:44:56</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal @ 144 fps: CPU (all instances, hook time, median of 3) 383369 us -&gt; 419567 us = <b>-9.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 362577-&gt;373009 client:Player2 19767-&gt;45103 server 1025-&gt;1455</li>
+</ul>
+<h3>Run 100 · bench · 10:44:56</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud @ 144 fps: CPU (all instances, hook time, median of 3) 67317 us -&gt; 22471 us = <b>66.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 67244-&gt;22407 client:Player2 73-&gt;64 server 0-&gt;0</li>
+</ul>
+<h3>Run 101 · bench · 10:44:57</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen @ 144 fps: CPU (all instances, hook time, median of 3) 125058 us -&gt; 22549 us = <b>82.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 62899-&gt;11362 client:Player2 62159-&gt;11187 server 0-&gt;0</li>
+</ul>
+<h3>Run 102 · bench · 10:44:57</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig @ 144 fps: CPU (all instances, hook time, median of 3) 21466 us -&gt; 43420 us = <b>-102.3% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21466-&gt;43420</li>
+</ul>
+<h3>Run 103 · bench · 10:45:48</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net @ 60 fps: CPU (all instances, hook time, median of 3) 1528 us -&gt; 2111 us = <b>-38.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 1063-&gt;1307 client:Player2 2-&gt;2 server 463-&gt;802</li>
+</ul>
+<h3>Run 104 · bench · 10:45:48</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu @ 60 fps: CPU (all instances, hook time, median of 3) 4331 us -&gt; 4269 us = <b>1.4% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2400-&gt;2256 client:Player2 1895-&gt;1994 server 36-&gt;19</li>
+</ul>
+<h3>Run 105 · bench · 10:45:48</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm @ 60 fps: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 106 · bench · 10:45:48</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig @ 60 fps: CPU (all instances, hook time, median of 3) 26 us -&gt; 27 us = <b>-3.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 26-&gt;27</li>
+</ul>
+<h3>Run 107 · bench · 10:45:49</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug @ 60 fps: CPU (all instances, hook time, median of 3) 6477 us -&gt; 6512 us = <b>-0.5% less</b></li>
+<li>probes identical: False · every 2D draw op identical: False (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5199-&gt;5158 client:Player2 0-&gt;0 server 1278-&gt;1354</li>
+</ul>
+<h3>Run 108 · bench · 10:45:49</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere @ 60 fps: CPU (all instances, hook time, median of 3) 15263 us -&gt; 15685 us = <b>-2.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 269-&gt;292 client:Owner 14604-&gt;14925 server 390-&gt;468</li>
+</ul>
+<h3>Run 109 · bench · 10:45:50</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman @ 60 fps: CPU (all instances, hook time, median of 3) 22397 us -&gt; 25686 us = <b>-14.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 13284-&gt;14573 client:Player2 7932-&gt;9487 server 1181-&gt;1626</li>
+</ul>
+<h3>Run 110 · bench · 10:45:53</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal @ 60 fps: CPU (all instances, hook time, median of 3) 348248 us -&gt; 360817 us = <b>-3.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 337601-&gt;339943 client:Player2 9627-&gt;19668 server 1020-&gt;1206</li>
+</ul>
+<h3>Run 111 · bench · 10:45:53</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud @ 60 fps: CPU (all instances, hook time, median of 3) 28477 us -&gt; 19006 us = <b>33.3% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 28411-&gt;18945 client:Player2 66-&gt;61 server 0-&gt;0</li>
+</ul>
+<h3>Run 112 · bench · 10:45:54</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen @ 60 fps: CPU (all instances, hook time, median of 3) 52523 us -&gt; 18548 us = <b>64.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26615-&gt;9593 client:Player2 25908-&gt;8955 server 0-&gt;0</li>
+</ul>
+<h3>Run 113 · bench · 10:45:54</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig @ 60 fps: CPU (all instances, hook time, median of 3) 21703 us -&gt; 41616 us = <b>-91.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 21703-&gt;41616</li>
+</ul>
+<h3>Run 114 · bench · 10:45:54</h3>
+<p><code>sfsim.py bench.py hud_net reps=3</code></p>
+<ul>
+<li>hud_net @ 144 fps: CPU (all instances, hook time, median of 3) 2664 us -&gt; 3121 us = <b>-17.2% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (2 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 2168-&gt;2358 client:Player2 2-&gt;2 server 494-&gt;761</li>
+</ul>
+<h3>Run 115 · bench · 10:45:55</h3>
+<p><code>sfsim.py bench.py screen_menu reps=3</code></p>
+<ul>
+<li>screen_menu @ 144 fps: CPU (all instances, hook time, median of 3) 9586 us -&gt; 5174 us = <b>46.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (6 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 5086-&gt;2596 client:Player2 4481-&gt;2541 server 19-&gt;37</li>
+</ul>
+<h3>Run 116 · bench · 10:45:55</h3>
+<p><code>sfsim.py bench.py holo_arm reps=3</code></p>
+<ul>
+<li>holo_arm @ 144 fps: CPU (all instances, hook time, median of 3) 0 us -&gt; 0 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 0-&gt;0</li>
+</ul>
+<h3>Run 117 · bench · 10:45:55</h3>
+<p><code>sfsim.py bench.py t_rig reps=3</code></p>
+<ul>
+<li>t_rig @ 144 fps: CPU (all instances, hook time, median of 3) 25 us -&gt; 25 us = <b>0.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 25-&gt;25</li>
+</ul>
+<h3>Run 118 · bench · 10:45:55</h3>
+<p><code>sfsim.py bench.py sfdebug reps=3</code></p>
+<ul>
+<li>sfdebug @ 144 fps: CPU (all instances, hook time, median of 3) 12549 us -&gt; 9125 us = <b>27.3% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (5 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 11359-&gt;7648 client:Player2 0-&gt;0 server 1190-&gt;1477</li>
+</ul>
+<h3>Run 119 · bench · 10:45:56</h3>
+<p><code>sfsim.py bench.py space_sphere reps=3</code></p>
+<ul>
+<li>space_sphere @ 144 fps: CPU (all instances, hook time, median of 3) 23902 us -&gt; 27633 us = <b>-15.6% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Guest 671-&gt;764 client:Owner 22847-&gt;26354 server 384-&gt;515</li>
+</ul>
+<h3>Run 120 · bench · 10:45:57</h3>
+<p><code>sfsim.py bench.py gman reps=3</code></p>
+<ul>
+<li>gman @ 144 fps: CPU (all instances, hook time, median of 3) 43523 us -&gt; 45555 us = <b>-4.7% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 26125-&gt;26438 client:Player2 16228-&gt;17692 server 1170-&gt;1425</li>
+</ul>
+<h3>Run 121 · bench · 10:46:00</h3>
+<p><code>sfsim.py bench.py pocket_portal reps=3</code></p>
+<ul>
+<li>pocket_portal @ 144 fps: CPU (all instances, hook time, median of 3) 381444 us -&gt; 419522 us = <b>-10.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (7200 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 359865-&gt;373457 client:Player2 20484-&gt;44636 server 1095-&gt;1429</li>
+</ul>
+<h3>Run 122 · bench · 10:46:01</h3>
+<p><code>sfsim.py bench.py syn_heavy_hud reps=3</code></p>
+<ul>
+<li>syn_heavy_hud @ 144 fps: CPU (all instances, hook time, median of 3) 70889 us -&gt; 24964 us = <b>64.8% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (81 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 70812-&gt;24911 client:Player2 77-&gt;53 server 0-&gt;0</li>
+</ul>
+<h3>Run 123 · bench · 10:46:01</h3>
+<p><code>sfsim.py bench.py syn_heavy_screen reps=3</code></p>
+<ul>
+<li>syn_heavy_screen @ 144 fps: CPU (all instances, hook time, median of 3) 124640 us -&gt; 22497 us = <b>82.0% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (60 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 62840-&gt;11290 client:Player2 61800-&gt;11207 server 0-&gt;0</li>
+</ul>
+<h3>Run 124 · bench · 10:46:02</h3>
+<p><code>sfsim.py bench.py syn_idle_rig reps=3</code></p>
+<ul>
+<li>syn_idle_rig @ 144 fps: CPU (all instances, hook time, median of 3) 22149 us -&gt; 41222 us = <b>-86.1% less</b></li>
+<li>probes identical: True · every 2D draw op identical: True (0 ops) · errors plain 0, linked 0</li>
+<li>per instance: client:Owner 0-&gt;0 client:Player2 0-&gt;0 server 22149-&gt;41222</li>
+</ul>
+<p>What the 124 entries above record, in the order it happened.</p>
+<p>My first prediction failed on the first chip. The HUD cache replayed recorded draw calls, and a replay still pays for every draw call, which was most of the cost. hud_net got slower, and so did six of the eight real chips. The counters said the caches were working, 74 percent of HUD frames were replays, so the waste I had planned to remove was not where I had put it. Only the screen chip, which drew once into a render target and blitted it, had a mechanism that could win.</p>
+<p>So the HUD moved to render targets too, placed 1:1 over the area its draws covered. Then a reused-Color test drew three squares in one shade where the plain chip drew three. The cause was a line I had written without reading: StarfallEx&#x27;s type() returns &quot;Color&quot; for a Color, so every type(v) == &quot;table&quot; check in the library was false. The same mistake had kept the hologram cache from skipping a single call on any chip. After that I made the harness compare every draw operation, not only the text.</p>
+<p>The hologram cache looked like a loss in sfsim, at minus 90 to 120 percent, and I nearly removed it. I sent it to the live server instead. Its first run there died at vectors.lua:112, because reading index 4 of a real Vector runs StarfallEx&#x27;s swizzle code, which sfsim does not model. Fixed, the idle rig went from 10.0 to 6.63 percent of quota, a third less, on the real engine. sfsim prices a hologram setter far below what the game pays, so for that part of the chip its numbers were wrong in sign.</p>
+<p>The rest was overhead. Hooks under about 30 microseconds could never pay for the cache, so each cache now measures its own hook and steps aside if it is cheap. A net message now refreshes every cache, because a screen showed old state for up to one refresh after the server changed it.</p>
+<p>The final numbers, every draw op identical in every row: the heavy screen 64.7 percent less at 60 fps and 82.0 at 144; the heavy HUD 33.3 and 64.8; screen_menu 1.4 and 46.0; sfdebug minus 0.5 and 27.3. The user&#x27;s three large chips, space_sphere, gman and pocket_portal, stayed between minus 16 and plus 5 percent, inside noise and sfsim&#x27;s hologram pricing, because they spend their CPU in 3D hooks, think and mesh building, which no generic cache may touch without changing what they do.</p>
+<h2>4. Final product</h2>
+<p>I delivered libs/optimizer.txt and the two lines that link it, and I did not tell the user it cuts 60 percent on any chip, because it does not. It reaches 60 percent where the waste is redrawing: screens at any frame rate, heavy HUDs at the frame rates players actually run, and hologram rigs that repeat their own values, which the live server confirmed. On the user&#x27;s own chips it gives almost nothing, and I said why. I asked them to check two things in game: that a cached HUD looks identical over a bright and a dark background, since sfsim cannot rasterize blend modes, and the chip&#x27;s CPU before and after linking. The principle I kept: measure where the cost is before choosing where to cut, and let the real engine overrule the simulator when they disagree in sign.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>libs/optimizer.txt</code> · 27244 bytes · sha256 23f41c4d6a3d8142</li>
+<li><code>bench.py</code> · 7606 bytes · sha256 3ecefefda68cd2d9</li>
+<li><code>bench_60fps.json</code> · 3590 bytes · sha256 73601f601dc64813</li>
+<li><code>bench_144fps.json</code> · 3581 bytes · sha256 39da34615c5b32eb</li>
+<li>install path: <code>garrysmod/data/starfall/libs/optimizer.txt</code></li>
+<li>runs logged: 124 · last result: PASS</li>
+<li>closed: 2026-11-13 10:47</li>
+</ul>

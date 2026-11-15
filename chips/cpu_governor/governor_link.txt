@@ -1,0 +1,25 @@
+--@name CPU Governor link (snippet)
+--@author vericry
+--@shared
+
+-- Paste this block near the top of any chip you want the CPU Governor to control, then make the
+-- chip's heavy loop stop for the tick once cpuUsed() reaches GOV.budget (see the example at the bottom).
+-- Work that can't be cut off by time can scale itself by GOV.fraction instead (budget / quota, 0..0.8).
+
+local GOV_TRUST_ANY = false   -- accept budgets from a governor owned by someone else
+local GOV = { budget = cpuMax() * 0.05, fraction = 0.05 }
+hook.add("remote", "cpugov", function(sender, ply, cmd, budget, fraction)
+    if ply ~= owner() and not GOV_TRUST_ANY then return end
+    if cmd == "cpugov_ping" then return "cpugov_ack", chip(), owner() end
+    if cmd == "cpugov_budget" and type(budget) == "number" then
+        GOV.budget, GOV.fraction = budget, fraction
+    end
+end)
+
+-- Example: a loop that does as much work as its budget allows each tick.
+local done = 0
+hook.add("think", "govlink_example", function()
+    while cpuUsed() < GOV.budget do
+        done = done + 1   -- replace with one small unit of your chip's work
+    end
+end)

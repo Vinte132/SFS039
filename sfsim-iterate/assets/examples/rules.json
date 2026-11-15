@@ -1,0 +1,7 @@
+{"duration": 1, "players": 2, "capture": false,
+ "data_files": {"rules/old.json": "{\"n\": 41}"},
+ "http": {"example.com/motd.json": {"body": "hello", "code": 200}},
+ "expect": {"max_errors": 0, "max_warnings": 1,
+  "print_contains": ["http\t200\thello", "This function is admin only", "The emitsound burst limit has been exceeded.",
+                     "Couldn't open file for writing.", "saved\t{\"n\":42", "Permission file.read: This function can only be used on the player's own chip"],
+  "asserts": ["files['rules/save.json'] ~= nil"]}}

@@ -1,0 +1,581 @@
+--@name Infinite Space Sphere
+--@author v
+--@shared
+
+--[[
+    INFINITE SPACE SPHERE  (build version: toolgun + physgun, no admin rights needed)
+    A glowing hologram sphere. Step inside and you stand on foot in deep space:
+    a starfield all around you, a glowing grid floor, drifting dust. Walk, run,
+    jump, and use your toolgun and physgun as normal. Spawned props stay there.
+
+    HOW TO USE
+      * Spawn the chip. The sphere sits on top of it.
+      * Anyone: press E on the sphere to go in.
+      * Inside: normal GMod movement and weapons (toolgun, physgun, spawn menu).
+      * To go out: press E on the white ring in the middle of the floor.
+        Dying or noclipping out of the space also takes you out.
+
+    HOW IT WORKS
+      * The server finds free air under the sky above the chip and lays a hidden,
+        invisible floor there: 3 x 3 plates (about 4550 x 4550 units, or 2280 x 2280
+        on small maps), with invisible walls 190 units high at the edges.
+        A faint line on the floor marks the edge.
+      * The seat in the sphere carries you up and sets you down; no admin rights needed.
+      * Only players inside draw the space (HUD connected); the map is covered,
+        but players, props and tool effects draw as normal.
+      * Floor parts can't be grabbed with the physgun; missing parts rebuild themselves.
+      * Props: 21 floor/wall parts + 2 seats. Server holograms: 2.
+]]
+
+local OWNER, CHIP = owner(), chip()
+local CFG = {
+    hover = 40,             -- sphere height above the chip (u)
+    sphereRadius = 60,      -- outside sphere radius (u)
+    wallHeight = 190,       -- invisible edge walls (u)
+    grid = 128,             -- grid cell (u)
+    gridRadius = 1600,      -- grid is drawn this far around you
+    stars = 420,
+    dust = 30,              -- drifting dust motes
+    colors = {
+        space = Color(3, 4, 14),
+        grid = Color(70, 140, 255),
+        star = Color(255, 255, 255),
+        ring = Color(230, 240, 255),
+        edge = Color(120, 170, 255, 120),
+        portal = Color(10, 14, 40),
+    },
+}
+
+local SEAT_MODEL = "models/hunter/blocks/cube1x1x1.mdl"
+-- floor layouts, biggest first: 3 x 3 plates of size `tile`, walls of plate 4 x (tile)
+local LAYOUTS = {
+    { tile = 1518, floor = "models/hunter/plates/plate32x32.mdl", wall = "models/hunter/plates/plate4x32.mdl" },
+    { tile = 759,  floor = "models/hunter/plates/plate16x16.mdl", wall = "models/hunter/plates/plate4x16.mdl" },
+}
+local function basePos() return CHIP:getPos() + Vector(0, 0, CFG.hover) end
+
+-- ====================================================================
+if SERVER then
+    local SITE, HALF = nil, 0           -- floor center (top surface) and half width
+    local INSIDE = {}                   -- ply -> grace end time
+    local SEATS = {}                    -- portal / exit
+    local PARTS = {}                    -- { model, pos, ang, ent }
+    local FERRY = {}                    -- seat -> true while it carries someone
+    local WARNED = false                -- spawn failure already reported
+
+    local function protect(p, invisible)
+        if invisible then
+            pcall(p.setColor, p, Color(255, 255, 255, 0))
+            pcall(p.setRenderMode, p, RENDERMODE.TRANSALPHA or 4)
+        end
+        pcall(p.setDrawShadow, p, false)
+        pcall(p.disablePhysgun, p, true)
+        pcall(p.setUnbreakable, p, true)
+    end
+
+    -- spawn queue: one prop at a time, inside the prop spawn rate
+    local Q = {}
+    timer.create("ss_spawn", 0.25, 0, function()
+        local job = Q[1]
+        if not job then return end
+        local okc, can = pcall(prop.canSpawn)
+        if okc and not can then return end
+        table.remove(Q, 1)
+        local ok, err = pcall(job)
+        if not ok then print("[space sphere] spawn failed: " .. tostring(err)) end
+    end)
+
+    local function spawnPart(part)
+        Q[#Q + 1] = function()
+            local ok, p = pcall(prop.create, part.pos, part.ang, part.model, true)
+            if ok and p then protect(p, true) part.ent = p
+            elseif not WARNED then
+                WARNED = true
+                print("[space sphere] could not spawn a floor part (prop limit or permission); retrying every 5 s")
+            end
+            part.queued = false
+        end
+        part.queued = true
+    end
+    local function spawnSeat(key, pos)
+        Q[#Q + 1] = function()
+            local ok, st = pcall(prop.createSeat, pos, Angle(), SEAT_MODEL, true)
+            if ok and st then protect(st, true) SEATS[key] = st
+            else print("[space sphere] could not create seat: " .. tostring(st)) end
+        end
+    end
+
+    -- does a floor of half width `ext` (plus clearance) fit at p?
+    local function fits(p, ext)
+        local h = CFG.wallHeight + 160
+        local ok, tr = pcall(trace.hull, p + Vector(0, 0, h / 2 + 10), p + Vector(0, 0, h / 2 + 10.5),
+            Vector(-ext, -ext, -h / 2 - 20), Vector(ext, ext, h / 2), { CHIP }, MASK.SOLID)
+        return ok and tr and not tr.Hit and not tr.StartSolid
+    end
+
+    -- search upward from the chip for free air under the sky; biggest layout first
+    local COLUMNS = { { 0, 0 }, { 3000, 0 }, { -3000, 0 }, { 0, 3000 }, { 0, -3000 }, { 6000, 0 }, { -6000, 0 }, { 0, 6000 }, { 0, -6000 } }
+    local function search()
+        local base = CHIP:getPos()
+        -- pass 1 wants open sky above; pass 2 takes any free air (no sky found)
+        for pass = 1, 2 do
+        for _, L in ipairs(LAYOUTS) do
+            local ext = L.tile * 1.5 + 40
+            for _, c in ipairs(COLUMNS) do
+                local b = base + Vector(c[1], c[2], 40)
+                local ok, up = pcall(trace.line, b, b + Vector(0, 0, 32000), { CHIP }, MASK.SOLID_BRUSHONLY)
+                -- skip columns that start in a wall; in pass 1 also those under a roof
+                if ok and up and not up.StartSolid and (pass == 2 or not (up.Hit and up.HitSky == false)) then
+                    local ceil = up.Hit and up.HitPos.z or base.z + 6000
+                    local z = ceil - CFG.wallHeight - 220
+                    while z > base.z + 500 do
+                        local p = Vector(math.floor(b.x), math.floor(b.y), math.floor(z))
+                        if fits(p, ext) then return p, L end
+                        z = z - 300
+                        coroutine.yield()
+                    end
+                end
+                coroutine.yield()
+            end
+        end
+        end
+        print("[space sphere] no free space under the sky; using the small floor 3000 units above the chip")
+        return base + Vector(0, 0, 3000), LAYOUTS[#LAYOUTS]
+    end
+
+    local function sendState(ply, inside)
+        net.start("ss_state")
+        net.writeBool(inside)
+        net.writeVector(SITE or Vector())
+        net.writeFloat(HALF)
+        net.send(ply)
+    end
+
+    local function build(p, L)
+        SITE, HALF = p, L.tile * 1.5
+        local t = L.tile
+        for i = -1, 1 do
+            for j = -1, 1 do
+                PARTS[#PARTS + 1] = { model = L.floor, pos = SITE + Vector(i * t, j * t, -1.5), ang = Angle() }
+            end
+        end
+        local e, wz = HALF + 2, CFG.wallHeight / 2
+        for i = -1, 1 do       -- plate4xN: long axis = local y, short (190) = local x -> stood up
+            PARTS[#PARTS + 1] = { model = L.wall, pos = SITE + Vector(i * t, e, wz), ang = Angle(90, 90, 0) }
+            PARTS[#PARTS + 1] = { model = L.wall, pos = SITE + Vector(i * t, -e, wz), ang = Angle(90, 90, 0) }
+            PARTS[#PARTS + 1] = { model = L.wall, pos = SITE + Vector(e, i * t, wz), ang = Angle(90, 0, 0) }
+            PARTS[#PARTS + 1] = { model = L.wall, pos = SITE + Vector(-e, i * t, wz), ang = Angle(90, 0, 0) }
+        end
+        for _, part in ipairs(PARTS) do spawnPart(part) end
+        spawnSeat("portal", basePos() - Vector(0, 0, 20))
+        spawnSeat("exit", SITE + Vector(0, 0, 26))
+        print(string.format("[space sphere] space ready at %d %d %d (%d x %d)", math.floor(SITE.x), math.floor(SITE.y), math.floor(SITE.z), HALF * 2, HALF * 2))
+    end
+
+    local co = coroutine.create(function() build(search()) end)
+    timer.create("ss_search", 0.05, 0, function()
+        local ok, err = pcall(coroutine.resume, co)
+        if not ok then print("[space sphere] search failed: " .. tostring(err)) end
+        if not ok or coroutine.status(co) == "dead" then timer.remove("ss_search") end
+    end)
+
+    -- rebuild floor parts someone removed
+    timer.create("ss_heal", 5, 0, function()
+        for _, part in ipairs(PARTS) do
+            if not part.queued and not (part.ent and isValid(part.ent)) then spawnPart(part) end
+        end
+    end)
+
+    -- the sphere: an opaque dark core and a glowing shell
+    local R = CFG.sphereRadius
+    local core = hologram.create(basePos(), Angle(), "models/holograms/hq_sphere.mdl", Vector(1, 1, 1) * (R - 2) / 6)
+    if core then
+        core:setMaterial("models/debug/debugwhite")
+        core:setColor(CFG.colors.portal)
+        core:setParent(CHIP)
+    end
+    local shell = hologram.create(basePos(), Angle(), "models/holograms/hq_sphere.mdl", Vector(1, 1, 1) * R / 6)
+    if shell then
+        shell:setMaterial("models/props_combine/portalball001_sheet")
+        shell:setParent(CHIP)
+    end
+
+    -- carry a seated player: move the seat, set them down, send the seat home
+    local function homeOf(seat)
+        if seat == SEATS.portal then return basePos() - Vector(0, 0, 20) end
+        return SITE + Vector(0, 0, 26)
+    end
+    local function ferry(ply, seat, dest)
+        if not (seat and isValid(seat) and ply:inVehicle()) or FERRY[seat] then return false end
+        FERRY[seat] = true
+        pcall(seat.setPos, seat, dest)
+        timer.simple(0.15, function() if isValid(seat) then pcall(seat.ejectDriver, seat) end end)
+        timer.simple(0.5, function()
+            FERRY[seat] = nil
+            if isValid(seat) then pcall(seat.setPos, seat, homeOf(seat)) end
+        end)
+        return true
+    end
+
+    -- keep the portal seat inside the sphere when someone moves the chip
+    timer.create("ss_follow", 1, 0, function()
+        local st = SEATS.portal
+        if not (st and isValid(st)) or FERRY[st] then return end
+        local okd, drv = pcall(st.getDriver, st)
+        if okd and isValid(drv) then return end
+        local home = homeOf(st)
+        if st:getPos():getDistance(home) > 4 then pcall(st.setPos, st, home) end
+    end)
+
+    local function enter(ply, seat)
+        if not SITE then print("[space sphere] the space is still being built, try again in a moment") return end
+        if not ferry(ply, seat, SITE + Vector(0, -260, 30)) then return end
+        INSIDE[ply] = timer.curtime() + 2           -- grace: skip the position check while landing
+        pcall(enableHud, ply, true)                 -- allowed: they sit in the owner's seat
+        sendState(ply, true)
+    end
+
+    local function leave(ply, seat)
+        if seat and not ferry(ply, seat, CHIP:getPos() + Vector(CFG.sphereRadius + 50, 0, 30)) then return end
+        INSIDE[ply] = nil
+        if isValid(ply) then
+            pcall(sendState, ply, false)
+            pcall(enableHud, ply, false)
+        end
+    end
+    SS_DEBUG_ENTER = function(ply)                  -- sfsim test hook: no seats in the sim
+        if not SITE then return end
+        INSIDE[ply] = timer.curtime() + 2
+        pcall(enableHud, ply, true)
+        sendState(ply, true)
+    end
+
+    hook.add("PlayerEnteredVehicle", "ss_seat", function(ply, veh)
+        if veh == SEATS.portal then
+            enter(ply, veh)
+        elseif veh == SEATS.exit and INSIDE[ply] then
+            leave(ply, veh)
+        end
+    end)
+
+    -- players who died, noclipped or fell out of the space leave it
+    timer.create("ss_watch", 0.5, 0, function()
+        if not SITE then return end
+        local now = timer.curtime()
+        for ply, grace in pairs(INSIDE) do
+            if not isValid(ply) then
+                INSIDE[ply] = nil
+            elseif now > grace and not ply:inVehicle() then
+                local p = ply:getPos()
+                local dx, dy, dz = math.abs(p.x - SITE.x), math.abs(p.y - SITE.y), p.z - SITE.z
+                if dx > HALF + 300 or dy > HALF + 300 or dz < -200 or dz > 4000 then leave(ply) end
+            end
+        end
+    end)
+
+    hook.add("ClientInitialized", "ss_init", function(ply)
+        if INSIDE[ply] then sendState(ply, true) end
+    end)
+    hook.add("Removed", "ss_clean", function()
+        for ply in pairs(INSIDE) do if isValid(ply) then pcall(enableHud, ply, false) end end
+    end)
+    return
+end
+
+-- ====================================================================
+-- CLIENT. Players inside draw the space; stars, grid and ring are baked meshes.
+local ME = player()
+local INSIDE, SITE, HALF = false, Vector(), 0
+local C = CFG.colors
+local matWhite = material.load("vgui/white")
+local matStar = material.load("sprites/light_glow02_add")
+local font = render.createFont("Roboto", 22, 500, true)
+
+local SKY_R = 120           -- sky sphere radius around the eye (drawn without depth)
+local DCELL = 512           -- dust repeat cube (u)
+
+pcall(setupPermissionRequest, { "mesh", "material.create" }, "Draw the space as 3 meshes (fast).", true)
+local function perm(p)
+    if ME == OWNER then return true end
+    local ok, a = pcall(hasPermission, p)
+    return ok and a
+end
+
+-- ---- star / scene data ----------------------------------------------------
+local STARS = {}
+for i = 1, CFG.stars do
+    local z = math.rand(-0.35, 1)
+    local a = math.rand(0, math.pi * 2)
+    local r = math.sqrt(1 - z * z)
+    local t = math.rand(0, 1)
+    STARS[i] = {
+        Vector(r * math.cos(a), r * math.sin(a), z),
+        math.rand(0.35, 1.2) * (math.random() < 0.05 and 2.2 or 1),
+        Color(200 + 55 * t, 210 + 45 * t, 255, math.random(140, 255)),
+    }
+end
+local NEBULA = {
+    { Vector(0.7, 0.3, 0.45):getNormalized(), 60, Color(120, 40, 200, 70) },
+    { Vector(-0.5, 0.8, 0.25):getNormalized(), 80, Color(30, 90, 220, 60) },
+    { Vector(-0.6, -0.6, 0.6):getNormalized(), 45, Color(220, 60, 120, 50) },
+}
+local PLANETS = {
+    { Vector(0.4, -0.85, 0.35):getNormalized(), 14, Color(255, 170, 90) },
+    { Vector(-0.9, 0.1, 0.18):getNormalized(), 6, Color(140, 200, 255) },
+}
+local DUST = {}
+for i = 1, CFG.dust do DUST[i] = Vector(math.rand(0, DCELL), math.rand(0, DCELL), math.rand(0, DCELL)) end
+
+-- ---- mesh building ----------------------------------------------------------
+local matGlow
+local function makeMaterial()
+    local ok, m = pcall(material.create, "UnlitGeneric")
+    if not ok or not m then return nil end
+    m:setTexture("$basetexture", "sprites/light_glow02")
+    m:setInt("$flags", 128 + 16 + 32 + 8192)          -- additive, vertexcolor, vertexalpha, nocull
+    return m
+end
+
+local function quad(V, a, b, c, d, col, full)
+    local u0, u1 = full and 0 or 0.5, full and 1 or 0.5
+    V[#V + 1] = { pos = a, u = u0, v = u0, color = col }
+    V[#V + 1] = { pos = b, u = u1, v = u0, color = col }
+    V[#V + 1] = { pos = c, u = u1, v = u1, color = col }
+    V[#V + 1] = { pos = a, u = u0, v = u0, color = col }
+    V[#V + 1] = { pos = c, u = u1, v = u1, color = col }
+    V[#V + 1] = { pos = d, u = u0, v = u1, color = col }
+end
+-- billboard facing the sphere center at direction dir, distance R
+local function skyQuad(V, dir, R, s, col)
+    local side = math.abs(dir.z) > 0.95 and Vector(1, 0, 0) or Vector(0, 0, 1)
+    local t1 = dir:cross(side):getNormalized() * s
+    local t2 = dir:cross(t1):getNormalized() * s
+    local c = dir * R
+    quad(V, c - t1 - t2, c + t1 - t2, c + t1 + t2, c - t1 + t2, col, true)
+end
+-- thin floor strip from p to q, alpha fading by distance to origin
+local function strip(V, p, q, w, R)
+    local d = (q - p):getNormalized()
+    local n = Vector(-d.y, d.x, 0) * w
+    local function col(pt)
+        local a = math.max(0, 1 - pt:getLength() / R)
+        return Color(C.grid.r, C.grid.g, C.grid.b, 255 * a * a)
+    end
+    local cp, cq = col(p), col(q)
+    V[#V + 1] = { pos = p - n, u = 0.5, v = 0.5, color = cp }
+    V[#V + 1] = { pos = q - n, u = 0.5, v = 0.5, color = cq }
+    V[#V + 1] = { pos = q + n, u = 0.5, v = 0.5, color = cq }
+    V[#V + 1] = { pos = p - n, u = 0.5, v = 0.5, color = cp }
+    V[#V + 1] = { pos = q + n, u = 0.5, v = 0.5, color = cq }
+    V[#V + 1] = { pos = p + n, u = 0.5, v = 0.5, color = cp }
+end
+
+local MESH = { state = "none" }        -- none / building / ready / failed
+
+local function buildMeshes()
+    local V = {}
+    for _, n in ipairs(NEBULA) do skyQuad(V, n[1], SKY_R - 10, n[2], n[3]) end
+    for i = 1, #STARS do
+        local s = STARS[i]
+        skyQuad(V, s[1], SKY_R - 4, s[2], s[3])
+        if i % 60 == 0 then coroutine.yield() end
+    end
+    MESH.sky = mesh.createFromTable(V, true)
+    coroutine.yield()
+
+    V = {}
+    local g, R = CFG.grid, CFG.gridRadius
+    local n = math.floor(R / g)
+    for k = -n, n do
+        for s = -n, n - 1 do
+            strip(V, Vector(k * g, s * g, 0), Vector(k * g, (s + 1) * g, 0), 1.5, R)
+            strip(V, Vector(s * g, k * g, 0), Vector((s + 1) * g, k * g, 0), 1.5, R)
+        end
+        coroutine.yield()
+    end
+    MESH.grid = mesh.createFromTable(V, true)
+    coroutine.yield()
+
+    V = {}
+    for i = 0, 47 do
+        local a0, a1 = i / 48 * math.pi * 2, (i + 1) / 48 * math.pi * 2
+        local r0, r1 = 36, 44
+        local c0, s0, c1, s1 = math.cos(a0), math.sin(a0), math.cos(a1), math.sin(a1)
+        quad(V, Vector(c0 * r0, s0 * r0, 1), Vector(c1 * r0, s1 * r0, 1), Vector(c1 * r1, s1 * r1, 1), Vector(c0 * r1, s0 * r1, 1), C.ring, false)
+    end
+    MESH.ring = mesh.createFromTable(V, true)
+end
+
+local function startBuild()
+    if MESH.state ~= "none" then return end
+    if not (perm("mesh") and perm("material.create")) then MESH.state = "failed" return end
+    matGlow = makeMaterial()
+    if not matGlow then MESH.state = "failed" return end
+    MESH.state = "building"
+    local co = coroutine.create(buildMeshes)
+    timer.create("ss_build", 0.02, 0, function()
+        if cpuAverage() > cpuMax() * 0.4 then return end
+        local ok, err = pcall(coroutine.resume, co)
+        if not ok then
+            print("[space sphere] mesh build failed, using simple stars: " .. tostring(err))
+            MESH.state = "failed"
+            timer.remove("ss_build")
+        elseif coroutine.status(co) == "dead" then
+            MESH.state = "ready"
+            timer.remove("ss_build")
+        end
+    end)
+end
+
+net.receive("ss_state", function()
+    INSIDE = net.readBool()
+    SITE = net.readVector()
+    HALF = net.readFloat()
+    if INSIDE then startBuild() end
+end)
+
+local function wrap(v, size) return v - math.floor(v / size + 0.5) * size end
+
+local M = Matrix()
+local function drawAt(m, p)
+    M:setTranslation(p)
+    render.pushMatrix(M)
+    m:draw()
+    render.popMatrix()
+end
+
+local FALLBACK_STARS = 70
+local EDGE_NEAR = 450       -- the edge wall glows when you are closer than this (u)
+
+-- draw both faces of a quad
+local function quad2(a, b, c, d)
+    render.draw3DQuad(a, b, c, d)
+    render.draw3DQuad(d, c, b, a)
+end
+
+-- invisible walls glow as a panel around you when you come near them
+local function drawEdges(eye, fz)
+    local h, top = HALF, fz + CFG.wallHeight
+    local lx, ly = eye.x - SITE.x, eye.y - SITE.y
+    local w = 500                                    -- panel half width (u)
+    render.setMaterial(matWhite)
+    for axis = 1, 2 do
+        for side = -1, 1, 2 do
+            local along, across = axis == 1 and ly or lx, axis == 1 and lx or ly
+            local dist = h - across * side
+            if dist < EDGE_NEAR then
+                local a = 70 * (1 - math.max(0, dist) / EDGE_NEAR)
+                render.setColor(Color(C.edge.r, C.edge.g, C.edge.b, a))
+                local e = h * side
+                local s0, s1 = math.max(-h, along - w), math.min(h, along + w)
+                local function P(t, z)
+                    if axis == 1 then return Vector(SITE.x + e, SITE.y + t, z) end
+                    return Vector(SITE.x + t, SITE.y + e, z)
+                end
+                quad2(P(s0, fz), P(s1, fz), P(s1, top), P(s0, top))
+            end
+        end
+    end
+end
+
+hook.add("PreDrawOpaqueRenderables", "ss_space", function(depth, skybox)
+    if not INSIDE or skybox or depth then return end
+    local eye = render.getEyePos()
+    local ready = MESH.state == "ready"
+    local busy = cpuAverage() > cpuMax() * 0.5
+
+    -- 1. sky: dark sphere over the whole map, then stars, nebulae, planets
+    render.enableDepth(false)
+    render.setMaterial(matWhite)
+    render.setColor(C.space)
+    render.setCullMode(1)
+    render.draw3DSphere(eye, SKY_R, 16, 12)
+    render.setCullMode(0)
+    if ready then
+        render.setMaterial(matGlow)
+        render.setColor(C.star)
+        drawAt(MESH.sky, eye)
+    else
+        render.setMaterial(matStar)
+        for i = 1, FALLBACK_STARS do
+            local s = STARS[i]
+            render.draw3DSprite(eye + s[1] * (SKY_R - 4), s[2] * 2, s[2] * 2, s[3])
+        end
+    end
+    if not busy then
+        render.setMaterial(matWhite)
+        for _, p in ipairs(PLANETS) do
+            render.setColor(p[3])
+            render.draw3DSphere(eye + p[1] * (SKY_R - 30), p[2], 12, 8)
+        end
+    end
+    render.enableDepth(true)
+    render.clearDepth()              -- players, props and tool effects draw over the sky
+
+    -- 2. grid floor around you, exit ring in the middle, faint edge line
+    local g, fz = CFG.grid, SITE.z + 0.5
+    local gx = SITE.x + math.floor((eye.x - SITE.x) / g + 0.5) * g
+    local gy = SITE.y + math.floor((eye.y - SITE.y) / g + 0.5) * g
+    local ring = Vector(SITE.x, SITE.y, fz)
+    if ready then
+        render.setMaterial(matGlow)
+        render.setColor(C.star)
+        drawAt(MESH.grid, Vector(gx, gy, fz))
+        drawAt(MESH.ring, ring)
+    else
+        render.setColor(C.grid)
+        for k = -4, 4 do
+            local off = k * g
+            render.draw3DLine(Vector(gx + off, eye.y - 600, fz), Vector(gx + off, eye.y + 600, fz))
+            render.draw3DLine(Vector(eye.x - 600, gy + off, fz), Vector(eye.x + 600, gy + off, fz))
+        end
+        render.setColor(C.ring)
+        render.draw3DWireframeSphere(ring, 40, 12, 2)
+    end
+    render.setMaterial(matStar)
+    render.draw3DSprite(ring + Vector(0, 0, 30), 70, 70, Color(200, 220, 255, 120))
+    render.setColor(C.edge)
+    local h = HALF
+    local a, b, c, d = Vector(SITE.x - h, SITE.y - h, fz), Vector(SITE.x + h, SITE.y - h, fz),
+        Vector(SITE.x + h, SITE.y + h, fz), Vector(SITE.x - h, SITE.y + h, fz)
+    render.draw3DLine(a, b) render.draw3DLine(b, c) render.draw3DLine(c, d) render.draw3DLine(d, a)
+    drawEdges(eye, fz)
+
+    -- 3. dust: each mote at its nearest repeat around the eye
+    if ready and not busy then
+        local col = Color(180, 200, 255, 110)
+        for i = 1, #DUST do
+            local dd = DUST[i]
+            local pz = eye.z + wrap(dd.z - eye.z, DCELL)
+            if pz > fz then
+                render.draw3DSprite(Vector(eye.x + wrap(dd.x - eye.x, DCELL), eye.y + wrap(dd.y - eye.y, DCELL), pz), 4, 4, col)
+            end
+        end
+    end
+end)
+
+hook.add("DrawHUD", "ss_hud", function()
+    if not INSIDE then return end
+    local w, h = render.getResolution()
+    local v = ME:getVelocity()
+    render.setFont(font)
+    render.setColor(Color(200, 220, 255, 200))
+    local txt = string.format("%d u/s   -   E on the white ring to leave", math.sqrt(v.x * v.x + v.y * v.y))
+    if MESH.state == "building" then txt = txt .. "   -   building stars..." end
+    render.drawSimpleText(w / 2, h - 60, txt, 1, 1)
+
+    -- exit marker: on the ring when you can see it, else at the screen edge
+    local ring = Vector(SITE.x, SITE.y, SITE.z + 30)
+    local dist = ME:getPos():getDistance(ring)
+    if dist > 350 then
+        local sp = ring:toScreen()
+        local x, y = sp.x, sp.y
+        local m = 40
+        local off = not sp.visible or x < m or x > w - m or y < m or y > h - 110
+        if not sp.visible then x, y = w - x, h - 110 end        -- behind you: bottom edge, mirrored
+        x, y = math.clamp(x, m, w - m), math.clamp(y, m, h - 110)
+        render.setColor(Color(230, 240, 255, off and 160 or 220))
+        render.drawRect(x - 5, y - 5, 10, 10)
+        render.drawSimpleText(x, y + 18, string.format("EXIT %d", dist), 1, 1)
+    end
+end)

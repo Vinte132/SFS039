@@ -1,0 +1,65 @@
+{
+ "duration": 9,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "track": {
+  "n": "CL and CL.VISITORS and #CL.VISITORS or -1"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 1.0,
+   "hud": true,
+   "player": 2
+  },
+  {
+   "t": 4.0,
+   "key": "END"
+  },
+  {
+   "t": 4.4,
+   "cursor": [
+    1186,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.5,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 5.0,
+   "cursor": [
+    1304,
+    382
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.6,
+   "key": "MOUSE1",
+   "dur": 0.15
+  }
+ ],
+ "capture": {
+  "times": [
+   5.5
+  ]
+ },
+ "probes": {
+  "vis": "#CL.VISITORS",
+  "p2hud": "tostring(players[2].hud)",
+  "tab": "CL.UI.tab"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.n[9] == 1",
+   "CL.UI.tab == 10",
+   "#CL.VISITORS == 0",
+   "players[2].hud == false"
+  ]
+ }
+}

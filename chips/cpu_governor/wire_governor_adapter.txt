@@ -1,0 +1,44 @@
+-- Wire Governor adapter (optional, Starfall chips only, server side).
+-- The governor can only slow down wire inputs. A chip whose load comes from its own
+-- think/tick hooks or repeating timers needs this so the governor can slow those too.
+-- Put these two lines at the very top of that chip, above everything else:
+--     --@include wire_governor_adapter.txt
+--     require("wire_governor_adapter.txt")
+-- While governed, think/tick hooks and fast repeating timers run once every N calls.
+-- Without a governor (or 6 s after it disappears) the chip runs at full rate.
+
+if SERVER then
+    local div, expire = 1, 0
+    local SLOW = { think = true, tick = true }
+    local hookAdd, timerCreate, curtime = hook.add, timer.create, timer.curtime
+
+    -- wrap a callback so it runs once every `div` calls
+    local function gate(fn)
+        local acc = 0
+        return function(...)
+            if div <= 1 then return fn(...) end
+            if curtime() > expire then div = 1 return fn(...) end
+            acc = acc + 1
+            if acc >= div then
+                acc = acc - div
+                return fn(...)
+            end
+        end
+    end
+
+    hook.add = function(name, id, fn)
+        if fn and SLOW[string.lower(name)] then fn = gate(fn) end
+        return hookAdd(name, id, fn)
+    end
+
+    timer.create = function(name, delay, reps, fn, ...)
+        if reps == 0 and delay < 1 then fn = gate(fn) end
+        return timerCreate(name, delay, reps, fn, ...)
+    end
+
+    hookAdd("remote", "wiregov", function(sender, ply, tag, d)
+        if tag ~= "wiregov" or ply ~= owner() or type(d) ~= "number" then return end
+        div = math.clamp(d, 1, 60)
+        expire = curtime() + 6
+    end)
+end

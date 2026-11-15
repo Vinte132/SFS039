@@ -1,0 +1,3 @@
+{"duration": 10,
+ "probes": {"tris": "CG.ARCADE.tris", "floorTris": "CG.ARCADE.floorTris", "hillTop": "CG.ARCADE.hillTop", "items": "#CG.ARCADE.items", "ready": "CG.ARCADE.ready", "pal": "CG.ARCADE and 0"},
+ "score": "(CG.ARCADE.hillTop or 0) > 0 and 1 or 0"}

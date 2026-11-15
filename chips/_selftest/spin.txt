@@ -1,0 +1,9 @@
+--@name Selftest Spin
+--@server
+local CFG = { speed = 90 }
+local h = hologram.create(chip():getPos() + Vector(0, 0, 40), Angle(), "models/hunter/blocks/cube025x025x025.mdl")
+local yaw = 0
+hook.add("think", "spin", function()
+    yaw = (yaw + CFG.speed * timer.frametime()) % 360
+    h:setAngles(Angle(0, yaw, 0))
+end)

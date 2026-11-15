@@ -1,0 +1,190 @@
+{
+ "duration": 10,
+ "players": 4,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -150,
+    0,
+    0
+   ],
+   "admin": false
+  },
+  {
+   "name": "Guest1",
+   "pos": [
+    150,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest2",
+   "pos": [
+    300,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest3",
+   "pos": [
+    450,
+    0,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "floor": 0
+ },
+ "events": [
+  {
+   "t": 2.0,
+   "lua": "SS_DEBUG_ENTER(owner())",
+   "realm": "server"
+  },
+  {
+   "t": 2.0,
+   "move": {
+    "pos": [
+     -15000,
+     -15260,
+     15610
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 2.5,
+   "move": {
+    "vel": [
+     400,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 6.5,
+   "move": {
+    "vel": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 7.0,
+   "move": {
+    "pos": [
+     -12900,
+     -15000,
+     15610
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 8.5,
+   "move": {
+    "pos": [
+     -150,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 2.1,
+   "lua": "SS_DEBUG_ENTER(find.allPlayers()[2])",
+   "realm": "server"
+  },
+  {
+   "t": 2.1,
+   "player": 2,
+   "move": {
+    "pos": [
+     -14760,
+     -15260,
+     15610
+    ],
+    "ang": [
+     0,
+     90,
+     0
+    ]
+   }
+  },
+  {
+   "t": 2.1,
+   "lua": "SS_DEBUG_ENTER(find.allPlayers()[3])",
+   "realm": "server"
+  },
+  {
+   "t": 2.1,
+   "player": 3,
+   "move": {
+    "pos": [
+     -14640,
+     -15260,
+     15610
+    ],
+    "ang": [
+     0,
+     90,
+     0
+    ]
+   }
+  },
+  {
+   "t": 2.1,
+   "lua": "SS_DEBUG_ENTER(find.allPlayers()[4])",
+   "realm": "server"
+  },
+  {
+   "t": 2.1,
+   "player": 4,
+   "move": {
+    "pos": [
+     -14520,
+     -15260,
+     15610
+    ],
+    "ang": [
+     0,
+     90,
+     0
+    ]
+   }
+  }
+ ],
+ "track": {
+  "inside_owner": "CL.INSIDE and 1 or 0"
+ },
+ "track_every": 0.25,
+ "capture": false,
+ "probes": {
+  "site": "L.SITE",
+  "half": "L.HALF",
+  "parts": "#L.PARTS"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "maxv(track.inside_owner) == 1"
+  ]
+ }
+}

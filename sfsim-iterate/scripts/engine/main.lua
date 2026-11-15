@@ -1,0 +1,63 @@
+-- sfsim engine entry.
+--   lua main.lua run   <job.json> [out.json]   one run, full report JSON
+--   lua main.lua serve <job.json>              persistent worker: one variant JSON per stdin line -> one result line
+local DIR = (debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./")
+local S = dofile(DIR .. "core.lua")
+dofile(DIR .. "libs.lua")(S)
+dofile(DIR .. "render.lua")(S)
+dofile(DIR .. "rules.lua")(S)
+dofile(DIR .. "sim.lua")(S)
+local J = S.J
+do
+  local f = io.open(DIR .. "sfapi_meta.json")
+  if f then local m = J.decode(f:read("*a")) f:close() S.apiCommit = m.commit end
+end
+
+local function readFile(p) local f = assert(io.open(p, "rb")) local s = f:read("*a") f:close() return s end
+
+local mode, jobPath, outPath = arg[1], arg[2], arg[3]
+if not mode or not jobPath then
+  io.stderr:write("usage: main.lua run|serve <job.json> [out.json]\n")
+  os.exit(2)
+end
+local job = S.prepareJob(J.decode(readFile(jobPath)))
+
+local function compact(rep, i)
+  local e1 = rep.errors[1]
+  local cpu = 0
+  for _, c in ipairs(rep.cpu or {}) do if c.peak_pct > cpu then cpu = c.peak_pct end end
+  return {
+    i = i, score = rep.score, score_error = rep.score_error, errors = #rep.errors, warnings = #rep.warnings,
+    err = e1 and ((e1.where or "") .. " " .. e1.msg):sub(1, 200) or nil, cpu = cpu,
+    expect = rep.expect and rep.expect.pass, fails = rep.expect and #rep.expect.fails > 0 and rep.expect.fails or nil,
+    probes = rep.probes, ms = rep.stats.wall_ms,
+  }
+end
+
+if mode == "run" then
+  local ok, rep = pcall(S.execute, job, job.variant)
+  if not ok then
+    rep = { sim_failure = tostring(rep), errors = {}, warnings = {} }
+  end
+  local s = J.encode(rep)
+  if outPath then local f = assert(io.open(outPath, "wb")) f:write(s) f:close() else io.write(s, "\n") end
+elseif mode == "serve" then
+  io.stdout:setvbuf("full")
+  for line in io.lines() do
+    if line == "" then break end
+    local okd, v = pcall(J.decode, line)
+    local res
+    if not okd then res = { sim_failure = "bad variant json: " .. tostring(v) }
+    else
+      local ok, rep = pcall(S.execute, job, v)
+      if not ok then res = { i = v.i, sim_failure = tostring(rep) }
+      elseif v.full then rep.i = v.i res = rep
+      else res = compact(rep, v.i) end
+    end
+    io.write(J.encode(res), "\n")
+    io.stdout:flush()
+  end
+else
+  io.stderr:write("unknown mode " .. tostring(mode) .. "\n")
+  os.exit(2)
+end

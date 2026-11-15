@@ -1,0 +1,120 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Amber Prairie Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>amber_prairie.txt</code> · started 2026-11-14 08:22</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> seperate chip and give it ago you can look [reference painting: amber grass prairie, deep blue sky, cauliflower cloud banks, crescent moon, bushes, dirt path; red X over the tower, planet and base structures]</p>
+<p>The user stopped the planning talk with &quot;seperate chip and give it ago&quot; and one reference: a painting of an endless amber grass plain under a deep cobalt sky, cauliflower cloud banks on the horizon, a pale crescent moon, dark bush clumps, a narrow dirt path, and a walker. Red X marks crossed out the tower, the planet and the base structures, so none of those were wanted. The user&#x27;s earlier observatory attempt used holograms for grass and mountains and looked &quot;pretty bad&quot;. The cathedral v8.7 already held most of this sky: an &quot;Amber Prairie&quot; palette, painted cauliflower clouds, a moon with phases, sharp stars, the pocket world and the deck. It had no land at all: its arcade block (lines 3163 to 4736) was the only ground, a mirror floor.</p>
+<h2>2. Plan</h2>
+<p>Budgets decided the design. Starfall allows 40 materials and 20 render targets per player across all chips, and rate-limits rendered triangles, which the cathedral already guards with <code>trianglesLeftRender</code>. The walkable floor is a flat pool of plates, so the land must be flat where people walk: flat inside basinR, rolling beyond. Goals: 1) fork the cathedral, cut the arcade block, keep the sky, door and deck; 2) a terrain of two polar meshes (near, textured; far, untextured because render targets have no mipmaps) with sun, sky light and haze baked into vertex colours, the far one scaled toward the eye so it never crosses the far clip plane; 3) grass as alpha-tested shells: one disc mesh drawn up to 12 times, each layer at a higher threshold, with a blade texture whose alpha holds blade height (kept with a MAX blend); 4) a dirt path carved out of the shells by a fine strip; 5) painted bushes on crossed cards; 6) a day crescent drawn additively so its dark limb vanishes. 3 new render targets, about 12 new materials. sfsim draws no 3D, so I can prove the build, the counts and the draw calls, not the look. First experiment: the owner inside for 25 s; LAND.ready must turn true with all six meshes built and no errors.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<p>Run 1 was the first experiment, on a test copy that reports a full triangle budget and fires the star texture&#x27;s callbacks. It passed at once: land ready, near ground 2,552 triangles, far ring 5,104, path 1,176, shell disc 1,098 (drawn 10 times), bushes 204 with 68 for shadows, about 20,000 triangles per frame, the three textures painted, the day moon set up, owner CPU peak 8.5%. Run 2 captured the render targets. The ground streaks drew correctly, but the blade and bush textures showed as sfsim&#x27;s checkerboard placeholders, because sfsim does not draw brush-stamped quads; the cathedral&#x27;s clouds use the same stamping and the user has seen those in game. Since sfsim draws no 3D, I wrote preview.py, which ports the chip&#x27;s land formulas (the same integer hash, height, colour, path and bush placement) and ray-marches the land from eye height. The first preview had the right layout, but the grass was too yellow, the colour patches were round blobs, the path came in from the left and the moon sat above the view. I deepened the amber, stretched the bands sideways, moved the path to the right, narrowed it to 34 u, and lowered the moon to 26 degrees. I also found that an emptied mesh was dropped without being freed, and fixed it. Run 3 repeated the land test after the rebuild: pass, 20,220 triangles. Run 4, the deck test, failed on my own click: tabs are 59 px plus a 6 px gap, not 60. Run 5 passed: the Grass tab opened, the path toggle reached the server, and the land rebuilt with no path. Runs 6 to 9 were the door, send-out and skybox scenarios carried over from the cathedral: all pass.</p>
+<h3>Run 1 · run · 08:22:37</h3>
+<p><code>sfsim.py run prof.txt -s scen_land.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.5% of quota</li>
+<li>CPU client:Guest: peak 0.1% of quota</li>
+<li>probes: bushT=204, blobT=68, tris=20084, ready=true, inside=true, nearT=2552</li>
+<li>not simulated: mesh.createEmpty, mesh.createFromTable, render.setStencilCompareFunction, material:setTextureURL (image drawn as placeholder), render.setStencilFailOperation, render.setStencilPassOperation</li>
+</ul>
+<h3>Run 2 · run · 08:22:53</h3>
+<p><code>sfsim.py run prof.txt -s scen_land.json</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 9.3% of quota</li>
+<li>CPU client:Guest: peak 0.2% of quota</li>
+<li>probes: farT=5104, jobs=0, pathT=1176, shellT=1098, bushT=204, blobT=68</li>
+<li>not simulated: Mesh:destroy, render.setStencilCompareFunction, render.setStencilFailOperation, render.depthRange, render.setStencilReferenceValue, render.setStencilTestMask</li>
+<li>frames: /tmp/sfsim/prof.txt/sheet.png</li>
+</ul>
+<h3>Run 3 · run · 08:27:07</h3>
+<p><code>sfsim.py run prof.txt -s scen_land.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.4% of quota</li>
+<li>CPU client:Guest: peak 0.2% of quota</li>
+<li>probes: nearT=2552, farT=5104, pathT=1176, jobs=0, moon=true, bushT=306</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), material:setTextureURL (image drawn as placeholder), mesh.createEmpty, render.setStencilCompareFunction, render.setStencilFailOperation, Mesh:draw</li>
+</ul>
+<h3>Run 4 · run · 08:27:10</h3>
+<p><code>sfsim.py run prof.txt -s scen_menu.json</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: CL.UI.tab == 8</code></li>
+<li>expect fail: <code>assert failed: CL.CFG.pathOn == false</code></li>
+<li>expect fail: <code>assert failed: L.CFG.pathOn == false</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 10.8% of quota</li>
+<li>CPU client:Guest: peak 0.2% of quota</li>
+<li>probes: ready=true, tab=7, srv=true, path=true, pathT=1176</li>
+<li>not simulated: render.depthRange, Mesh:destroy, render.draw3DQuadUV (3D, not rasterized), file.read, mesh.generate, render.setStencilCompareFunction</li>
+<li>frames: /tmp/sfsim/prof.txt/sheet.png</li>
+</ul>
+<h3>Run 5 · run · 08:27:11</h3>
+<p><code>sfsim.py run amber_prairie.txt -s scen_leave.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.3% of quota</li>
+<li>CPU client:Player2: peak 16.8% of quota</li>
+<li>probes: mid=1, vis=0, p2hud=false</li>
+<li>not simulated: Mesh:destroy, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder)</li>
+</ul>
+<h3>Run 6 · run · 08:27:12</h3>
+<p><code>sfsim.py run amber_prairie.txt -s scen_kick.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 9.4% of quota</li>
+<li>CPU client:Player2: peak 18.5% of quota</li>
+<li>probes: tab=10, vis=0, p2hud=false</li>
+<li>not simulated: 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder), Mesh:destroy, mesh.createFromTable, file.read, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 7 · run · 08:27:13</h3>
+<p><code>sfsim.py run amber_prairie.txt -s scen_skybox.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 8.5% of quota</li>
+<li>CPU client:Guest: peak 17.4% of quota</li>
+<li>probes: series=0,0,1,1,1,1,1,0,0,0,0,0,0,0, end=false</li>
+<li>not simulated: Mesh:destroy, mesh.trianglesLeftRender, material:setTextureURL (image drawn as placeholder), mesh.createFromTable, file.read, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 8 · run · 08:27:13</h3>
+<p><code>sfsim.py run amber_prairie.txt -s scen_skybox_off.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 8.2% of quota</li>
+<li>CPU client:Guest: peak 0.1% of quota</li>
+<li>probes: series=0,0,0,0,0,0,0,0,0,0,0,0,0,0, end=false</li>
+<li>not simulated: Mesh:destroy, file.read, mesh.createFromTable, material:setTextureURL (image drawn as placeholder), mesh.trianglesLeftRender, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 9 · run · 08:27:28</h3>
+<p><code>sfsim.py run prof.txt -s scen_menu.json</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 10% of quota</li>
+<li>CPU client:Guest: peak 0.2% of quota</li>
+<li>probes: path=false, ready=true, tab=8, pathT=0, srv=false</li>
+<li>not simulated: material:setTextureURL (image drawn as placeholder), mesh.createFromTable, mesh.generate, Mesh:draw, render.draw3DQuadUV (3D, not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+<li>frames: /tmp/sfsim/prof.txt/sheet.png</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I delivered Amber Prairie v1 as a new chip, amber_prairie.txt, beside the cathedral, plus fork.py and land_module.lua to rebuild it and preview.py for composition. Not verified in game: the look of the shell grass, the alpha-tested bushes, and whether a viewer&#x27;s triangle limit lets all ten grass layers draw. Each draw checks the budget, and the top grass layers go first. The chip uses 14 render targets, so it should not run beside the cathedral (17); one at a time is safe. In game: spawn it, press E on HUD, stand inside and look along the avenue (Land tab, &quot;Face the avenue&quot;); check the grass at your feet, the path, the bushes and the crescent; try Grass blade layers 6 to 12 and Blade height. If something looks wrong, send a screenshot.</p>
+<p>Terminal insight: when the simulator cannot draw the thing that matters, port the generator, not the renderer. A fifty-line ray-marcher over the chip&#x27;s own height and colour functions settled the composition in three tries.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>amber_prairie.txt</code> · 239293 bytes · sha256 328094213cc40ccb</li>
+<li>install path: <code>/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/amber_prairie.txt</code></li>
+<li>runs logged: 9 · last result: PASS</li>
+<li>closed: 2026-11-14 08:28</li>
+</ul>

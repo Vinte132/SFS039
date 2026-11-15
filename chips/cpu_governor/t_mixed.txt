@@ -1,0 +1,11 @@
+--@name gov_t_mixed
+--@server
+-- test rig: half the load from wire inputs, half from think, no adapter
+wire.adjustInputs({ "A", "B", "C" }, { "normal", "normal", "vector" })
+local x = 0
+hook.add("input", "w", function(name, v)
+    for i = 1, 200 do x = math.sin(x + i) end
+end)
+hook.add("think", "t", function()
+    for i = 1, 600 do x = math.sin(x + i) end
+end)

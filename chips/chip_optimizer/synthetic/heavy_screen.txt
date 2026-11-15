@@ -1,0 +1,18 @@
+--@name Heavy Screen (synthetic)
+--@client
+-- Typical list screen: recomputes layout and strings every frame.
+local font = render.createFont("Roboto", 16, 500)
+local rows = {}
+for i = 1, 30 do rows[i] = { label = "Item " .. i, qty = math.random(1, 99), price = math.random() * 50 } end
+hook.add("render", "list", function()
+    render.setFont(font)
+    local total = 0
+    for _, r in ipairs(rows) do total = total + r.qty * r.price end
+    for i, r in ipairs(rows) do
+        local y = 4 + (i - 1) * 16
+        render.setColor((i % 2 == 0) and Color(30, 32, 40) or Color(22, 24, 30))
+        render.drawRect(0, y, 512, 16)
+        render.setColor(Color(220, 225, 235))
+        render.drawSimpleText(8, y, string.format("%-8s x%2d  %7.2f  (%4.1f%%)", r.label, r.qty, r.qty * r.price, 100 * r.qty * r.price / total))
+    end
+end)

@@ -1,0 +1,42 @@
+--@name Holo Cost Calibration
+--@server
+-- Measures the CPU cost of one call to each hologram setter, in the engine this runs in.
+-- Each method gets its own tick: N calls with changing values, N with the same value, and an empty loop
+-- of the same shape as the baseline. Prints microseconds per call (minus the loop).
+
+local N = 2000
+local holos = {}
+for i = 1, 8 do holos[i] = hologram.create(chip():getPos() + Vector(0, 0, 20 + i * 4), Angle(), "models/holograms/cube.mdl") end
+local h = holos[1]
+local function noop(a, b) end
+
+local V0, A0, C0 = Vector(1, 2, 3), Angle(1, 2, 3), Color(10, 20, 30, 255)
+local TESTS = {
+    { "setPos",        function(i) h:setPos(Vector(i * 0.01, 0, 50)) end,    function() h:setPos(V0) end },
+    { "setAngles",     function(i) h:setAngles(Angle(0, i * 0.01, 0)) end,  function() h:setAngles(A0) end },
+    { "setLocalPos",   function(i) h:setLocalPos(Vector(i * 0.01, 0, 50)) end, function() h:setLocalPos(V0) end },
+    { "setScale",      function(i) h:setScale(Vector(1 + i * 1e-4, 1, 1)) end, function() h:setScale(V0) end },
+    { "setColor",      function(i) h:setColor(Color(i % 255, 20, 30, 255)) end, function() h:setColor(C0) end },
+    { "setMaterial",   function(i) h:setMaterial((i % 2 == 0) and "models/debug/debugwhite" or "") end, function() h:setMaterial("") end },
+    { "setNoDraw",     function(i) h:setNoDraw(i % 2 == 0) end,             function() h:setNoDraw(false) end },
+    { "setLocalAngles", function(i) h:setLocalAngles(Angle(0, i * 0.01, 0)) end, function() h:setLocalAngles(A0) end },
+    { "setSkin",       function(i) h:setSkin(i % 2) end,                    function() h:setSkin(0) end },
+    { "baseline_vec",  function(i) noop(h, Vector(i * 0.01, 0, 50)) end,     function() noop(h, V0) end },
+}
+
+local step = 0
+timer.create("cal", 0.25, 0, function()
+    step = step + 1
+    local t = TESTS[math.ceil(step / 2)]
+    if not t then
+        timer.remove("cal")
+        print("CAL done")
+        return
+    end
+    local same = step % 2 == 0
+    local f = same and t[3] or t[2]
+    local t0 = cpuUsed()
+    for i = 1, N do f(i) end
+    local us = (cpuUsed() - t0) / N * 1e6
+    print(string.format("CAL %-13s %-6s %.3f us/call", t[1], same and "same" or "change", us))
+end)

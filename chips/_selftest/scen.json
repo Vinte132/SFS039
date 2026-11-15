@@ -1,0 +1,1 @@
+{"duration": 2, "players": 2, "score": "math.abs(L.yaw - 0) > 1 and 1 or 0", "probes": {"yaw": "L.yaw"}}

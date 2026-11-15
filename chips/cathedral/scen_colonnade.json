@@ -1,0 +1,23 @@
+{
+ "duration": 14,
+ "players": 2,
+ "cfg": {
+  "roof": false
+ },
+ "probes": {
+  "items": "#CL.ARC.items",
+  "tris": "CL.ARC.tris",
+  "halo": "CL.ARC.halo ~= nil",
+  "sm": "CL.ARC.smOn"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.ARC.ready",
+   "#CL.ARC.items > 0",
+   "CL.ARC.tris < 7124",
+   "CL.ARC.halo == nil"
+  ]
+ },
+ "cfg_table": "DEFAULTS"
+}

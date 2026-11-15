@@ -1,0 +1,2837 @@
+--@name Grand Library - Pocket Portal
+--@author v
+--@shared
+
+--[[
+    GRAND LIBRARY - POCKET PORTAL
+    A vast two-storey gothic reading hall (3000 x 1920 x 720) hidden up against the
+    sky of whatever map you are on: hardwood floors and baseboards, a nave of stone
+    columns and pointed arches, stained-glass windows over the far doors, curved
+    staircases up to the gallery, brass chandeliers, lamp posts and ivy.
+    Nobody can see it from the map: its solid shell is invisible and the hall itself
+    is only drawn for the players who come through the portal.
+
+    HOW TO USE
+      * Spawn the chip anywhere. A portal opens next to it.
+      * Owner: [P] throws a glowing tome. A portal opens where it lands.
+        You can also pick the chip up with the physgun or gravity gun and throw it:
+        when it comes to rest the portal moves there.
+      * Anyone: press E on the portal to step into the library (it connects your HUD,
+        the screen shows the book being prepared, then you are set down inside).
+        The glowing doors at the far end take you back out through the portal.
+      * Owner: [END] opens the control panel.
+
+    HOW IT STAYS HIDDEN AND CHEAP
+      * On spawn the server searches upward from the chip for the sky and fits the
+        hall (with clearance) just under it, on any map. Invisible frozen plates make
+        the floor and walls solid; nothing about it is drawn for anyone outside.
+      * Only players who enter (HUD connected) build or draw the hall. Its 3D model
+        is built in small steps that hold the chip under ~1500 us a frame on average,
+        with every vertex lit once by ~90 lamps (gallery decks cast shadows,
+        furniture gets soft contact shadows). The hall is cut into blocks: blocks
+        behind you are skipped and furniture is only drawn near you, which keeps it
+        inside SF's 50k-triangles-a-frame render limit.
+      * The portal animates only when you are near it.
+]]
+
+local OWNER, CHIP = owner(), chip()
+local mclamp, mmin, mmax, mabs = math.clamp, math.min, math.max, math.abs
+local msin, mcos, msqrt, mpi, mexp = math.sin, math.cos, math.sqrt, math.pi, math.exp
+local mfloor, mrand = math.floor, math.rand
+local TAU = mpi * 2
+local curtime = timer.curtime
+
+-- hall size (u): length (entrance -> far doors), width, height, gallery level, gallery depth
+-- (H stays under 758: one row of 16x16 plates makes the solid walls)
+local ROOM = { L = 3000, W = 1920, H = 720, G = 340, GD = 110 }
+
+-- where the big pieces stand, hall-local (x: entrance -> far doors, y: left).
+-- Shared: the client builds them, the server puts invisible solid blocks under them.
+local NAVE_Y = 560                                  -- the two rows of columns
+local LAYOUT = {
+    cols = {},                                      -- stone columns { x, y }
+    longTables = { -540, -80, 380, 840 },           -- long reading tables down the nave (y = 0)
+    corners = {},                                   -- small lamp tables in the side aisles { x, y }
+    seating = { x = -1020 },                        -- Chesterfield + two wingbacks near the entrance
+    desk = { x = 1180, y = 0 },                     -- the librarian's desk before the far doors
+    posts = {},                                     -- brass lamp posts { x, y }
+    stairs = { x0 = 820, x1 = 1390, y = 770 },      -- curved stairs up to the gallery (both sides)
+    chandeliers = { -860, 0, 860 },
+}
+for i = 0, 8 do
+    for sd = -1, 1, 2 do LAYOUT.cols[#LAYOUT.cols + 1] = { -1200 + i * 300, sd * NAVE_Y } end
+end
+for i = 0, 6 do
+    for sd = -1, 1, 2 do LAYOUT.corners[#LAYOUT.corners + 1] = { -1050 + i * 300, sd * 745 } end
+end
+for _, x in ipairs({ -1260, -310, 610, 1040 }) do
+    for sd = -1, 1, 2 do LAYOUT.posts[#LAYOUT.posts + 1] = { x, sd * 440 } end
+end
+
+-- ============================================================================
+-- 1. CONFIG (shared)
+-- ============================================================================
+local DEFAULTS = {
+    roomYaw    = 0,       -- direction from the entrance to the far doors (deg)
+    lampBright = 1.0,     -- table lamps / sconces / downlights
+    ambient    = 1.0,     -- dim warm fill
+    exposure   = 1.0,
+    books      = 3,       -- book layout seed
+    solidWalls = true,    -- invisible plates: floor + four walls
+    solidFurniture = true, -- invisible blocks under the sofa, chairs and tables
+    modelLight = true,    -- warm dynamic light on players / props inside
+    door       = true,    -- the portal
+    throwKey   = true,    -- owner: P throws the tome
+    followChip = true,    -- the portal moves to where the chip comes to rest after being thrown
+    noFog      = true,    -- no map fog inside the hall
+    realTex    = true,    -- bake stock HL2 textures (mahogany, oak grain, leather) into the atlases
+    dust       = true,    -- slow drifting dust motes in the lamplight
+    shadows    = true,    -- soft contact shadows under furniture and along the walls
+}
+local CFG = {}
+for k, v in pairs(DEFAULTS) do CFG[k] = v end
+local function applyTable(t, resetMissing)
+    if type(t) ~= "table" then return end
+    for k, def in pairs(DEFAULTS) do
+        if t[k] ~= nil and type(t[k]) == type(def) then CFG[k] = t[k]
+        elseif resetMissing then CFG[k] = def end
+    end
+end
+local function encodeDiff()
+    local diff = {}
+    for k, def in pairs(DEFAULTS) do if CFG[k] ~= def then diff[k] = CFG[k] end end
+    local ok, s = pcall(json.encode, diff)
+    return ok and s or "{}"
+end
+local function decodeDiff(s)
+    if type(s) ~= "string" or s == "" then return end
+    local ok, t = pcall(json.decode, s)
+    if ok then applyTable(t, true) end
+end
+local function smooth(f) f = mclamp(f, 0, 1) return f * f * (3 - 2 * f) end
+local function makeRNG(seed)
+    local s = mfloor(seed) % 2147483647
+    if s <= 0 then s = s + 2147483646 end
+    return function() s = (s * 16807) % 2147483647 return (s - 1) / 2147483646 end
+end
+-- where things are (the server decides, clients are told):
+--   o     = floor centre of the hall, up under the sky
+--   door  = ground point under the portal, doorYaw = the way it faces
+local SITE = { o = nil, door = nil, doorYaw = 0, stamp = 0 }
+GRANDSITE = SITE                      -- global: lets tools inspect where the hall and portal are
+-- room-local (x forward, y left, z up; origin = floor centre of the hall) -> world
+local function roomFrame()
+    local o = SITE.o or CHIP:getPos()
+    local a = CFG.roomYaw * mpi / 180
+    return o, mcos(a), msin(a)
+end
+local function toWorld(o, c, s, x, y, z) return Vector(o.x + x * c - y * s, o.y + x * s + y * c, o.z + z) end
+
+-- ============================================================================
+-- 2. SERVER: finds the hall a home under the sky, throws the tome, runs the portal
+-- ============================================================================
+if SERVER then
+    local now = timer.curtime
+    local MAXZ = 15400                        -- keep the whole shell inside the engine's coordinate limit
+
+    -- ---- state to clients ---------------------------------------------------
+    local anyReady = false
+    local function sendState(target)
+        local o, d = SITE.o or CHIP:getPos(), SITE.door or CHIP:getPos()
+        net.start("vlib_cfg")
+        net.writeString(encodeDiff())
+        net.writeBool(SITE.o ~= nil)
+        net.writeFloat(o.x) net.writeFloat(o.y) net.writeFloat(o.z)
+        net.writeBool(SITE.door ~= nil)
+        net.writeFloat(d.x) net.writeFloat(d.y) net.writeFloat(d.z)
+        net.writeFloat(SITE.doorYaw)
+        net.send(target)
+    end
+    local queued = false
+    local function queueBroadcast()
+        if queued or not anyReady then return end
+        queued = true
+        timer.simple(0.25, function()
+            queued = false
+            if net.getBytesLeft() < 2048 then queueBroadcast() return end
+            pcall(sendState, nil)
+        end)
+    end
+    hook.add("ClientInitialized", "vlib_init", function(ply)
+        anyReady = true
+        timer.simple(0.4, function() if isValid(ply) and net.getBytesLeft() > 2048 then pcall(sendState, ply) end end)
+    end)
+
+    -- spawn queue: props go one at a time, within the server's spawn rate
+    local Q = {}
+    timer.create("vlib_spawn", 0.2, 0, function()
+        local job = Q[1]
+        if not job then return end
+        local okc, can = pcall(prop.canSpawn)
+        if okc and not can then return end
+        table.remove(Q, 1)
+        local ok, err = pcall(job)
+        if not ok then print("[grand library] spawn failed: " .. tostring(err)) end
+    end)
+
+    -- ---- solid shell (invisible, no shadows) --------------------------------
+    local SHELL = { props = {}, key = nil }
+    local PLATE = "models/hunter/plates/plate16x16.mdl"      -- 759 x 759 x 3
+    local function hide(p)
+        pcall(p.setColor, p, Color(255, 255, 255, 0))
+        pcall(p.setRenderMode, p, RENDERMODE.TRANSALPHA or 4)
+        pcall(p.setDrawShadow, p, false)
+    end
+    local function spawnStatic(models, pos, ang)
+        Q[#Q + 1] = function()
+            for _, m in ipairs(models) do
+                local ok, p = pcall(prop.create, pos, ang, m, true)
+                if ok and p then hide(p) SHELL.props[#SHELL.props + 1] = p return end
+            end
+            print("[grand library] could not spawn " .. models[1] .. " (prop limit or permission)")
+        end
+    end
+    local function updateShell()
+        if not SITE.o then return end
+        local o, c, s = roomFrame()
+        local key = string.format("%.0f:%.0f:%.0f:%.0f:%s:%s", o.x, o.y, o.z, CFG.roomYaw, tostring(CFG.solidWalls), tostring(CFG.solidFurniture))
+        if key == SHELL.key then return end
+        SHELL.key = key
+        for _, p in ipairs(SHELL.props) do if isValid(p) then pcall(p.remove, p) end end
+        SHELL.props = {}
+        local L, W = ROOM.L, ROOM.W
+        local yaw = CFG.roomYaw
+        if CFG.solidWalls then
+            -- 759-unit plates: floor grid nx x ny, one row of plates per wall (H < 758)
+            local P = 759
+            local nx, ny = math.ceil(L / P), math.ceil(W / P)
+            for i = 0, nx - 1 do
+                for j = 0, ny - 1 do
+                    spawnStatic({ PLATE }, toWorld(o, c, s, -L / 2 + (i + 0.5) * L / nx, -W / 2 + (j + 0.5) * W / ny, -1.5), Angle(0, yaw, 0))
+                end
+            end
+            for side = -1, 1, 2 do
+                for i = 0, nx - 1 do                                                                                      -- long walls
+                    spawnStatic({ PLATE }, toWorld(o, c, s, -L / 2 + (i + 0.5) * L / nx, side * (W / 2 + 2), 378), Angle(0, yaw, 90))
+                end
+                for j = 0, ny - 1 do                                                                                      -- end walls
+                    spawnStatic({ PLATE }, toWorld(o, c, s, side * (L / 2 + 2), -W / 2 + (j + 0.5) * W / ny, 380), Angle(90, yaw, 0))
+                end
+            end
+            -- walkable gallery decks (plates' long axis is their local y) and a ramp under each staircase
+            local zd = ROOM.G + 16 - 1.8
+            for side = -1, 1, 2 do
+                for i = -1, 1, 2 do
+                    spawnStatic({ "models/hunter/plates/plate2x32.mdl" }, toWorld(o, c, s, i * 759.5, side * (W / 2 - 48), zd), Angle(0, yaw + 90, 0))
+                    spawnStatic({ "models/hunter/plates/plate2x24.mdl" }, toWorld(o, c, s, side * (L / 2 - 48), i * W / 4, zd), Angle(0, yaw, 0))
+                end
+                -- ramp: top edge meets the far gallery deck, the bottom end sinks under the floor
+                local st = LAYOUT.stairs
+                local run, rise = st.x1 - st.x0, ROOM.G + 16
+                local len = msqrt(run * run + rise * rise)
+                local cx, cz = st.x1 - run / len * 380, rise - rise / len * 380
+                spawnStatic({ "models/hunter/plates/plate2x16.mdl" }, toWorld(o, c, s, cx, side * st.y, cz - 2),
+                    Angle(0, yaw - 90, math.atan2(rise, run) * 180 / mpi))
+            end
+        end
+        if CFG.solidFurniture then
+            -- blocks under the big pieces of LAYOUT (shared with the client builder)
+            local C1, C2, C4 = "models/hunter/blocks/cube1x1x1.mdl", "models/hunter/blocks/cube1x2x1.mdl", "models/hunter/blocks/cube1x4x1.mdl"
+            local B = {}
+            local sx = LAYOUT.seating.x
+            B[#B + 1] = { { C2, C1 }, sx, 0, 0, 0, 0 }                                       -- sofa
+            B[#B + 1] = { { C1 }, sx + 200, -150, 0, 0, 0 }                                  -- wingbacks
+            B[#B + 1] = { { C1 }, sx + 200, 150, 0, 0, 0 }
+            for _, x in ipairs(LAYOUT.longTables) do B[#B + 1] = { { C4, C2 }, x, 0, -8, 90, 0 } end
+            B[#B + 1] = { { C4, C2 }, LAYOUT.desk.x, LAYOUT.desk.y, 0, 0, 0 }                 -- desk (long along y)
+            for _, p in ipairs(LAYOUT.cols) do B[#B + 1] = { { C4, C2 }, p[1], p[2], 95, 0, 90 } end   -- columns: long axis rolled upright
+            for _, b in ipairs(B) do spawnStatic(b[1], toWorld(o, c, s, b[2], b[3], b[4]), Angle(0, yaw + b[5], b[6])) end
+        end
+    end
+
+    -- ---- the site: highest free spot under the sky, on any map ---------------
+    -- The shell plus clearance spans (L + 300) x (W + 480) (rotated by roomYaw) and 790 high.
+    local function extents()
+        local a = CFG.roomYaw * mpi / 180
+        local c, s = mabs(mcos(a)), mabs(msin(a))
+        local hx, hy = ROOM.L / 2 + 150, ROOM.W / 2 + 240
+        return c * hx + s * hy, s * hx + c * hy
+    end
+    local function fits(p, ex, ey)
+        local ok, tr = pcall(trace.hull, p + Vector(0, 0, 380), p + Vector(0, 0, 380.5), Vector(-ex, -ey, -392), Vector(ex, ey, 410), SHELL.props, MASK.SOLID)
+        return ok and tr and not tr.Hit and not tr.StartSolid
+    end
+    local SEARCH = { co = nil }
+    -- shuffle: try the columns in random order (used when moving off another hall, so
+    -- several halls moving at once spread out instead of all taking the next free level)
+    local function searchFrom(near, shuffle)
+        local ex, ey = extents()
+        local D1 = mmax(2600, ROOM.L + 400)               -- columns one hall-length apart
+        local offs = { { 0, 0 }, { D1, 0 }, { -D1, 0 }, { 0, D1 }, { 0, -D1 }, { D1, D1 }, { -D1, -D1 },
+                       { D1, -D1 }, { -D1, D1 }, { 2 * D1, 0 }, { -2 * D1, 0 }, { 0, 2 * D1 }, { 0, -2 * D1 } }
+        local skip = find.allPlayers()
+        skip[#skip + 1] = CHIP
+        local bases = {}
+        for _, d in ipairs(offs) do bases[#bases + 1] = Vector(near.x + d[1], near.y + d[2], near.z + 40) end
+        bases[#bases + 1] = Vector(0, 0, near.z + 40)
+        if shuffle then
+            for i = #bases, 2, -1 do local j = math.random(1, i) bases[i], bases[j] = bases[j], bases[i] end
+        end
+        for _, b in ipairs(bases) do
+            local ok, up = pcall(trace.line, b, Vector(b.x, b.y, MAXZ + 820), skip, MASK.SOLID_BRUSHONLY)
+            if ok and up and not up.StartSolid then
+                local ceil = up.Hit and up.HitPos.z or mmin(b.z + 7000, MAXZ + 820)
+                local z = mmin(ceil, MAXZ + 820) - 820
+                while z >= b.z + 640 do
+                    local p = Vector(b.x, b.y, mfloor(z))
+                    if fits(p, ex, ey) then return p end
+                    z = z - 320
+                    coroutine.yield()
+                end
+            end
+            coroutine.yield()
+        end
+        return nil
+    end
+    local updateDoor
+    local function startSearch(near, shuffle)
+        SEARCH.co = coroutine.create(function()
+            local p = searchFrom(near, shuffle)
+            if not p then
+                p = Vector(near.x, near.y, mmin(near.z + 3000, MAXZ))
+                print("[grand library] no free space under the sky was found; the hall sits 3000 units above the portal")
+            end
+            SITE.o = p
+            if isValid(OWNER) then
+                print(string.format("[grand library] the hall is hidden at %d %d %d", p.x, p.y, p.z))
+            end
+            updateShell()
+            updateDoor()
+            queueBroadcast()
+        end)
+        timer.create("vlib_search", 0.05, 0, function()
+            if not SEARCH.co then timer.remove("vlib_search") return end
+            local ok, err = pcall(coroutine.resume, SEARCH.co)       -- SF's resume throws instead of returning false
+            if not ok then print("[grand library] site search failed: " .. tostring(err)) end
+            if not ok or coroutine.status(SEARCH.co) == "dead" then SEARCH.co = nil timer.remove("vlib_search") end
+        end)
+    end
+
+    -- ---- portal + exit seats ---------------------------------------------------
+    local DOOR = { pending = {}, key = nil }
+    local SEAT_MODEL = "models/hunter/blocks/cube1x1x1.mdl"
+    local TOME = { ent = nil, t0 = 0, still = 0, last = -10 }
+    local function groundBelow(p, extra)
+        local filter = { CHIP }
+        if extra and isValid(extra) then filter[2] = extra end
+        local ok, tr = pcall(trace.line, p + Vector(0, 0, 24), p - Vector(0, 0, 4000), filter, MASK.SOLID)
+        return (ok and tr and tr.Hit) and tr.HitPos or p
+    end
+    local function doorFwd()
+        local a = SITE.doorYaw * mpi / 180
+        return Vector(mcos(a), msin(a), 0)
+    end
+    local function makeSeat(key, pos, yaw)
+        Q[#Q + 1] = function()
+            local ok, st = pcall(prop.createSeat, pos, Angle(0, yaw, 0), SEAT_MODEL, true)
+            if ok and st then hide(st) DOOR[key], DOOR[key .. "Home"] = st, pos
+            else print("[grand library] could not create the portal seat: " .. tostring(st)) end
+        end
+    end
+    function updateDoor()
+        if not (SITE.o and SITE.door) then return end
+        local o, c, s = roomFrame()
+        local base = SITE.door
+        local key = CFG.door and string.format("%.0f:%.0f:%.0f:%.0f:%.0f:%.0f:%.0f", base.x, base.y, base.z, SITE.doorYaw, o.x + o.y, o.z, CFG.roomYaw) or "off"
+        if key == DOOR.key then return end
+        DOOR.key = key
+        for _, k in ipairs({ "seat", "exit" }) do
+            if DOOR[k] and isValid(DOOR[k]) then pcall(DOOR[k].remove, DOOR[k]) end
+            DOOR[k] = nil
+        end
+        if not CFG.door then return end
+        makeSeat("seat", base + Vector(0, 0, 96), SITE.doorYaw)                         -- inside the floating portal
+        makeSeat("exit", toWorld(o, c, s, ROOM.L / 2 - 26, 0, 60), CFG.roomYaw)          -- in the glowing far doors
+    end
+    local function openPortal(pos, extra)
+        local g = groundBelow(pos, extra)
+        local yaw = SITE.doorYaw
+        if isValid(OWNER) then
+            local d = OWNER:getPos() - g
+            if d.x * d.x + d.y * d.y > 1 then yaw = math.atan2(d.y, d.x) * 180 / mpi end      -- face whoever threw it
+        end
+        SITE.door, SITE.doorYaw, SITE.stamp = g, yaw, SITE.stamp + 1
+        if not SITE.o and not SEARCH.co then startSearch(g) end
+        updateDoor()
+        queueBroadcast()
+    end
+    local function ferry(seat, ply, dest)
+        if not (seat and isValid(seat)) then return end
+        local home = (seat == DOOR.seat) and DOOR.seatHome or DOOR.exitHome
+        pcall(seat.setPos, seat, dest)
+        timer.simple(0.15, function()
+            if isValid(seat) then
+                local okd, drv = pcall(seat.getDriver, seat)
+                if okd and drv == ply then pcall(seat.ejectDriver, seat) end
+            end
+        end)
+        timer.simple(0.5, function() if isValid(seat) and home then pcall(seat.setPos, seat, home) end end)
+    end
+    local function intoHall(ply)
+        DOOR.pending[ply] = nil
+        if not (DOOR.seat and isValid(DOOR.seat) and SITE.o) then return end
+        local okd, drv = pcall(DOOR.seat.getDriver, DOOR.seat)
+        if not (okd and drv == ply) then return end
+        local o, c, s = roomFrame()
+        ferry(DOOR.seat, ply, toWorld(o, c, s, -ROOM.L / 2 + 100, 0, 36))
+    end
+    hook.add("PlayerEnteredVehicle", "vlib_door", function(ply, veh)
+        if not CFG.door then return end
+        if DOOR.seat and veh == DOOR.seat then
+            pcall(enableHud, ply, true)                          -- allowed: they sit in the owner's seat
+            DOOR.pending[ply] = true
+            pcall(function() net.start("vlib_enter") net.send(ply) end)
+            timer.simple(40, function() if DOOR.pending[ply] then intoHall(ply) end end)
+        elseif DOOR.exit and veh == DOOR.exit and SITE.door then
+            local b, f = SITE.door, doorFwd()
+            ferry(DOOR.exit, ply, Vector(b.x + f.x * 110, b.y + f.y * 110, b.z + 36))
+        end
+    end)
+    net.receive("vlib_ready", function(_, ply) if ply and DOOR.pending[ply] then intoHall(ply) end end)
+
+    -- ---- the tome: thrown by the owner, opens the portal where it lands -------
+    local TOME_MODELS = { "models/props_lab/binderredlabel.mdl", "models/props_lab/binderblue.mdl", "models/props_lab/bindergreen.mdl" }
+    local function tomeDone(land)
+        timer.remove("vlib_tome")
+        local e = TOME.ent
+        TOME.ent = nil
+        if not (e and isValid(e)) then return end
+        if land then
+            openPortal(e:getPos(), e)
+            pcall(e.emitSound, e, "ambient/machines/teleport4.wav", 80, 115, 0.7)
+        end
+        pcall(e.setFrozen, e, true)                 -- vanish, let the sound finish, then go
+        hide(e)
+        timer.simple(1.5, function() if isValid(e) then pcall(e.remove, e) end end)
+    end
+    local function tomeTick()
+        local e = TOME.ent
+        if not (e and isValid(e)) then timer.remove("vlib_tome") TOME.ent = nil return end
+        local held = false
+        pcall(function() held = e:isPlayerHolding() end)
+        if held then TOME.still, TOME.t0 = 0, now() return end             -- caught: wait until it is thrown again
+        if e:getVelocity():getLengthSqr() < 144 then TOME.still = TOME.still + 1 else TOME.still = 0 end
+        if e:getPos().z < -15000 then tomeDone(false)
+        elseif TOME.still >= 3 or now() - TOME.t0 > 9 then tomeDone(true) end
+    end
+    local function throwTome()
+        if not isValid(OWNER) or now() - TOME.last < 0.6 then return end
+        TOME.last = now()
+        if TOME.ent and isValid(TOME.ent) then tomeDone(false) end
+        local okc, can = pcall(prop.canSpawn)
+        if okc and not can then print("[grand library] can't spawn the tome right now (prop limit)") return end
+        local eye, aim = OWNER:getShootPos(), OWNER:getAimVector()
+        local e
+        for _, m in ipairs(TOME_MODELS) do
+            local ok, p = pcall(prop.create, eye + aim * 36, OWNER:getEyeAngles(), m, false)
+            if ok and p then e = p break end
+        end
+        if not e then print("[grand library] could not spawn the tome") return end
+        pcall(e.setColor, e, Color(255, 222, 170))
+        pcall(e.setTrails, e, 12, 0, 0.6, "trails/laser", Color(255, 196, 120), nil, true)
+        local vel = aim * 950 + OWNER:getVelocity() + Vector(0, 0, 90)
+        local okp, ph = pcall(e.getPhysicsObject, e)
+        if okp and ph and ph:isValid() then
+            pcall(ph.wake, ph)
+            pcall(ph.setVelocity, ph, vel)
+            pcall(ph.addAngleVelocity, ph, Vector(mrand(-300, 300), 600, mrand(-200, 200)))
+        else
+            pcall(e.setVelocity, e, vel)
+        end
+        TOME.ent, TOME.t0, TOME.still = e, now(), 0
+        timer.create("vlib_tome", 0.1, 0, tomeTick)
+    end
+    net.receive("vlib_throw", function(_, ply) if ply == OWNER and CFG.throwKey then throwTome() end end)
+
+    -- ---- the chip itself thrown: the portal follows it when it comes to rest ---
+    local FOLLOW = { anchor = nil, still = 0 }
+    local function followTick()
+        local p = CHIP:getPos()
+        if not FOLLOW.anchor then FOLLOW.anchor = p return end
+        if not CFG.followChip then FOLLOW.anchor, FOLLOW.still = p, 0 return end
+        local held = false
+        pcall(function() held = CHIP:isPlayerHolding() end)
+        if held or CHIP:getVelocity():getLengthSqr() > 100 or p:getDistanceSqr(FOLLOW.anchor) < 96 * 96 then FOLLOW.still = 0 return end
+        FOLLOW.still = FOLLOW.still + 1
+        if FOLLOW.still >= 2 then FOLLOW.anchor, FOLLOW.still = p, 0 openPortal(p) end
+    end
+
+    -- ---- owner settings ----------------------------------------------------------
+    net.receive("vlib_update", function(_, ply)
+        if ply ~= OWNER then return end
+        local oldYaw = CFG.roomYaw
+        decodeDiff(net.readString())
+        queueBroadcast()
+        if CFG.roomYaw ~= oldYaw and SITE.o and not SEARCH.co then startSearch(SITE.o - Vector(0, 0, 700)) return end
+        updateShell()
+        updateDoor()
+    end)
+    net.receive("vlib_resite", function(_, ply)
+        if ply ~= OWNER or SEARCH.co then return end
+        SITE.o = nil
+        startSearch(SITE.door or CHIP:getPos())
+    end)
+    -- ---- overlap guard -----------------------------------------------------------
+    -- Two halls that search at the same moment (two chips spawned together) can pick the
+    -- same spot, since neither shell exists yet. Once ours is up, check it against
+    -- everyone else's props; on overlap wait a random moment (so both don't move at once),
+    -- check again, and move if it is still there.
+    local VERIFY = { at = nil }
+    local function overlapsOther()
+        local filter = find.allPlayers()
+        for _, p in ipairs(SHELL.props) do filter[#filter + 1] = p end
+        if DOOR.seat then filter[#filter + 1] = DOOR.seat end
+        if DOOR.exit then filter[#filter + 1] = DOOR.exit end
+        filter[#filter + 1] = CHIP
+        local ex, ey = extents()
+        local p = SITE.o
+        local ok, tr = pcall(trace.hull, p + Vector(0, 0, 380), p + Vector(0, 0, 380.5), Vector(-ex, -ey, -392), Vector(ex, ey, 410), filter, MASK.SOLID)
+        return ok and tr and tr.Hit and not tr.HitWorld and tr.Entity and isValid(tr.Entity)
+    end
+    local function verifyTick()
+        if not SITE.o or SEARCH.co or #Q > 0 then VERIFY.at = nil return end
+        if not overlapsOther() then VERIFY.at = nil return end
+        if not VERIFY.at then VERIFY.at = now() + mrand(0.3, 3) return end
+        if now() < VERIFY.at then return end
+        VERIFY.at = nil
+        print("[grand library] another hall took this spot; moving")
+        startSearch(SITE.door or CHIP:getPos(), true)
+    end
+
+    timer.create("vlib_poll", 0.5, 0, function()
+        followTick()
+        if TOME.ent == nil then updateShell() updateDoor() end
+        verifyTick()
+    end)
+    timer.simple(0.5, function() FOLLOW.anchor = CHIP:getPos() openPortal(CHIP:getPos()) end)
+    return
+end
+
+-- ============================================================================
+-- 3. CLIENT
+-- ============================================================================
+local ME = player()
+local isOwner = (ME == OWNER)
+local SAVE_FILE = "grand_library.json"
+
+-- ----------------------------------------------------------------------------
+-- 3a. Render targets + materials (2 atlases, 5 materials)
+-- ----------------------------------------------------------------------------
+local FL = { VCOL = 16, VALPHA = 32, ADD = 128, ATEST = 256, NOCULL = 8192, NOFOG = 16384, TRANS = 2097152 }
+local function makeRT(name)
+    local ok = pcall(function() if not render.renderTargetExists(name) then render.createRenderTarget(name) end end)
+    return ok and name or nil
+end
+local function makeMat(rt)
+    if not rt then return nil end
+    local ok, m = pcall(material.create, "UnlitGeneric")
+    if not ok or not m then return nil end
+    m:setTextureRenderTarget("$basetexture", rt)
+    return m
+end
+local LIB = { rtA = makeRT("vlib_atlasA"), rtB = makeRT("vlib_atlasB"), painted = false, items = {}, tris = 0, stage = 0,
+              M = Matrix(), TV = Vector(0, 0, 0), SV = Vector(1, 1, 1), ANG = Angle(0, 0, 0) }
+GRANDLIB = LIB                         -- global: lets tools inspect the built hall
+LIB.matA = makeMat(LIB.rtA)            -- wood, books, leather, floor, ceiling, glass, brass, shades
+LIB.matB = makeMat(LIB.rtB)            -- hardwood floor, stained glass, globe
+LIB.matI = makeMat(LIB.rtB)            -- alpha-tested: iron railing, leaves
+LIB.matG = makeMat(LIB.rtB)            -- additive glow around shades and lights, dust motes
+LIB.matS = makeMat(LIB.rtB)            -- translucent soft contact shadows (alpha blob, vertex alpha)
+local function applyFlags()
+    local nf = CFG.noFog and FL.NOFOG or 0
+    if LIB.matA then LIB.matA:setInt("$flags", FL.VCOL + FL.NOCULL + nf) LIB.matA:recompute() end
+    if LIB.matB then LIB.matB:setInt("$flags", FL.VCOL + FL.NOCULL + nf) LIB.matB:recompute() end
+    if LIB.matI then LIB.matI:setInt("$flags", FL.VCOL + FL.NOCULL + FL.ATEST + nf) LIB.matI:recompute() end
+    if LIB.matG then LIB.matG:setInt("$flags", FL.VCOL + FL.VALPHA + FL.ADD + FL.NOCULL + FL.NOFOG) LIB.matG:recompute() end
+    if LIB.matS then LIB.matS:setInt("$flags", FL.VCOL + FL.VALPHA + FL.TRANS + FL.NOCULL + nf) LIB.matS:recompute() end
+end
+applyFlags()
+local LIB_OK = LIB.matA and LIB.matB and LIB.matI and LIB.matG and LIB.matS
+if isOwner and not LIB_OK then
+    print("[grand library] could not create its 2 render targets / materials (limits are shared by all your chips).")
+end
+
+-- ----------------------------------------------------------------------------
+-- 3b. Quota-aware jobs (renderoffscreen: jobs may draw into RTs)
+-- ----------------------------------------------------------------------------
+local Jobs, CUR = {}, nil
+local function applyBlend(mode)
+    if mode == "over" then
+        render.overrideBlend(true, BLEND.SRC_ALPHA, BLEND.ONE_MINUS_SRC_ALPHA, BLENDFUNC.ADD, BLEND.ONE, BLEND.ONE_MINUS_SRC_ALPHA, BLENDFUNC.ADD)
+    elseif mode == "replace" then
+        render.overrideBlend(true, BLEND.ONE, BLEND.ZERO, BLENDFUNC.ADD, BLEND.ONE, BLEND.ZERO, BLENDFUNC.ADD)
+    elseif mode == "add" then
+        render.overrideBlend(true, BLEND.SRC_ALPHA, BLEND.ONE, BLENDFUNC.ADD, BLEND.ZERO, BLEND.ONE, BLENDFUNC.ADD)
+    else
+        render.overrideBlend(false)
+    end
+end
+local function J_rt(name) CUR.rt = name; render.selectRenderTarget(name) end
+local function J_blend(mode) CUR.blend = mode; applyBlend(mode) end
+-- building budget: jobs stop for the frame once the chip has used `cap` this frame, and
+-- wait while the running average is above `avgCap`, so the whole chip (building + drawing)
+-- stays near 1500 us a frame on average
+-- While the loading screen covers the view (LIB.boost) nothing else is drawn, so the
+-- build may take more of the frame: boostCap/boostAvg stay well under a visitor's
+-- 6000 us client quota (sf_timebuffer_cl) and finish the hall about 2.5x sooner.
+local JOB = { cap = 0.0010, avgCap = 0.0012, boostCap = 0.0035, boostAvg = 0.0040, capNow = 0.0010, ops = 0 }
+local function J_tick(n)
+    JOB.ops = JOB.ops + (n or 1)
+    if JOB.ops >= 3 then
+        JOB.ops = 0
+        if cpuUsed() > JOB.capNow then coroutine.yield() end
+    end
+end
+local PROF = { order = { "think", "jobs", "hall", "door", "hud" }, v = {} }
+for _, k in ipairs(PROF.order) do PROF.v[k] = 0 end
+local function profAdd(k, sec) PROF.v[k] = PROF.v[k] * 0.95 + sec * 1e6 * 0.05 end
+local function addJob(name, fn, onDone) Jobs[#Jobs + 1] = { name = name, co = coroutine.create(fn), done = onDone } end
+hook.add("renderoffscreen", "vlib_jobs", function()
+    if not render.isHUDActive() then return end
+    local c0 = cpuUsed()
+    local n = 0
+    local avgCap = LIB.boost and JOB.boostAvg or JOB.avgCap
+    JOB.capNow = LIB.boost and JOB.boostCap or JOB.cap
+    while Jobs[1] and n < 64 and cpuUsed() < JOB.capNow and cpuAverage() < avgCap do
+        local job = Jobs[1]
+        if job.skip and job.skip > 0 then job.skip = job.skip - 1 break end
+        CUR = job
+        if job.rt then render.selectRenderTarget(job.rt) end
+        if job.blend then applyBlend(job.blend) end
+        render.setMaterial(nil)
+        local pok, rok, rerr = pcall(coroutine.resume, job.co)
+        local ok, err = pok and rok ~= false, pok and rerr or rok
+        render.overrideBlend(false)
+        if job.rt then render.selectRenderTarget() end
+        CUR = nil
+        n = n + 1
+        if not ok then
+            print("[grand library] job '" .. job.name .. "' failed: " .. tostring(err))
+            table.remove(Jobs, 1)
+            if job.done then job.done() end
+        elseif coroutine.status(job.co) == "dead" then
+            table.remove(Jobs, 1)
+            if job.done then job.done() end
+        end
+    end
+    profAdd("jobs", cpuUsed() - c0)
+end)
+
+-- ----------------------------------------------------------------------------
+-- 3c. Painting helpers
+-- ----------------------------------------------------------------------------
+local DISC = { n = 48, c = {}, s = {}, poly = {} }
+for i = 1, DISC.n do
+    local a = (i - 1) / DISC.n * TAU
+    DISC.c[i], DISC.s[i] = mcos(a), msin(a)
+    DISC.poly[i] = { x = 0, y = 0 }
+end
+local function ellipse(cx, cy, rx, ry)
+    if rx < 0.5 or ry < 0.5 then return end
+    local P = DISC.poly
+    for i = 1, DISC.n do P[i].x, P[i].y = cx + DISC.c[i] * rx, cy + DISC.s[i] * ry end
+    render.drawPoly(P)
+end
+local function polyFix(p)
+    local a, n = 0, #p
+    for i = 1, n do local q, w = p[i], p[i % n + 1] a = a + q.x * w.y - w.x * q.y end
+    if a < 0 then
+        for i = 1, mfloor(n / 2) do p[i].x, p[n + 1 - i].x = p[n + 1 - i].x, p[i].x; p[i].y, p[n + 1 - i].y = p[n + 1 - i].y, p[i].y end
+    end
+    render.drawPoly(p)
+end
+local function rect(x, y, w, h, r, g, b, a) render.setRGBA(r, g, b, a or 255) render.drawRect(x, y, w, h) end
+-- a thin rotated bar (for scrolls, creases, mullions)
+local BAR = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+local function bar(x0, y0, x1, y1, w)
+    local dx, dy = x1 - x0, y1 - y0
+    local l = msqrt(dx * dx + dy * dy)
+    if l < 0.01 then return end
+    local nx, ny = -dy / l * w * 0.5, dx / l * w * 0.5
+    BAR[1].x, BAR[1].y = x0 + nx, y0 + ny
+    BAR[2].x, BAR[2].y = x1 + nx, y1 + ny
+    BAR[3].x, BAR[3].y = x1 - nx, y1 - ny
+    BAR[4].x, BAR[4].y = x0 - nx, y0 - ny
+    polyFix(BAR)
+end
+-- arc of bars (a scroll / ring segment)
+local function arc(cx, cy, r, a0, a1, w, steps)
+    steps = steps or 14
+    local px, py
+    for i = 0, steps do
+        local a = a0 + (a1 - a0) * i / steps
+        local x, y = cx + mcos(a) * r, cy + msin(a) * r
+        if px then bar(px, py, x, y, w) end
+        px, py = x, y
+    end
+end
+
+-- ----------------------------------------------------------------------------
+-- 3c+. Real game textures, baked into the atlases
+-- Stock HL2 textures that every GMod client already has. They are copied into
+-- the two atlases once, while the atlases are painted: no extra render target,
+-- no per-frame cost, no downloads. One scratch material borrows each texture in
+-- turn and is destroyed when the bake ends. A missing texture just keeps the
+-- hand-painted look for that region.
+-- ----------------------------------------------------------------------------
+-- uv: crop of the source; tint: per-channel gain so the photo's average lands on the
+-- hall's palette; passes > 1 adds the photo that many times (gains above 1)
+local REALTEX = {
+    wood    = { mat = "wood/woodwall016a",    uv = { 0.03, 0.30, 0.46, 0.60 }, tint = { 247, 186, 130 } },              -- mahogany boards
+    floor   = { mat = "wood/woodfloor007a",   uv = { 0, 0, 1, 1 },             tint = { 213, 137, 95 }, rot = true },   -- oak planks, turned
+    panel   = { mat = "wood/woodceiling002a", uv = { 0.0, 0.3125, 0.684, 1.0 }, tint = { 255, 238, 209 } },             -- raised panel
+    coffer  = { mat = "wood/woodceiling002a", uv = { 0.18, 0.45, 0.51, 0.85 }, tint = { 151, 136, 118 } },              -- panel centre
+    leather = { mat = "models/props_combine/breenchair_sheet", uv = { 0.09, 0.42, 0.30, 0.62 }, tint = { 166, 83, 42 }, passes = 2 },  -- Breen's chair
+    hide    = { mat = "models/props_combine/breenchair_sheet", uv = { 0.09, 0.50, 0.30, 0.56 }, tint = { 184, 93, 48 }, passes = 2 },
+}
+local REAL = { mat = nil, cur = nil, names = {} }
+-- the texture behind a stock material, or false when it is missing
+local function realName(key)
+    local n = REAL.names[key]
+    if n == nil then
+        local ok, s = pcall(material.getTexture, REALTEX[key].mat, "$basetexture")
+        n = (ok and type(s) == "string" and s ~= "" and not string.find(string.lower(s), "error", 1, true)) and s or false
+        REAL.names[key] = n
+    end
+    return n
+end
+-- hold the running job for n frames (lets queued draws finish before a texture swap)
+local function J_wait(n) CUR.skip = n; coroutine.yield() end
+-- bind real texture `key` on the scratch material; false = keep the painted look
+local function realBind(key)
+    if not CFG.realTex then return false end
+    local name = realName(key)
+    if not name then return false end
+    if not REAL.mat then
+        local ok, m = pcall(material.create, "UnlitGeneric")
+        if not ok or not m then return false end
+        m:setInt("$flags", FL.VCOL + FL.VALPHA + FL.NOCULL)
+        REAL.mat, REAL.cur = m, nil
+    end
+    if REAL.cur ~= name then
+        if REAL.cur then J_wait(2) end
+        REAL.mat:setTexture("$basetexture", name)
+        REAL.cur = name
+    end
+    return true
+end
+-- free the scratch material once its draws have gone through
+local function realRelease()
+    if not REAL.mat then return end
+    J_wait(2)
+    pcall(REAL.mat.destroy, REAL.mat)
+    REAL.mat, REAL.cur = nil, nil
+end
+-- copy real texture `key` over atlas rows y0 .. y0+h, one tile every tw pixels
+local function realStrip(key, y0, h, tw)
+    if not realBind(key) then return false end
+    local t = REALTEX[key]
+    local uv, c, passes = t.uv, t.tint, t.passes or 1
+    J_blend("replace") rect(0, y0, 1024, h, 0, 0, 0)
+    J_blend(passes > 1 and "add" or "over")
+    render.setMaterial(REAL.mat)
+    render.setRGBA(c[1], c[2], c[3], 255)
+    for _ = 1, passes do
+        for x = 0, 1023, tw do
+            if t.rot then render.drawTexturedRectRotated(x + tw / 2, y0 + h / 2, h, tw, 90)
+            else render.drawTexturedRectUV(x, y0, tw, h, uv[1], uv[2], uv[3], uv[4]) end
+        end
+    end
+    render.setMaterial(nil)
+    J_blend("over")
+    J_tick(4)
+    return true
+end
+
+-- ----------------------------------------------------------------------------
+-- 3d. Atlas A (opaque, 1024): stacked regions in v
+-- ----------------------------------------------------------------------------
+local RA = { booksA = { 0, 128 }, booksB = { 128, 256 }, wood = { 256, 352 }, carved = { 352, 416 }, floor = { 416, 512 },
+             leather = { 512, 600 }, hide = { 600, 640 }, coffer = { 640, 704 }, glass = { 704, 800 }, brass = { 800, 832 }, shade = { 832, 864 },
+             gilt = { 864, 896 }, dark = { 896, 928 }, panel = { 928, 1024 } }
+local RB = { floor = { 0, 384 }, glass = { 384, 512 }, rail = { 512, 640 }, leaf = { 640, 768 }, glow = { 768, 1024 } }
+local BOOKC = {
+    { 122, 28, 22 }, { 92, 20, 16 }, { 140, 44, 26 }, { 104, 58, 30 }, { 76, 40, 22 }, { 160, 104, 58 }, { 132, 84, 44 },
+    { 44, 62, 38 }, { 34, 48, 30 }, { 36, 40, 62 }, { 58, 30, 40 }, { 180, 132, 80 }, { 110, 24, 20 }, { 70, 26, 18 },
+    { 120, 76, 40 }, { 150, 96, 52 }, { 96, 66, 40 }, { 62, 44, 28 }, { 196, 150, 96 }, { 54, 70, 44 },
+}
+local function paintBooks(y0, seed, redBias)
+    local rng = makeRNG(seed)
+    J_blend("replace")
+    rect(0, y0, 1024, 128, 16, 10, 7)
+    J_blend("over")
+    local x = 0
+    while x < 1024 do
+        local w = 7 + rng() * 15
+        if rng() < 0.08 then w = 20 + rng() * 10 end                        -- a fat folio now and then
+        local h = 128 * (0.7 + rng() * 0.26)
+        local ci = (rng() < redBias) and (1 + mfloor(rng() * 3)) or (1 + mfloor(rng() * #BOOKC))
+        local c = BOOKC[ci]
+        local k = 0.8 + rng() * 0.4
+        local r, g, b = c[1] * k, c[2] * k, c[3] * k
+        local top = y0 + 128 - h
+        rect(x, top, w - 1, h, r, g, b)
+        rect(x, top, 1.5, h, mmin(255, r * 1.45), mmin(255, g * 1.4), mmin(255, b * 1.35), 150)       -- rounded spine light
+        rect(x + w - 3.5, top, 2.5, h, r * 0.45, g * 0.45, b * 0.45, 180)                           -- shadow side
+        if rng() < 0.85 then                                                                           -- gilt bands
+            local gb = 170 + rng() * 50
+            rect(x + 1, top + h * 0.1, w - 3, 2.5, gb, gb * 0.76, gb * 0.36, 230)
+            rect(x + 1, top + h * 0.15, w - 3, 1.2, gb, gb * 0.76, gb * 0.36, 200)
+            rect(x + 1, top + h * 0.86, w - 3, 2.5, gb, gb * 0.76, gb * 0.36, 230)
+        end
+        if rng() < 0.55 then                                                                           -- title label
+            local lab = rng() < 0.5
+            rect(x + 2, top + h * 0.24, w - 5, h * 0.13, lab and r * 0.5 or 40, lab and g * 0.5 or 30, lab and b * 0.5 or 22, 230)
+            rect(x + 3, top + h * 0.28, w - 7, 1.2, 210, 170, 90, 210)
+        end
+        x = x + w + ((rng() < 0.07) and (2 + rng() * 5) or 0)
+        if mfloor(x) % 60 < 14 then J_tick(1) end
+    end
+    rect(0, y0, 1024, 10, 0, 0, 0, 150)                    -- the shelf above shades the tops
+    rect(0, y0 + 10, 1024, 8, 0, 0, 0, 70)
+end
+local function grain(y0, h, br, bg, bb, n, seed)
+    local rng = makeRNG(seed)
+    J_blend("replace") rect(0, y0, 1024, h, br, bg, bb) J_blend("over")
+    for i = 1, n do
+        local x = rng() * 1024
+        local k = 0.6 + rng() * 0.8
+        rect(x, y0, 1 + rng() * 3, h, br * k, bg * k, bb * k, 70)
+        if i % 80 == 0 then J_tick(2) end
+    end
+end
+local function paintAtlasA()
+    render.clear(Color(0, 0, 0, 255), true)
+    paintBooks(RA.booksA[1], 1000 + CFG.books, 0.18)
+    J_tick(4)
+    paintBooks(RA.booksB[1], 2000 + CFG.books, 0.34)
+    J_tick(4)
+    -- mahogany grain (vertical)
+    local realWood = realStrip("wood", RA.wood[1], 96, 128)
+    if not realWood then grain(RA.wood[1], 96, 92, 46, 26, 420, 11) end
+    local rng = makeRNG(77)
+    if not realWood then
+        for i = 1, 10 do render.setRGBA(60, 28, 14, 90) ellipse(rng() * 1024, RA.wood[1] + rng() * 96, 6 + rng() * 10, 14 + rng() * 20) end
+    end
+    J_tick(4)
+    -- carved frieze: dark ground, gilt scrolls and rosettes
+    J_blend("replace") rect(0, 352, 1024, 64, 54, 26, 14) J_blend("over")
+    rect(0, 354, 1024, 3, 190, 142, 64) rect(0, 411, 1024, 3, 190, 142, 64)
+    for i = 0, 15 do
+        local cx = 32 + i * 64
+        render.setRGBA(176, 128, 56, 255)
+        arc(cx - 14, 384, 12, -mpi * 0.9, mpi * 0.6, 3)
+        arc(cx + 14, 384, 12, mpi * 0.4, mpi * 1.9, 3)
+        render.setRGBA(200, 150, 70, 255) ellipse(cx, 384, 6, 6)
+        render.setRGBA(80, 40, 18, 255) ellipse(cx, 384, 2.5, 2.5)
+        J_tick(1)
+    end
+    rect(0, 352, 1024, 64, 0, 0, 0, 30)
+    -- distant bookshelves (416-480): four 16 px rows of narrow books on dark boards, the
+    -- same proportions as the near shelves at 1 px per unit (used for far-away bays)
+    J_blend("replace") rect(0, 416, 1024, 64, 16, 10, 7) J_blend("over")
+    rng = makeRNG(2024 + CFG.books)
+    for row = 0, 3 do
+        local y0 = 416 + row * 16
+        local x = 0
+        while x < 1024 do
+            local w = 1.4 + rng() * 2.6
+            local c = BOOKC[(rng() < 0.25) and (1 + mfloor(rng() * 3)) or (1 + mfloor(rng() * #BOOKC))]
+            local k = 0.8 + rng() * 0.4
+            local h = 9 + rng() * 4
+            rect(x, y0 + 14 - h, w, h, c[1] * k, c[2] * k, c[3] * k)
+            if rng() < 0.6 then rect(x, y0 + 14 - h * 0.85, w, 0.8, 200, 152, 70, 160) end
+            x = x + w + ((rng() < 0.05) and 1.5 or 0)
+        end
+        rect(0, y0 + 14, 1024, 2, 92, 50, 28)                -- board front
+        rect(0, y0, 1024, 3, 0, 0, 0, 110)                   -- shade under the board above
+        J_tick(2)
+    end
+    -- limestone (480-512): warm grey with soft mottling, faint ashlar joints, for the columns and arches
+    J_blend("replace") rect(0, 480, 1024, 32, 176, 164, 148) J_blend("over")
+    local rngS = makeRNG(808)
+    for _ = 1, 160 do
+        local k = 0.82 + rngS() * 0.3
+        render.setRGBA(176 * k, 164 * k, 148 * k, 70)
+        ellipse(rngS() * 1024, 480 + rngS() * 32, 6 + rngS() * 22, 2 + rngS() * 6)
+    end
+    for x = 0, 1023, 128 do rect(x, 480, 1.5, 32, 120, 110, 98, 120) end
+    rect(0, 480, 1024, 1.5, 120, 110, 98, 120)
+    J_tick(2)
+    -- tufted leather (512-600): big soft diamonds, deep buttons, gentle creases
+    if not realStrip("leather", 512, 88, 128) then J_blend("replace") rect(0, 512, 1024, 88, 116, 60, 31) end
+    J_blend("over")
+    for gy = 0, 2 do
+        for gx = 0, 11 do
+            local cx = gx * 96 + ((gy % 2 == 1) and 48 or 0)
+            local cy = 512 + gy * 44
+            render.setRGBA(156, 90, 48, 120) ellipse(cx + 48, cy + 22, 34, 17)
+            render.setRGBA(190, 120, 70, 70) ellipse(cx + 42, cy + 16, 16, 7)
+        end
+        J_tick(2)
+    end
+    for gy = 0, 2 do
+        for gx = 0, 11 do
+            local cx = gx * 96 + ((gy % 2 == 1) and 48 or 0)
+            local cy = 512 + gy * 44
+            render.setRGBA(58, 28, 13, 130)
+            bar(cx, cy, cx + 48, cy + 22, 1.6) bar(cx + 48, cy + 22, cx + 96, cy, 1.6)
+            bar(cx, cy, cx + 48, cy - 22, 1.6) bar(cx + 48, cy - 22, cx + 96, cy, 1.6)
+            render.setRGBA(34, 16, 7, 255) ellipse(cx, cy, 3.5, 3.5)
+            render.setRGBA(150, 90, 50, 160) ellipse(cx - 1, cy - 1.5, 1.4, 1.2)
+        end
+        J_tick(2)
+    end
+    -- plain leather (600-640): smooth hide with a soft sheen band and faint mottling
+    if not realStrip("hide", 600, 40, 128) then
+        for y = 0, 39 do
+            local t = y / 39
+            local sh = mexp(-((t - 0.35) / 0.18) ^ 2) * 0.35
+            rect(0, 600 + y, 1024, 1, 112 + 80 * sh, 58 + 50 * sh, 30 + 30 * sh)
+        end
+        local rngL = makeRNG(31)
+        for i = 1, 90 do render.setRGBA(80, 40, 20, 40) ellipse(rngL() * 1024, 600 + rngL() * 40, 8 + rngL() * 20, 3 + rngL() * 5) end
+    end
+    -- coffer panel: dark wood with a gilt inner frame
+    local realCof = realStrip("coffer", 640, 64, 64)
+    if not realCof then J_blend("replace") rect(0, 640, 1024, 64, 48, 24, 13) end
+    J_blend("over")
+    for i = 0, 15 do
+        local x = i * 64
+        rect(x + 6, 646, 52, 2, 186, 138, 62) rect(x + 6, 696, 52, 2, 186, 138, 62)
+        rect(x + 6, 646, 2, 52, 186, 138, 62) rect(x + 56, 646, 2, 52, 186, 138, 62)
+        if not realCof then rect(x + 10, 650, 44, 44, 70, 36, 18, 160) end
+    end
+    -- glazed doors: warm glowing panes, dark mullions
+    J_blend("replace") rect(0, 704, 1024, 96, 255, 206, 132) J_blend("over")
+    for i = 0, 7 do rect(i * 128 + 64, 704, 70, 96, 255, 232, 170, 90) end
+    for x = 0, 1024, 64 do rect(x, 704, 5, 96, 40, 22, 12) end
+    for y = 704, 800, 24 do rect(0, y, 1024, 4, 40, 22, 12) end
+    -- brass, lamp shade (pleated cream), gilt trim, plain dark, raised panel
+    for y = 0, 31 do local t = y / 31 rect(0, 800 + y, 1024, 1, 236 - 110 * t, 184 - 90 * t, 92 - 50 * t) end
+    J_blend("replace") rect(0, 832, 1024, 32, 255, 236, 196) J_blend("over")
+    for x = 0, 1024, 16 do rect(x, 832, 3, 32, 214, 178, 128, 120) end
+    rect(0, 832, 1024, 3, 200, 150, 80) rect(0, 861, 1024, 3, 200, 150, 80)
+    J_blend("replace") rect(0, 864, 1024, 32, 196, 148, 66) J_blend("over")
+    rect(0, 868, 1024, 2, 110, 70, 26) rect(0, 890, 1024, 2, 110, 70, 26)
+    for x = 0, 1024, 12 do rect(x, 874, 6, 12, 232, 190, 100, 180) end
+    J_blend("replace") rect(0, 896, 1024, 32, 40, 20, 11)
+    local realPanel = realStrip("panel", 928, 96, 128)
+    if not realPanel then J_blend("replace") grain(928, 96, 84, 42, 23, 260, 21) end
+    J_blend("over")
+    rect(0, 928, 1024, 8, 30, 14, 7, 200) rect(0, 1016, 1024, 8, 30, 14, 7, 200)
+    if not realPanel then
+        for x = 0, 1024, 128 do rect(x, 928, 8, 96, 36, 17, 9, 200) rect(x + 16, 944, 96, 64, 120, 66, 36, 50) end
+    end
+    realRelease()
+end
+
+-- ----------------------------------------------------------------------------
+-- 3e. Atlas B: hardwood floorboards + stained glass, iron railing + leaves (alpha), glow
+-- ----------------------------------------------------------------------------
+local function paintAtlasB()
+    render.clear(Color(0, 0, 0, 0), true)
+    -- hardwood floorboards (0-384): 12 boards of 32 px running along u, staggered butt
+    -- joints, warm walnut/oak mix, grain streaks, bevel highlight and dark seams
+    J_blend("replace") rect(0, 0, 1024, 384, 70, 40, 22) J_blend("over")
+    local rngF = makeRNG(9)
+    for row = 0, 11 do
+        local y = row * 32
+        local x = -rngF() * 300
+        while x < 1024 do
+            local len = 180 + rngF() * 260
+            local tone, k = rngF(), 0.78 + rngF() * 0.4
+            local r, g, b = (96 + 36 * tone) * k, (54 + 22 * tone) * k, (29 + 11 * tone) * k
+            rect(x, y, len, 32, r, g, b)
+            for _ = 1, 7 do rect(x + rngF() * len, y + 2 + rngF() * 28, 20 + rngF() * 90, 1, mmin(255, r * 1.25), mmin(255, g * 1.2), mmin(255, b * 1.15), 60) end
+            for _ = 1, 3 do rect(x + rngF() * len, y + 2 + rngF() * 28, 30 + rngF() * 120, 1, r * 0.6, g * 0.6, b * 0.6, 70) end
+            rect(x, y, 2, 32, 26, 14, 8, 230)                                                   -- butt joint
+            rect(x + 2, y + 1, len - 2, 1.5, mmin(255, r * 1.3), mmin(255, g * 1.3), mmin(255, b * 1.25), 90)   -- bevel
+            x = x + len
+        end
+        rect(0, y + 30.5, 1024, 1.5, 22, 12, 7, 235)                                            -- seam
+        J_tick(3)
+    end
+    rect(0, 0, 2, 384, 26, 14, 8, 230)                                                          -- joint where u wraps
+    if realBind("floor") then                                   -- the stock oak photo laid over as fine grain
+        local c = REALTEX.floor.tint
+        J_blend("over")
+        render.setMaterial(REAL.mat)
+        render.setRGBA(c[1], c[2], c[3], 70)
+        for x = 0, 1023, 256 do render.drawTexturedRectRotated(x + 128, 192, 384, 256, 90) end
+        render.setMaterial(nil)
+        realRelease()
+    end
+    J_tick(4)
+    -- stained glass (384-512): diamond quarries in night blues and teals with amber, ruby
+    -- and green panes, lead cames, and a ruby-and-gold roundel in every 128 px tile
+    J_blend("replace") rect(0, 384, 1024, 128, 16, 22, 36) J_blend("over")
+    local rngG2 = makeRNG(321)
+    local PAL = { { 46, 92, 176 }, { 34, 118, 156 }, { 58, 70, 160 }, { 40, 84, 140 }, { 30, 62, 128 },
+                  { 180, 46, 40 }, { 214, 160, 60 }, { 56, 136, 84 }, { 96, 62, 150 } }
+    local DQ = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+    for m = 0, 64 do
+        for n = 0, 8 do
+            if (m + n) % 2 == 1 then
+                local cx, cy = m * 16, 384 + n * 16
+                local c = PAL[(rngG2() < 0.7) and (1 + mfloor(rngG2() * 5)) or (6 + mfloor(rngG2() * 4))]
+                local k = 0.8 + rngG2() * 0.4
+                render.setRGBA(mmin(255, c[1] * k), mmin(255, c[2] * k), mmin(255, c[3] * k), 255)
+                -- the top row is only its lower half, so nothing spills into the floorboards above
+                DQ[1].x, DQ[1].y, DQ[2].x, DQ[2].y = cx, (n == 0) and cy or (cy - 16), cx + 16, cy
+                DQ[3].x, DQ[3].y, DQ[4].x, DQ[4].y = cx, cy + 16, cx - 16, cy
+                if n == 0 then DQ[1].x = cx - 16 DQ[1].y = cy end
+                polyFix(DQ)
+            end
+        end
+        if m % 8 == 0 then J_tick(2) end
+    end
+    for i = -8, 40 do                                                                           -- lead cames
+        render.setRGBA(14, 12, 12, 255)
+        bar(i * 32, 384, i * 32 + 128, 512, 2.4)
+        bar(i * 32 + 128, 384, i * 32, 512, 2.4)
+    end
+    for t = 0, 7 do
+        local cx = 64 + t * 128
+        render.setRGBA(14, 12, 12, 255) ellipse(cx, 448, 30, 30)
+        render.setRGBA(196, 40, 36, 255) ellipse(cx, 448, 26, 26)
+        render.setRGBA(14, 12, 12, 255) ellipse(cx, 448, 15, 15)
+        render.setRGBA(232, 180, 70, 255) ellipse(cx, 448, 12, 12)
+        for q = 0, 7 do
+            local a = q / 8 * TAU
+            render.setRGBA(14, 12, 12, 255) bar(cx + mcos(a) * 12, 448 + msin(a) * 12, cx + mcos(a) * 26, 448 + msin(a) * 26, 2)
+        end
+        J_tick(1)
+    end
+    rect(0, 384, 1024, 3, 14, 12, 12) rect(0, 509, 1024, 3, 14, 12, 12)                        -- transom leads
+    J_tick(4)
+    -- wrought-iron railing (alpha): rails, balusters, C-scrolls, rings
+    J_blend("replace") rect(0, 512, 1024, 128, 0, 0, 0, 0) J_blend("over")
+    render.setRGBA(28, 22, 18, 255)
+    rect(0, 514, 1024, 6, 28, 22, 18) rect(0, 630, 1024, 6, 28, 22, 18) rect(0, 600, 1024, 3, 28, 22, 18)
+    for i = 0, 15 do
+        local x = i * 64
+        render.setRGBA(28, 22, 18, 255)
+        rect(x, 514, 4, 122, 28, 22, 18)
+        render.setRGBA(28, 22, 18, 255)
+        arc(x + 18, 548, 13, mpi * 0.5, mpi * 2.2, 3)
+        arc(x + 46, 548, 13, -mpi * 1.2, mpi * 0.5, 3)
+        arc(x + 32, 584, 12, 0, TAU, 3, 18)
+        arc(x + 32, 584, 4, 0, TAU, 2.5, 10)
+        bar(x + 8, 616, x + 32, 600, 2.5) bar(x + 32, 600, x + 56, 616, 2.5)
+        J_tick(2)
+    end
+    -- leaves (alpha): a tuft of pointed leaves for the table plant
+    J_blend("replace") rect(0, 640, 1024, 128, 0, 0, 0, 0) J_blend("over")
+    rng = makeRNG(99)
+    local LEAF = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+    for i = 1, 140 do
+        local x, y = 20 + rng() * 984, 650 + rng() * 108
+        local a = rng() * TAU
+        local l, w = 14 + rng() * 18, 4 + rng() * 4
+        local g = 0.7 + rng() * 0.6
+        render.setRGBA(60 * g, 100 * g, 46 * g, 255)
+        LEAF[1].x, LEAF[1].y = x, y
+        LEAF[2].x, LEAF[2].y = x + mcos(a + 0.4) * l * 0.5 - msin(a) * w, y + msin(a + 0.4) * l * 0.5 + mcos(a) * w
+        LEAF[3].x, LEAF[3].y = x + mcos(a) * l, y + msin(a) * l
+        LEAF[4].x, LEAF[4].y = x + mcos(a - 0.4) * l * 0.5 + msin(a) * w, y + msin(a - 0.4) * l * 0.5 - mcos(a) * w
+        polyFix(LEAF)
+        if i % 30 == 0 then J_tick(2) end
+    end
+    -- glow (additive): soft warm radial in a 256 x 256 corner
+    J_blend("replace")
+    for r = 127, 1, -1 do
+        local t = r / 127
+        local k = (1 - t) ^ 2.2
+        render.setRGBA(255 * k, 214 * k, 150 * k, 255)
+        ellipse(128, 896, r, r)
+        if r % 16 == 0 then J_tick(1) end
+    end
+    -- soft shadow blob (256-512 across): white, alpha builds up towards the centre
+    J_blend("replace") rect(256, 768, 256, 256, 255, 255, 255, 0) J_blend("over")
+    for r = 124, 2, -2 do
+        render.setRGBA(255, 255, 255, 9)
+        ellipse(384, 896, r, r)
+        if r % 24 == 0 then J_tick(1) end
+    end
+    -- antique globe (512-1024 across, wraps around): sea, parchment lands, graticule
+    J_blend("replace") rect(512, 768, 512, 256, 52, 78, 82)
+    J_blend("over")
+    for y = 0, 255, 4 do                                   -- darker towards the poles
+        local t = mabs(y - 128) / 128
+        rect(512, 768 + y, 512, 4, 20, 30, 34, 160 * t * t)
+    end
+    local rngG = makeRNG(7)
+    local LANDS = { { 600, 840, 60, 46 }, { 640, 920, 30, 50 }, { 760, 830, 90, 40 }, { 820, 870, 50, 40 },
+                    { 790, 935, 34, 40 }, { 930, 900, 30, 22 }, { 900, 820, 60, 26 }, { 700, 990, 140, 12 } }
+    for _, l in ipairs(LANDS) do
+        for _ = 1, 9 do
+            local cx, cy = l[1] + (rngG() - 0.5) * l[3] * 1.4, l[2] + (rngG() - 0.5) * l[4] * 1.2
+            render.setRGBA(176, 150, 98, 255) ellipse(cx, cy, l[3] * (0.25 + rngG() * 0.35), l[4] * (0.25 + rngG() * 0.35))
+        end
+        J_tick(1)
+    end
+    for _, l in ipairs(LANDS) do
+        render.setRGBA(212, 186, 130, 140) ellipse(l[1], l[2], l[3] * 0.45, l[4] * 0.4)
+    end
+    for x = 512, 1023, 32 do rect(x, 768, 1, 256, 200, 160, 90, 90) end
+    for y = 800, 1000, 32 do rect(512, y, 512, 1, 200, 160, 90, 90) end
+    rect(512, 895, 512, 2, 210, 168, 92, 170)              -- equator
+end
+
+-- the geometry builder lives in its own block (Lua allows 200 locals per chunk);
+-- only these three are used outside it
+local LIGHTS = {}
+local BUILD_STAGES = 10                           -- flushes in buildHall (for the loading bar)
+local buildHall
+do
+-- ----------------------------------------------------------------------------
+-- 3f. Geometry with baked lighting
+--   All geometry is built in hall-local space (x: entrance -> far doors, y: left,
+--   z: up, origin = floor centre). Each vertex is lit once by every lamp in reach
+--   (found through a grid): wrapped Lambert, inverse-square-ish falloff, downlights
+--   only light below them, then a soft filmic curve. Emissive parts skip it.
+--   Geometry is sorted into blocks along the hall (750 u for the structure, 375 u x
+--   left/right for furniture) so the draw can skip blocks behind you and far furniture.
+-- ----------------------------------------------------------------------------
+local GB = { c = 1, s = 0, tx = 0, ty = 0, tz = 0, k = 1, L = nil, emit = nil, detail = false, fine = false, lod = 0 }
+local AMB = { 0, 0, 0 }
+local EXPO = 1
+-- texture regions: { list, y0, y1 (pixels in a 1024 atlas) }
+local R = {
+    booksA = { "A", 0, 128 }, booksB = { "A", 128, 256 }, wood = { "A", 256, 352 }, carved = { "A", 352, 416 },
+    leather = { "A", 512, 600 }, hide = { "A", 600, 640 }, coffer = { "A", 640, 704 }, glass = { "A", 704, 800 },
+    brass = { "A", 800, 832 }, shade = { "A", 832, 864 }, gilt = { "A", 864, 896 }, dark = { "A", 896, 928 },
+    panel = { "A", 928, 1024 }, floor = { "B", 0, 384 }, stained = { "B", 384, 512 }, shelfFar = { "A", 416, 480 }, stone = { "A", 480, 512 },
+    rail = { "I", 512, 640 }, leaf = { "I", 640, 768 }, glow = { "G", 768, 1024 },
+    blob = { "S", 768, 1024 }, globe = { "B", 768, 1024 }, dustReg = { "D", 768, 1024 },
+}
+local WOOD_C, DARK_C, LEATHER_C, BRASS_C = { 255, 236, 226 }, { 230, 214, 206 }, { 255, 240, 230 }, { 255, 246, 230 }
+local STONE_C = { 236, 222, 204 }
+local WHITE = { 255, 255, 255 }
+local WARM_G, COOL_G = { 255, 214, 150 }, { 120, 160, 255 }
+
+-- lamps that can reach the current quad, found through a 250 u grid over the floor plan
+local QL, QN = {}, 0
+local LGRID, LCELL, LSEQ = {}, 250, 0
+local GALY = ROOM.W / 2 - ROOM.GD          -- inner edge of the gallery decks (long walls)
+local GALX = ROOM.L / 2 - ROOM.GD          -- inner edge of the gallery decks (end walls)
+-- the gallery decks block light between the two levels
+local function deckBlocks(x, y, z, lx, ly, lz)
+    local zp
+    if z < ROOM.G - 1 and lz > ROOM.G + 16 then zp = ROOM.G
+    elseif z > ROOM.G + 17 and lz < ROOM.G then zp = ROOM.G + 16
+    else return false end
+    local t = (zp - z) / (lz - z)
+    local yc, xc = mabs(y + (ly - y) * t), mabs(x + (lx - x) * t)
+    return yc > GALY or xc > GALX
+end
+local function lit(x, y, z, nx, ny, nz, alb)
+    local e = GB.emit
+    if e then return Color(e[1], e[2], e[3], e[4] or 255) end
+    local up = nz * 0.5 + 0.5
+    local k0 = 0.75 + 0.25 * up
+    local r, g, b = AMB[1] * k0, AMB[2] * k0, AMB[3] * k0
+    for i = 1, QN do
+        local L = QL[i]
+        local dx, dy, dz = L[1] - x, L[2] - y, L[3] - z
+        local d2 = dx * dx + dy * dy + dz * dz + 4
+        if d2 < L[9] then
+            local d = msqrt(d2)
+            local lam = ((nx * dx + ny * dy + nz * dz) / d + 0.3) / 1.3
+            if lam > 0 then
+                local att = L[7] / (1 + d2 * L[8])
+                if L[10] then local cz = -dz / d att = att * (cz > 0 and cz * cz or 0) end
+                local w = (L[9] - d2) * L[12]                     -- fade to nothing at the lamp's range
+                if w < 1 then att = att * w * w end
+                if att > 0.002 and deckBlocks(x, y, z, L[1], L[2], L[3]) then att = att * 0.12 end
+                att = att * lam
+                r, g, b = r + L[4] * att, g + L[5] * att, b + L[6] * att
+            end
+        end
+    end
+    local ex = EXPO * 1.55
+    return Color(255 * (1 - mexp(-alb[1] / 255 * r * ex)), 255 * (1 - mexp(-alb[2] / 255 * g * ex)), 255 * (1 - mexp(-alb[3] / 255 * b * ex)), 255)
+end
+-- put every lamp into the grid cells its reach covers
+local function gridLights()
+    LGRID = {}
+    for i = 1, #LIGHTS do
+        local L = LIGHTS[i]
+        local r = L[11]
+        for gx = mfloor((L[1] - r) / LCELL), mfloor((L[1] + r) / LCELL) do
+            for gy = mfloor((L[2] - r) / LCELL), mfloor((L[2] + r) / LCELL) do
+                local key = gx * 1000 + gy
+                local cell = LGRID[key]
+                if not cell then cell = {} LGRID[key] = cell end
+                cell[#cell + 1] = L
+            end
+        end
+    end
+end
+local function gatherLights(cx, cy, cz, rad)
+    QN = 0
+    LSEQ = LSEQ + 1
+    for gx = mfloor((cx - rad) / LCELL), mfloor((cx + rad) / LCELL) do
+        for gy = mfloor((cy - rad) / LCELL), mfloor((cy + rad) / LCELL) do
+            local cell = LGRID[gx * 1000 + gy]
+            if cell then
+                for i = 1, #cell do
+                    local L = cell[i]
+                    if L.seen ~= LSEQ then
+                        L.seen = LSEQ
+                        local dx, dy, dz = L[1] - cx, L[2] - cy, L[3] - cz
+                        local reach = L[11] + rad
+                        if dx * dx + dy * dy + dz * dz < reach * reach and not (L[10] and cz - rad > L[3]) then
+                            QN = QN + 1
+                            QL[QN] = L
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- vertex lists per (material, block): numeric key so the hot path never builds strings
+local MAT_ID = { A = 1, B = 2, S = 3, I = 4, G = 5, D = 6 }
+local CHUNK = 12000                    -- vertices per mesh: keeps each mesh's final build step short
+-- GB.fine / GB.detail: 375 u blocks split left / right, else 750 u across the hall.
+-- GB.lod: 0 always drawn, 1 near version, 2 far version (picked per block by distance)
+local function listFor(mk, cx, cy)
+    local L2h = ROOM.L / 2
+    local i, j, size
+    if GB.detail or GB.fine then size = 375 i, j = mfloor((cx + L2h) / 375), (cy < 0) and 0 or 1
+    else size = 750 i, j = mfloor((cx + L2h) / 750), 0 end
+    local key = ((MAT_ID[mk] * 64 + i + 8) * 2 + j) * 3 + GB.lod
+    local list = GB.L[key]
+    if list and #list >= CHUNK then GB.spill(key) list = nil end
+    if not list then
+        list = { mat = mk, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9, lod = GB.lod,
+                 ccx = -L2h + (i + 0.5) * size, ccy = (size == 375) and ((j == 0) and -ROOM.W / 4 or ROOM.W / 4) or 0 }
+        GB.L[key] = list
+    end
+    return list
+end
+
+-- one quad: p1-p2 bottom edge, p3-p4 top; u0..u1 across, region v (optionally a sub-range)
+local function quad(p1, p2, p3, p4, reg, alb, hx, hy, hz, u0, u1, vf0, vf1)
+    if not GB.L then return end
+    local k = GB.k
+    local c, s, tx, ty, tz = GB.c * k, GB.s * k, GB.tx, GB.ty, GB.tz
+    local x1, y1 = p1[1] * c - p1[2] * s + tx, p1[1] * s + p1[2] * c + ty
+    local x2, y2 = p2[1] * c - p2[2] * s + tx, p2[1] * s + p2[2] * c + ty
+    local x3, y3 = p3[1] * c - p3[2] * s + tx, p3[1] * s + p3[2] * c + ty
+    local x4, y4 = p4[1] * c - p4[2] * s + tx, p4[1] * s + p4[2] * c + ty
+    local z1, z2, z3, z4 = p1[3] * k + tz, p2[3] * k + tz, p3[3] * k + tz, p4[3] * k + tz
+    hx, hy = hx * c - hy * s, hx * s + hy * c
+    local ax, ay, az = x3 - x1, y3 - y1, z3 - z1
+    local bx, by, bz = x4 - x2, y4 - y2, z4 - z2
+    local nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+    local nl = msqrt(nx * nx + ny * ny + nz * nz)
+    if nl < 1e-6 then return end
+    nx, ny, nz = nx / nl, ny / nl, nz / nl
+    if nx * hx + ny * hy + nz * hz < 0 then nx, ny, nz = -nx, -ny, -nz end
+    local cx, cy, cz = (x1 + x2 + x3 + x4) * 0.25, (y1 + y2 + y3 + y4) * 0.25, (z1 + z2 + z3 + z4) * 0.25
+    if not GB.emit then
+        local rad = msqrt(mmax((x1 - cx) ^ 2 + (y1 - cy) ^ 2 + (z1 - cz) ^ 2, (x2 - cx) ^ 2 + (y2 - cy) ^ 2 + (z2 - cz) ^ 2,
+                               (x3 - cx) ^ 2 + (y3 - cy) ^ 2 + (z3 - cz) ^ 2, (x4 - cx) ^ 2 + (y4 - cy) ^ 2 + (z4 - cz) ^ 2))
+        gatherLights(cx, cy, cz, rad)
+    end
+    local list = listFor(reg[1], cx, cy)
+    list.x0, list.x1 = mmin(list.x0, x1, x2, x3, x4), mmax(list.x1, x1, x2, x3, x4)
+    list.y0, list.y1 = mmin(list.y0, y1, y2, y3, y4), mmax(list.y1, y1, y2, y3, y4)
+    list.z0, list.z1 = mmin(list.z0, z1, z2, z3, z4), mmax(list.z1, z1, z2, z3, z4)
+    local va = (reg[2] + 0.6) / 1024
+    local vb = (reg[3] - 0.6) / 1024
+    local v0, v1 = va + (vb - va) * (vf0 or 0), va + (vb - va) * (vf1 or 1)
+    u0, u1 = u0 or 0, u1 or 1
+    local N = Vector(nx, ny, nz)
+    local A = { pos = Vector(x1, y1, z1), normal = N, u = u0, v = v1, color = lit(x1, y1, z1, nx, ny, nz, alb) }
+    local B = { pos = Vector(x2, y2, z2), normal = N, u = u1, v = v1, color = lit(x2, y2, z2, nx, ny, nz, alb) }
+    local C = { pos = Vector(x3, y3, z3), normal = N, u = u1, v = v0, color = lit(x3, y3, z3, nx, ny, nz, alb) }
+    local D = { pos = Vector(x4, y4, z4), normal = N, u = u0, v = v0, color = lit(x4, y4, z4, nx, ny, nz, alb) }
+    local n = #list
+    list[n + 1], list[n + 2], list[n + 3], list[n + 4], list[n + 5], list[n + 6] = A, B, C, A, C, D
+    J_tick(1)
+end
+-- a quad split into nu x nv cells (smooth light pools on big surfaces)
+local function squad(p1, p2, p3, p4, nu, nv, reg, alb, hx, hy, hz, uSpan, perCellU, perCellV)
+    local function P(a, b)
+        local x = p1[1] + (p2[1] - p1[1]) * a + (p4[1] - p1[1]) * b + (p1[1] - p2[1] + p3[1] - p4[1]) * a * b
+        local y = p1[2] + (p2[2] - p1[2]) * a + (p4[2] - p1[2]) * b + (p1[2] - p2[2] + p3[2] - p4[2]) * a * b
+        local z = p1[3] + (p2[3] - p1[3]) * a + (p4[3] - p1[3]) * b + (p1[3] - p2[3] + p3[3] - p4[3]) * a * b
+        return { x, y, z }
+    end
+    for j = 0, nv - 1 do
+        local b0, b1 = j / nv, (j + 1) / nv
+        for i = 0, nu - 1 do
+            local a0, a1 = i / nu, (i + 1) / nu
+            local u0, u1 = a0 * (uSpan or 1), a1 * (uSpan or 1)
+            if perCellU then u0, u1 = 0, perCellU end
+            local vf0, vf1 = 1 - b1, 1 - b0
+            if perCellV then vf0, vf1 = 0, 1 end
+            quad(P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1), reg, alb, hx, hy, hz, u0, u1, vf0, vf1)
+        end
+        J_tick(1)
+    end
+end
+-- axis-aligned box (local to the current transform); tu = world units per texture width
+local function box(x0, x1, y0, y1, z0, z1, reg, alb, tu, skipBottom, topReg)
+    tu = tu or 64
+    local ux, uy = (x1 - x0) / tu, (y1 - y0) / tu
+    quad({ x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 }, reg, alb, 0, -1, 0, 0, ux)
+    quad({ x1, y1, z0 }, { x0, y1, z0 }, { x0, y1, z1 }, { x1, y1, z1 }, reg, alb, 0, 1, 0, 0, ux)
+    quad({ x0, y1, z0 }, { x0, y0, z0 }, { x0, y0, z1 }, { x0, y1, z1 }, reg, alb, -1, 0, 0, 0, uy)
+    quad({ x1, y0, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x1, y0, z1 }, reg, alb, 1, 0, 0, 0, uy)
+    quad({ x0, y0, z1 }, { x1, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 }, topReg or reg, alb, 0, 0, 1, 0, ux)
+    if not skipBottom then quad({ x0, y1, z0 }, { x1, y1, z0 }, { x1, y0, z0 }, { x0, y0, z0 }, reg, alb, 0, 0, -1, 0, ux) end
+end
+-- revolve {{r, z}, ...} around a vertical axis
+local function lathe(cx, cy, prof, segs, reg, alb, ureps)
+    for i = 1, #prof - 1 do
+        local r0, z0, r1, z1 = prof[i][1], prof[i][2], prof[i + 1][1], prof[i + 1][2]
+        local hr, hz = z1 - z0, -(r1 - r0)
+        local rg = (type(reg[1]) == "string") and reg or (reg[i] or reg[#reg])
+        for s = 0, segs - 1 do
+            local a0, a1 = s / segs * TAU, (s + 1) / segs * TAU
+            local c0, s0, c1, s1 = mcos(a0), msin(a0), mcos(a1), msin(a1)
+            local cm, sm = mcos((a0 + a1) * 0.5), msin((a0 + a1) * 0.5)
+            quad({ cx + c0 * r0, cy + s0 * r0, z0 }, { cx + c1 * r0, cy + s1 * r0, z0 },
+                 { cx + c1 * r1, cy + s1 * r1, z1 }, { cx + c0 * r1, cy + s0 * r1, z1 },
+                 rg, alb, cm * hr, sm * hr, hz, s / segs * (ureps or 1), (s + 1) / segs * (ureps or 1))
+        end
+    end
+    J_tick(1)
+end
+-- a horizontal roll (partial cylinder) along local x or y
+local function roll(axis, a0, a1, cu, cz, r, segs, reg, alb, ang0, ang1)
+    ang0, ang1 = ang0 or 0, ang1 or mpi
+    for s = 0, segs - 1 do
+        local t0, t1 = ang0 + (ang1 - ang0) * s / segs, ang0 + (ang1 - ang0) * (s + 1) / segs
+        local o0, z0, o1, z1 = mcos(t0) * r, msin(t0) * r, mcos(t1) * r, msin(t1) * r
+        local om, zm = mcos((t0 + t1) * 0.5), msin((t0 + t1) * 0.5)
+        if axis == "x" then
+            quad({ a0, cu + o0, cz + z0 }, { a1, cu + o0, cz + z0 }, { a1, cu + o1, cz + z1 }, { a0, cu + o1, cz + z1 }, reg, alb, 0, om, zm, 0, 2)
+        else
+            quad({ cu + o0, a1, cz + z0 }, { cu + o0, a0, cz + z0 }, { cu + o1, a0, cz + z1 }, { cu + o1, a1, cz + z1 }, reg, alb, om, 0, zm, 0, 2)
+        end
+    end
+    if axis == "x" then
+        for _, xe in ipairs({ a0, a1 }) do
+            for s = 0, segs - 1 do
+                local t0, t1 = ang0 + (ang1 - ang0) * s / segs, ang0 + (ang1 - ang0) * (s + 1) / segs
+                quad({ xe, cu, cz }, { xe, cu, cz }, { xe, cu + mcos(t1) * r, cz + msin(t1) * r }, { xe, cu + mcos(t0) * r, cz + msin(t0) * r },
+                    reg, alb, xe == a0 and -1 or 1, 0, 0, 0, 0.3)
+            end
+        end
+    else
+        for _, ye in ipairs({ a0, a1 }) do
+            for s = 0, segs - 1 do
+                local t0, t1 = ang0 + (ang1 - ang0) * s / segs, ang0 + (ang1 - ang0) * (s + 1) / segs
+                quad({ cu, ye, cz }, { cu, ye, cz }, { cu + mcos(t1) * r, ye, cz + msin(t1) * r }, { cu + mcos(t0) * r, ye, cz + msin(t0) * r },
+                    reg, alb, 0, ye == a0 and -1 or 1, 0, 0, 0.3)
+            end
+        end
+    end
+end
+-- place the next pieces at (x, y, z) turned by yaw (radians)
+local K = 0.42                         -- furniture is modelled big and placed at real GMod scale
+local function at(x, y, z, yaw, k) GB.c, GB.s, GB.tx, GB.ty, GB.tz, GB.k = mcos(yaw or 0), msin(yaw or 0), x, y, z or 0, k or K end
+local function home() GB.c, GB.s, GB.tx, GB.ty, GB.tz, GB.k = 1, 0, 0, 0, 0, 1 end
+-- additive glow: three crossed cards around a light (no lighting, tinted)
+local function glow(x, y, z, size, k, col)
+    local e = GB.emit
+    col = col or WARM_G
+    GB.emit = { col[1] * k, col[2] * k, col[3] * k }
+    local h = size * 0.5
+    local reg = R.glow
+    for q = 0, 1 do
+        local a = q * mpi * 0.5
+        local dx, dy = mcos(a) * h, msin(a) * h
+        quad({ x - dx, y - dy, z - h }, { x + dx, y + dy, z - h }, { x + dx, y + dy, z + h }, { x - dx, y - dy, z + h }, reg, WHITE, -dy, dx, 0, 0, 0.25)
+    end
+    quad({ x - h, y - h, z }, { x + h, y - h, z }, { x + h, y + h, z }, { x - h, y + h, z }, reg, WHITE, 0, 0, 1, 0, 0.25)
+    GB.emit = e
+end
+
+-- ----------------------------------------------------------------------------
+-- 3g. The hall layout
+-- ----------------------------------------------------------------------------
+local L2, W2, H, G, GD = ROOM.L / 2, ROOM.W / 2, ROOM.H, ROOM.G, ROOM.GD
+local PIL = ROOM.L / 20                           -- pilaster spacing along the long walls (150)
+local SHELF = 15                                  -- shelf pitch (book row height, ~38 cm)
+local SHADE_E = { 255, 226, 168 }
+local LIGHT_REACH = 5
+local CHANDELIER_K = 2.2                          -- the chandeliers are modelled at real size and scaled up
+
+-- col: optional { r, g, b } colour (default: warm lamplight; `warm` < 1 makes it whiter)
+local function addLight(x, y, z, I, R0, warm, down, col)
+    local w = warm or 1
+    -- reach = 5 x R0 (the tail past that is a few % and costs most of the bake), faded over the last 40%
+    local reach = R0 * LIGHT_REACH
+    local r, g, b = 1.0, 0.72 + 0.06 * (1 - w), 0.42 + 0.14 * (1 - w)
+    if col then r, g, b = col[1], col[2], col[3] end
+    LIGHTS[#LIGHTS + 1] = { x, y, z, r, g, b, I * CFG.lampBright, 1 / (R0 * R0),
+                            reach * reach, down, reach, 1 / (0.4 * reach * reach) }
+end
+
+-- every lamp, placed first (geometry is lit by them as it is built)
+local MOON = { 0.55, 0.66, 1.0 }                  -- night sky through the stained glass
+local function tableLampsList()
+    local t = {}
+    for _, x in ipairs(LAYOUT.longTables) do t[#t + 1] = { x - 52, 0 } t[#t + 1] = { x + 52, 0 } end
+    for _, p in ipairs(LAYOUT.corners) do t[#t + 1] = { p[1], p[2] } end
+    return t
+end
+local function sconceList()
+    local t = {}
+    for k = 1, 19, 2 do
+        local x = -L2 + k * PIL
+        for sd = -1, 1, 2 do
+            t[#t + 1] = { x, sd * (W2 - 30), 0, -sd, 114 }
+            t[#t + 1] = { x, sd * (W2 - 30), 0, -sd, G + 120 }
+        end
+    end
+    for _, y in ipairs({ -530, 530 }) do
+        t[#t + 1] = { -L2 + 22, y, 1, 0, 114 } t[#t + 1] = { -L2 + 22, y, 1, 0, G + 120 }   -- near wall
+        t[#t + 1] = { L2 - 22, y, -1, 0, 114 }                                               -- far wall, lower
+    end
+    return t
+end
+local function planLights()
+    LIGHTS = {}
+    local a = CFG.ambient
+    AMB[1], AMB[2], AMB[3] = 0.17 * a, 0.112 * a, 0.09 * a
+    EXPO = CFG.exposure
+    for _, l in ipairs(tableLampsList()) do addLight(l[1], l[2], 82 * K + 20, 1.5, 85) end
+    for _, sc in ipairs(sconceList()) do addLight(sc[1] + sc[3] * 8, sc[2] + sc[4] * 8, sc[5] + 4, sc[5] > G and 0.75 or 0.85, 70) end
+    for _, x in ipairs(LAYOUT.chandeliers) do addLight(x, 0, H - 250, 3.2, 230) end
+    for _, p in ipairs(LAYOUT.posts) do addLight(p[1], p[2], 150, 1.4, 110) end
+    addLight(LAYOUT.desk.x, LAYOUT.desk.y + 70, 110, 1.2, 80)                                -- desk lamp
+    addLight(L2 - 30, 0, 120, 1.0, 170)                                                       -- glow from the far doors
+    -- stained glass: cool moonlight falling into the hall (set back from the wall so it doesn't wash it out)
+    addLight(L2 - 260, 0, 500, 1.1, 220, 1, nil, MOON)
+    addLight(L2 - 260, -560, 480, 0.7, 160, 1, nil, MOON)
+    addLight(L2 - 260, 560, 480, 0.7, 160, 1, nil, MOON)
+    gridLights()
+end
+
+-- hardwood floorboards: rows across the hall, boards running along x, each row's pattern shifted
+local function plankRow(x0, x1, y0, y1, z, nu, uoff, alongY)
+    for i = 0, nu - 1 do
+        local a0, a1 = i / nu, (i + 1) / nu
+        if alongY then          -- boards run along y (end-wall decks)
+            local ya, yb = y0 + (y1 - y0) * a0, y0 + (y1 - y0) * a1
+            quad({ x0, ya, z }, { x0, yb, z }, { x1, yb, z }, { x1, ya, z }, R.floor, WOOD_C, 0, 0, 1, uoff + ya / 240, uoff + yb / 240)
+        else
+            local xa, xb = x0 + (x1 - x0) * a0, x0 + (x1 - x0) * a1
+            quad({ xa, y0, z }, { xb, y0, z }, { xb, y1, z }, { xa, y1, z }, R.floor, WOOD_C, 0, 0, 1, uoff + xa / 240, uoff + xb / 240)
+        end
+    end
+end
+-- hardwood baseboard along a wall run (x0,y0)-(x1,y1); (nx, ny) points into the room
+local function skirting(x0, y0, x1, y1, nx, ny, z0)
+    z0 = z0 or 0
+    local u = msqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2) / 96
+    local ox, oy = nx * 1.5, ny * 1.5
+    quad({ x0 + ox, y0 + oy, z0 }, { x1 + ox, y1 + oy, z0 }, { x1 + ox, y1 + oy, z0 + 14 }, { x0 + ox, y0 + oy, z0 + 14 }, R.wood, DARK_C, nx, ny, 0, 0, u)
+    quad({ x0 + ox, y0 + oy, z0 + 14 }, { x1 + ox, y1 + oy, z0 + 14 }, { x1, y1, z0 + 17 }, { x0, y0, z0 + 17 }, R.gilt, WOOD_C, nx, ny, 1, 0, u * 2)
+end
+
+-- one bookcase bay between x0..x1 on a wall at y = side * W2 (books face the room)
+-- the bottom is a hardwood baseboard with a gilt bead; board tops only where an eye can see them
+local function bookcase(x0, x1, z0, z1, side, regA, seed)
+    local rng = makeRNG(seed)
+    local yb = side * (W2 - 17)          -- book faces
+    local yf = side * (W2 - 22)          -- board fronts
+    local hint = -side
+    local uw = (x1 - x0) / 96
+    quad({ x0, yf - side * 1.5, z0 }, { x1, yf - side * 1.5, z0 }, { x1, yf - side * 1.5, z0 + 18 }, { x0, yf - side * 1.5, z0 + 18 }, R.wood, DARK_C, 0, hint, 0, 0, uw)
+    quad({ x0, yf - side * 1.5, z0 + 18 }, { x1, yf - side * 1.5, z0 + 18 }, { x1, yf, z0 + 21 }, { x0, yf, z0 + 21 }, R.gilt, WOOD_C, 0, hint, 1, 0, uw * 2)
+    local z = z0 + 21
+    while z + SHELF <= z1 - 12 do
+        local reg = (rng() < 0.5) and R.booksA or R.booksB
+        local u0 = rng() * 4
+        quad({ x0, yb, z }, { x1, yb, z }, { x1, yb, z + SHELF - 2 }, { x0, yb, z + SHELF - 2 }, reg, WHITE, 0, hint, 0, u0, u0 + (x1 - x0) / 180)
+        local zt = z + SHELF - 2
+        quad({ x0, yf, zt }, { x1, yf, zt }, { x1, yf, zt + 2 }, { x0, yf, zt + 2 }, R.wood, WOOD_C, 0, hint, 0, 0, uw)
+        if zt - z0 < 70 then quad({ x0, yf, zt + 2 }, { x1, yf, zt + 2 }, { x1, yb, zt + 2 }, { x0, yb, zt + 2 }, R.wood, WOOD_C, 0, 0, 1, 0, uw) end
+        z = z + SHELF
+    end
+    quad({ x0, yf, z }, { x1, yf, z }, { x1, yf, z1 }, { x0, yf, z1 }, R.carved, WOOD_C, 0, hint, 0, 0, (x1 - x0) / 64)
+    for _, xe in ipairs({ x0, x1 }) do
+        quad({ xe, yf, z0 }, { xe, yb, z0 }, { xe, yb, z1 }, { xe, yf, z1 }, R.wood, DARK_C, xe == x0 and 1 or -1, 0, 0, 0, 0.2)
+    end
+end
+-- the far-away version of a bay: baseboard, a few quads of the distant-shelves strip, the frieze
+local function bookcaseFar(x0, x1, z0, z1, side)
+    local yf = side * (W2 - 20)
+    local hint = -side
+    quad({ x0, yf - side * 1.5, z0 }, { x1, yf - side * 1.5, z0 }, { x1, yf - side * 1.5, z0 + 21 }, { x0, yf - side * 1.5, z0 + 21 }, R.wood, DARK_C, 0, hint, 0, 0, (x1 - x0) / 96)
+    local rows = mfloor((z1 - 12 - (z0 + 21)) / SHELF)
+    local top = z0 + 21 + rows * SHELF
+    local nq = math.ceil(rows / 4)
+    local u1 = (x1 - x0) * 1.07 / 1024
+    for q = 0, nq - 1 do
+        local za, zb = z0 + 21 + (top - z0 - 21) * q / nq, z0 + 21 + (top - z0 - 21) * (q + 1) / nq
+        quad({ x0, yf, za }, { x1, yf, za }, { x1, yf, zb }, { x0, yf, zb }, R.shelfFar, WHITE, 0, hint, 0, q * 0.31, q * 0.31 + u1, 0, 1)   -- 4 rows per quad
+    end
+    quad({ x0, yf, top }, { x1, yf, top }, { x1, yf, z1 }, { x0, yf, z1 }, R.carved, WOOD_C, 0, hint, 0, 0, (x1 - x0) / 64)
+end
+-- near (lod 1) and far (lod 2) versions of a bay, sorted into 375 u blocks
+local function bookcaseLOD(x0, x1, z0, z1, side, seed)
+    GB.fine = true
+    GB.lod = 1 bookcase(x0, x1, z0, z1, side, nil, seed)
+    GB.lod = 2 bookcaseFar(x0, x1, z0, z1, side)
+    GB.lod, GB.fine = 0, false
+end
+-- same for an end wall (x = side * L2, books face the room along -side x)
+local function bookcaseEnd(y0, y1, z0, z1, side, seed)
+    local c0, s0, tx0 = GB.c, GB.s, GB.tx
+    GB.c, GB.s = 0, -side
+    GB.tx = side * (L2 - W2)
+    bookcaseLOD(y0, y1, z0, z1, 1, seed)
+    GB.c, GB.s, GB.tx = c0, s0, tx0
+end
+local function pilaster(x, y, side, z0, z1, alongX)
+    -- a carved pilaster: base, fluted shaft, capital; protrudes 30 from the wall
+    local d0, d1 = W2 - 30, W2
+    local function B(xa, xb, za, zb, reg, d)
+        if alongX then
+            if side > 0 then box(xa, xb, d or d0, d1, za, zb, reg, WOOD_C, 48, true) else box(xa, xb, -d1, -(d or d0), za, zb, reg, WOOD_C, 48, true) end
+        else
+            if side > 0 then box(L2 - (W2 - (d or d0)), L2, xa, xb, za, zb, reg, WOOD_C, 48, true) else box(-L2, -L2 + (W2 - (d or d0)), xa, xb, za, zb, reg, WOOD_C, 48, true) end
+        end
+    end
+    B(x - 19, x + 19, z0, z0 + 22, R.dark, d0 - 4)
+    B(x - 15, x + 15, z0 + 22, z1 - 34, R.panel)
+    B(x - 19, x + 19, z1 - 34, z1 - 22, R.carved, d0 - 4)
+    B(x - 21, x + 21, z1 - 22, z1, R.gilt, d0 - 6)
+end
+local function sconce(x, y, nx, ny, z)
+    -- brass arm and a small pleated shade (emissive), plus its glow (low-poly: there are ~46)
+    at(x, y, z, math.atan2(ny, nx), 0.7)
+    box(0, 12, -2, 2, -2, 2, R.brass, BRASS_C, 16, true)
+    GB.emit = SHADE_E
+    lathe(12, 0, { { 8, 0 }, { 5, 12 } }, 6, R.shade, SHADE_E)
+    GB.emit = nil
+    home()
+    glow(x + nx * 8.4, y + ny * 8.4, z + 4, 34, 0.55)
+end
+local function tableLamp(x, y, z)
+    at(x, y, z, 0)
+    lathe(0, 0, { { 10, 0 }, { 10, 3 }, { 4.5, 7 }, { 3, 20 }, { 6, 26 }, { 2.2, 31 }, { 2.2, 44 } }, 8, R.brass, BRASS_C)
+    GB.emit = SHADE_E
+    lathe(0, 0, { { 18, 38 }, { 11, 58 } }, 12, R.shade, SHADE_E, 3)
+    GB.emit = { 255, 240, 200 }
+    lathe(0, 0, { { 11, 58 }, { 0.5, 58.5 } }, 12, R.shade, SHADE_E)
+    GB.emit = nil
+    home()
+    glow(x, y, z + 48 * K, 52, 0.6)
+end
+local function readingTable(x, y, len, wid, seed)
+    local rng = makeRNG(seed)
+    at(x, y, 0, 0)
+    local lh, wh = len * 0.5, wid * 0.5
+    box(-lh, lh, -wh, wh, 76, 82, R.wood, WOOD_C, 96)
+    box(-lh + 8, lh - 8, -wh + 8, wh - 8, 66, 76, R.carved, WOOD_C, 64, true)
+    -- turned legs (square-section: four sides, a bulb and a collar); middle pair only on long tables
+    for _, lx in ipairs(len > 200 and { -lh + 14, 0, lh - 14 } or { -lh + 14, lh - 14 }) do
+        for _, ly in ipairs({ -wh + 12, wh - 12 }) do
+            lathe(lx, ly, { { 5, 0 }, { 3.5, 13 }, { 6.5, 26 }, { 3.5, 40 }, { 6, 66 } }, 4, R.wood, WOOD_C)
+        end
+    end
+    for i = 1, 5 do
+        local bx, by = (rng() - 0.5) * (len - 70) * K, (rng() - 0.5) * (wid - 40) * K
+        local z = 0
+        local a = rng() * mpi
+        for k = 1, 2 + mfloor(rng() * 3) do
+            local c = BOOKC[1 + mfloor(rng() * #BOOKC)]
+            local hw, hd, th = 9 + rng() * 4, 6 + rng() * 3, 2 + rng() * 2
+            at(x + bx, y + by, 82 * K + z * K, a + (rng() - 0.5) * 0.3)
+            box(-hw, hw, -hd, hd, 0, th, R.shade, { mmin(255, c[1] * 1.7), mmin(255, c[2] * 1.7), mmin(255, c[3] * 1.7) }, 16, true)
+            z = z + th
+        end
+    end
+    home()
+end
+local function chair(x, y, yaw)
+    at(x, y, 0, yaw)
+    for _, lx in ipairs({ -14, 14 }) do for _, ly in ipairs({ -14, 14 }) do box(lx - 2, lx + 2, ly - 2, ly + 2, 0, 40, R.wood, WOOD_C, 32, true) end end
+    box(-17, 17, -17, 17, 40, 46, R.hide, LEATHER_C, 128)
+    for _, ly in ipairs({ -14, 14 }) do box(-17, -13, ly - 2, ly + 2, 46, 92, R.wood, WOOD_C, 32, true) end
+    box(-17, -13, -16, 16, 72, 92, R.carved, WOOD_C, 32)
+    home()
+end
+local function sofa(x, y, yaw)
+    -- Chesterfield: tufted back and rolled arms the same height as the back
+    at(x, y, 0, yaw)
+    local lh, dh = 120, 46
+    for _, fx in ipairs({ -dh + 6, dh - 6 }) do for _, fy in ipairs({ -lh + 8, lh - 8 }) do box(fx - 4, fx + 4, fy - 4, fy + 4, 0, 7, R.dark, WOOD_C, 16, true) end end
+    box(-dh, dh, -lh, lh, 7, 34, R.hide, LEATHER_C, 128, true)
+    for k = -1, 1 do box(-dh + 18, dh - 2, k * 66 - 32, k * 66 + 32, 34, 46, R.leather, LEATHER_C, 64) end
+    box(-dh, -dh + 20, -lh + 16, lh - 16, 34, 80, R.leather, LEATHER_C, 64)
+    roll("y", -lh + 16, lh - 16, -dh + 10, 80, 10, 6, R.hide, LEATHER_C)
+    for _, sy in ipairs({ -1, 1 }) do
+        box(-dh, dh, sy > 0 and lh - 18 or -lh, sy > 0 and lh or -lh + 18, 34, 72, R.leather, LEATHER_C, 96)
+        roll("x", -dh, dh, sy * (lh - 9), 72, 12, 6, R.hide, LEATHER_C)
+    end
+    local CU = { 150, 118, 70 }
+    for k = -1, 1 do
+        local cx, cy = -dh + 26, k * 64
+        quad({ cx, cy - 22, 46 }, { cx, cy + 22, 46 }, { cx - 10, cy + 22, 82 }, { cx - 10, cy - 22, 82 }, R.carved, CU, 1, 0, 0.3, 0, 0.6)
+        quad({ cx + 6, cy - 20, 46 }, { cx + 6, cy + 20, 46 }, { cx - 4, cy + 20, 78 }, { cx - 4, cy - 20, 78 }, R.carved, CU, 1, 0, 0.3, 0, 0.6)
+    end
+    home()
+end
+local function wingback(x, y, yaw)
+    at(x, y, 0, yaw)
+    for _, fx in ipairs({ -26, 26 }) do for _, fy in ipairs({ -28, 28 }) do box(fx - 3, fx + 3, fy - 3, fy + 3, 0, 8, R.dark, WOOD_C, 16, true) end end
+    box(-32, 32, -34, 34, 8, 34, R.hide, LEATHER_C, 128, true)
+    box(-14, 32, -28, 28, 34, 44, R.leather, LEATHER_C, 64)
+    box(-34, -18, -32, 32, 34, 108, R.leather, LEATHER_C, 64)
+    roll("y", -32, 32, -26, 108, 8, 5, R.hide, LEATHER_C)
+    for _, sy in ipairs({ -1, 1 }) do
+        box(-30, 30, sy > 0 and 28 or -38, sy > 0 and 38 or -28, 34, 62, R.hide, LEATHER_C, 128)
+        roll("x", -30, 30, sy * 33, 62, 8, 5, R.hide, LEATHER_C)
+        box(-34, -4, sy > 0 and 30 or -38, sy > 0 and 38 or -30, 62, 104, R.leather, LEATHER_C, 64)
+    end
+    home()
+end
+local function sideTable(x, y)
+    at(x, y, 0, 0)
+    lathe(0, 0, { { 16, 0 }, { 16, 3 }, { 4, 8 }, { 3, 46 }, { 14, 52 }, { 20, 55 }, { 20, 60 }, { 0.5, 60.5 } }, 10, R.wood, WOOD_C)
+    home()
+end
+-- potted palm-like plant; k scales it (K = table plant, ~1 = big floor plant)
+local function plant(x0, y0, z0, k, seed)
+    at(x0, y0, z0, 0, k or K)
+    lathe(0, 0, { { 7, 0 }, { 11, 10 }, { 12, 18 }, { 8, 26 }, { 9, 30 } }, 10, R.brass, { 150, 110, 70 })
+    local rng = makeRNG(seed or 41)
+    for i = 1, 12 do
+        local a = i / 12 * TAU + rng()
+        local h = 34 + rng() * 26
+        local w = 22 + rng() * 12
+        local dx, dy = mcos(a) * w, msin(a) * w
+        local ox, oy = mcos(a + 0.8) * 8, msin(a + 0.8) * 8
+        local u0 = rng() * 0.7
+        quad({ -dx * 0.4 + ox, -dy * 0.4 + oy, 20 }, { dx + ox, dy + oy, 20 + h * 0.4 },
+             { dx * 1.2 + ox, dy * 1.2 + oy, 20 + h }, { -dx * 0.4 + ox, -dy * 0.4 + oy, 20 + h * 0.8 },
+             R.leaf, { 200, 230, 180 }, -dy, dx, 0.3, u0, u0 + 0.25)
+    end
+    home()
+end
+-- a square bar between two points (rails, chandelier arms, chains, arch ribs)
+local BEAM_S = { { 1, 1 }, { -1, 1 }, { -1, -1 }, { 1, -1 } }
+local function beam(x0, y0, z0, x1, y1, z1, w, reg, alb, w2)
+    local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+    local l = msqrt(dx * dx + dy * dy + dz * dz)
+    if l < 0.01 then return end
+    dx, dy, dz = dx / l, dy / l, dz / l
+    local ax, ay = dy, -dx
+    local al = msqrt(ax * ax + ay * ay)
+    if al < 1e-3 then ax, ay, al = 1, 0, 1 end
+    ax, ay = ax / al, ay / al
+    local bx, by, bz = ay * dz, -ax * dz, ax * dy - ay * dx
+    local h, h2 = w * 0.5, (w2 or w) * 0.5
+    for i = 1, 4 do
+        local s0, s1 = BEAM_S[i], BEAM_S[i % 4 + 1]
+        local o0x, o0y, o0z = ax * s0[1] * h + bx * s0[2] * h2, ay * s0[1] * h + by * s0[2] * h2, bz * s0[2] * h2
+        local o1x, o1y, o1z = ax * s1[1] * h + bx * s1[2] * h2, ay * s1[1] * h + by * s1[2] * h2, bz * s1[2] * h2
+        quad({ x0 + o0x, y0 + o0y, z0 + o0z }, { x0 + o1x, y0 + o1y, z0 + o1z }, { x1 + o1x, y1 + o1y, z1 + o1z }, { x1 + o0x, y1 + o0y, z1 + o0z },
+             reg, alb, o0x + o1x, o0y + o1y, o0z + o1z, 0, l / 48)
+    end
+end
+-- the glazed double doors at the far end (round-headed, glowing), with a carved frame
+local DOOR_HW, DOOR_SP = 72, 150                  -- half width, spring height of the round head
+local function farDoors()
+    local x = L2 - 0.5
+    local hw, sp = DOOR_HW, DOOR_SP
+    GB.emit = { 255, 206, 140 }
+    quad({ x, hw, 0 }, { x, -hw, 0 }, { x, -hw, sp }, { x, hw, sp }, R.glass, WHITE, -1, 0, 0, 0, 3.2)
+    local n = 12
+    for i = 0, n - 1 do
+        local a0, a1 = i / n * mpi, (i + 1) / n * mpi
+        quad({ x, 0, sp }, { x, 0, sp }, { x, mcos(a1) * hw, sp + msin(a1) * hw }, { x, mcos(a0) * hw, sp + msin(a0) * hw }, R.glass, WHITE, -1, 0, 0, 0, 0.4, 0, 0.5)
+    end
+    GB.emit = nil
+    for _, y in ipairs({ -hw * 0.5, 0, hw * 0.5 }) do box(x - 3, x - 0.5, y - 1.5, y + 1.5, 0, sp + msin(math.acos(mmin(1, mabs(y) / hw))) * hw - 2, R.dark, DARK_C, 16, true) end
+    for _, z in ipairs({ 50, 100 }) do box(x - 3, x - 0.5, -hw, hw, z - 1.5, z + 1.5, R.dark, DARK_C, 16, true) end
+    for _, sy in ipairs({ -1, 1 }) do box(x - 12, x, sy > 0 and hw or -hw - 12, sy > 0 and hw + 12 or -hw, 0, sp, R.carved, WOOD_C, 48, true) end
+    for i = 0, n - 1 do
+        local a0, a1 = i / n * mpi, (i + 1) / n * mpi
+        local r0, r1 = hw, hw + 12
+        quad({ x - 12, mcos(a0) * r0, sp + msin(a0) * r0 }, { x - 12, mcos(a1) * r0, sp + msin(a1) * r0 },
+             { x - 12, mcos(a1) * r1, sp + msin(a1) * r1 }, { x - 12, mcos(a0) * r1, sp + msin(a0) * r1 }, R.gilt, WOOD_C, -1, 0, 0, 0, 0.3)
+        quad({ x - 12, mcos(a1) * r0, sp + msin(a1) * r0 }, { x - 12, mcos(a0) * r0, sp + msin(a0) * r0 },
+             { x, mcos(a0) * r0, sp + msin(a0) * r0 }, { x, mcos(a1) * r0, sp + msin(a1) * r0 }, R.wood, DARK_C, 0, -mcos((a0 + a1) / 2), -msin((a0 + a1) / 2), 0, 0.3)
+    end
+    -- panelled wall around the doors (left / right / above) with a baseboard, slightly in front of the shell
+    local xw, yp = L2 - 1, 118
+    for _, sy in ipairs({ -1, 1 }) do
+        local y0, y1 = sy > 0 and hw + 12 or -yp, sy > 0 and yp or -hw - 12
+        squad({ xw, y1, 0 }, { xw, y0, 0 }, { xw, y0, G }, { xw, y1, G }, 1, 4, R.panel, WOOD_C, -1, 0, 0, 0.5)
+        skirting(xw, y1, xw, y0, -1, 0)
+    end
+    squad({ xw, hw + 12, sp + hw + 12 }, { xw, -hw - 12, sp + hw + 12 }, { xw, -hw - 12, G }, { xw, hw + 12, G }, 3, 1, R.panel, WOOD_C, -1, 0, 0, 1)
+    for i = 0, n - 1 do
+        local a0, a1 = i / n * mpi, (i + 1) / n * mpi
+        local r1 = hw + 12
+        local yA, yB = mcos(a0) * r1, mcos(a1) * r1
+        quad({ xw, yA, sp + msin(a0) * r1 }, { xw, yB, sp + msin(a1) * r1 }, { xw, yB, sp + hw + 12 }, { xw, yA, sp + hw + 12 }, R.panel, WOOD_C, -1, 0, 0, 0, 0.2)
+    end
+end
+-- pointed (gothic) arch: half-width at height h above the spring, for span w and radius R
+local function archHalf(w, Rr, h)
+    local q = Rr * Rr - h * h
+    if q <= 0 then return 0 end
+    return mmax(0, msqrt(q) - (Rr - w / 2))
+end
+-- tall pointed stained-glass window on the far wall (plane x), centre y yc
+-- rectangular part z0..zs, pointed head above; stone frame, two mullions, a transom
+local function gothicWindow(x, yc, w, z0, zs, Rr)
+    local rise = msqrt(Rr * Rr - (Rr - w / 2) ^ 2)
+    GB.emit = { 255, 255, 255 }
+    local band = 64
+    local z = z0
+    while z < zs - 0.5 do                                  -- straight part: bands of the 128 px glass strip
+        local zb = mmin(zs, z + band)
+        quad({ x, yc + w / 2, z }, { x, yc - w / 2, z }, { x, yc - w / 2, zb }, { x, yc + w / 2, zb }, R.stained, WHITE, -1, 0, 0, 0, w / 128)
+        z = zb
+    end
+    local nb = 8                                           -- pointed head
+    for i = 0, nb - 1 do
+        local h0, h1 = rise * i / nb, rise * (i + 1) / nb
+        local a, b = archHalf(w, Rr, h0), archHalf(w, Rr, h1)
+        quad({ x, yc + a, zs + h0 }, { x, yc - a, zs + h0 }, { x, yc - b, zs + h1 }, { x, yc + b, zs + h1 }, R.stained, WHITE, -1, 0, 0,
+             0.5 - a / 128, 0.5 + a / 128, 0, 1)
+    end
+    GB.emit = nil
+    -- stone frame following the outline, mullions and a transom (iron-dark tracery)
+    local fx = x - 3
+    beam(fx, yc - w / 2, z0, fx, yc - w / 2, zs, 8, R.stone, STONE_C, 6)
+    beam(fx, yc + w / 2, z0, fx, yc + w / 2, zs, 8, R.stone, STONE_C, 6)
+    beam(fx, yc - w / 2 - 4, z0, fx, yc + w / 2 + 4, z0, 8, R.stone, STONE_C, 8)
+    for _, sd in ipairs({ -1, 1 }) do
+        local py, pz = yc + sd * w / 2, zs
+        for i = 1, nb do
+            local hh = rise * i / nb
+            local ny, nz = yc + sd * archHalf(w, Rr, hh), zs + hh
+            beam(fx, py, pz, fx, ny, nz, 8, R.stone, STONE_C, 6)
+            py, pz = ny, nz
+        end
+    end
+    for _, f in ipairs({ -1 / 6, 1 / 6 }) do                -- mullions run up to where they meet the arch
+        local yy = yc + f * w
+        local top = zs + msqrt(mmax(0, Rr * Rr - (mabs(f * w) + Rr - w / 2) ^ 2))
+        beam(fx + 1, yy, z0, fx + 1, yy, top, 4, R.dark, DARK_C, 3)
+    end
+    beam(fx + 1, yc - w / 2, zs, fx + 1, yc + w / 2, zs, 4, R.dark, DARK_C, 3)
+    glow(x - 18, yc, (z0 + zs + rise) * 0.5, w * 1.1, 0.35, COOL_G)
+end
+-- an octagonal stone column (plinth, shaft, moulded capital, square abacus) to the arcade spring
+local SPRING = 492                                 -- top of the column abacus: arches spring from here
+local function column(x, y)
+    home()
+    lathe(x, y, { { 36, 0 }, { 36, 14 }, { 31, 18 }, { 31, 26 }, { 26, 30 }, { 23, 40 }, { 21, 440 }, { 25, 450 }, { 31, 462 }, { 35, 474 } }, 8, R.stone, STONE_C, 2)
+    box(x - 40, x + 40, y - 40, y + 40, 474, SPRING, R.stone, STONE_C, 48)
+end
+-- pointed arch rib between two columns of one row (along x), springing at SPRING
+local function arcadeArch(xa, xb, y)
+    local s = (xb - xa) - 80
+    local Rr = 0.75 * s
+    local x0, x1 = xa + 40, xb - 40
+    local cL, cR = x0 + Rr, x1 - Rr
+    local tA = math.acos(mclamp(((x0 + x1) * 0.5 - cL) / Rr, -1, 1))
+    local n = 6
+    local function arcPts(cx, t0, t1)
+        local pts = {}
+        for i = 0, n do local t = t0 + (t1 - t0) * i / n pts[#pts + 1] = { cx + mcos(t) * Rr, SPRING + msin(t) * Rr } end
+        return pts
+    end
+    for _, pts in ipairs({ arcPts(cL, mpi, tA), arcPts(cR, 0, mpi - tA) }) do
+        for i = 1, #pts - 1 do beam(pts[i][1], y, pts[i][2], pts[i + 1][1], y, pts[i + 1][2], 22, R.stone, STONE_C, 16) end
+    end
+end
+-- ivy: alpha leaf strips climbing a column (4 faces) from z0 to z1
+local function ivyColumn(x, y, r, z0, z1, seed)
+    local rng = makeRNG(seed)
+    for q = 0, 3 do
+        local a = q * mpi / 2 + mpi / 4 + (rng() - 0.5) * 0.4
+        local ca, sa = mcos(a), msin(a)
+        local px, py = x + ca * (r + 1.5), y + sa * (r + 1.5)
+        local tx, ty = -sa * 14, ca * 14
+        local z, top = z0, z0 + (z1 - z0) * (0.6 + rng() * 0.4)
+        while z < top do
+            local zb = mmin(top, z + 50)
+            local u0 = rng() * 0.75
+            local wob = (rng() - 0.5) * 8
+            quad({ px - tx + wob, py - ty, z }, { px + tx + wob, py + ty, z }, { px + tx, py + ty, zb }, { px - tx, py - ty, zb },
+                 R.leaf, { 170, 210, 150 }, ca, sa, 0, u0, u0 + 0.22)
+            z = zb
+        end
+    end
+end
+-- ivy trailing down from the gallery fascia (long walls)
+local function ivyFascia(sd, seed)
+    local rng = makeRNG(seed)
+    local y = sd * (W2 - GD) - sd * 1.5
+    local x = -L2 + 40
+    while x < L2 - 80 do
+        local w = 30 + rng() * 50
+        if rng() < 0.6 then
+            local drop = 40 + rng() * 110
+            local u0 = rng() * 0.7
+            quad({ x, y, G - drop }, { x + w, y, G - drop * (0.6 + rng() * 0.4) }, { x + w, y, G + 8 }, { x, y, G + 8 }, R.leaf, { 170, 210, 150 }, 0, -sd, 0, u0, u0 + 0.28)
+        end
+        x = x + w + rng() * 90
+    end
+end
+-- brass lamp post with three lanterns (warm glass, little roofs) on a crossbar
+local function lampPost(x, y)
+    home()
+    lathe(x, y, { { 14, 0 }, { 14, 4 }, { 7, 10 }, { 3.4, 18 }, { 3.4, 132 }, { 5, 136 }, { 2.5, 142 } }, 8, R.brass, BRASS_C)
+    beam(x - 22, y, 142, x + 22, y, 142, 2.4, R.brass, BRASS_C)
+    for _, p in ipairs({ { x - 22, 132 }, { x + 22, 132 }, { x, 156 } }) do
+        local lx, lz = p[1], p[2]
+        GB.emit = { 255, 214, 140 }
+        box(lx - 4, lx + 4, y - 4, y + 4, lz, lz + 12, R.shade, SHADE_E, 16, false)
+        GB.emit = nil
+        box(lx - 5.5, lx + 5.5, y - 5.5, y + 5.5, lz + 12, lz + 14, R.brass, BRASS_C, 16, false)
+        glow(lx, y, lz + 6, 30, 0.55)
+    end
+end
+-- curved staircase up to the gallery on side sd: treads widen and flare toward the nave
+-- at the bottom; wrought-iron balusters, a wooden handrail, turned newel posts
+local function staircase(sd)
+    local st = LAYOUT.stairs
+    local n = 21
+    local rise = (G + 16) / n
+    local run = (st.x1 - st.x0) / n
+    local rail = {}
+    for i = 0, n - 1 do
+        local t = i / (n - 1)
+        local x = st.x0 + run * (i + 0.5)
+        local flare = (1 - t) ^ 2.2
+        local wIn, wOut = 45 + 70 * flare, 45                    -- nave side flares out at the foot
+        local yc = sd * st.y
+        local z1 = rise * (i + 1)
+        local ya, yb = yc - sd * wIn, yc + sd * wOut
+        box(x - run * 0.5 - 1, x + run * 0.5, mmin(ya, yb), mmax(ya, yb), z1 - mmin(z1, 24), z1, R.dark, DARK_C, 32, true, R.wood)
+        if i % 2 == 0 then
+            for _, yy in ipairs({ ya + sd * 4, yb - sd * 4 }) do beam(x, yy, z1, x, yy, z1 + 34, 1.6, R.dark, DARK_C) end
+        end
+        rail[#rail + 1] = { x, ya + sd * 4, yb - sd * 4, z1 + 34 }
+    end
+    -- under the flight: a panelled stringer wall down to the floor on the wall side
+    for i = 1, #rail - 1 do
+        local a, b = rail[i], rail[i + 1]
+        beam(a[1], a[2], a[4], b[1], b[2], b[4], 3.2, R.wood, WOOD_C)
+        beam(a[1], a[3], a[4], b[1], b[3], b[4], 3.2, R.wood, WOOD_C)
+        quad({ a[1], a[3] + sd * 4, 0 }, { b[1], b[3] + sd * 4, 0 }, { b[1], b[3] + sd * 4, b[4] - 34 }, { a[1], a[3] + sd * 4, a[4] - 34 },
+             R.panel, DARK_C, 0, sd, 0, 0, 0.6)
+    end
+    local f = rail[1]
+    for _, yy in ipairs({ f[2], f[3] }) do
+        lathe(f[1] - run, yy, { { 5, 0 }, { 5, 10 }, { 3, 14 }, { 3.5, 40 }, { 5, 46 }, { 2, 52 } }, 6, R.wood, WOOD_C)
+    end
+end
+-- the librarian's desk: carved pedestals, leather-topped, with a brass lamp and books
+local function desk(x, y)
+    home()
+    box(x - 46, x + 46, y - 112, y + 112, 76, 82, R.wood, WOOD_C, 96, false, R.hide)
+    for _, sy in ipairs({ -1, 1 }) do box(x - 42, x + 42, y + sy * 56 - 50, y + sy * 56 + 50, 0, 76, R.carved, WOOD_C, 48, true) end
+    box(x - 40, x - 36, y - 56, y + 56, 18, 76, R.panel, WOOD_C, 64, true)
+    tableLamp(x + 10, y + 70, 82)
+    at(x - 8, y - 60, 82, 0.3, 1)
+    for k = 0, 3 do
+        local c = BOOKC[3 + k * 3]
+        box(-10, 10, -7, 7, k * 3, k * 3 + 3, R.shade, { mmin(255, c[1] * 1.7), mmin(255, c[2] * 1.7), mmin(255, c[3] * 1.7) }, 16, true)
+    end
+    home()
+end
+local CANDLE_E, FLAME_E = { 255, 238, 205 }, { 255, 214, 140 }
+-- big brass chandelier, modelled at real size and scaled by CHANDELIER_K around its hang point
+local function chandelier(x, y)
+    local kk = CHANDELIER_K
+    local zc = (H - 270) / kk                         -- local units (world / kk)
+    local top = (H - 22) / kk
+    at(x, y, 0, 0, kk)
+    beam(0, 0, top, 0, 0, zc + 58, 1.2, R.dark, DARK_C)
+    lathe(0, 0, { { 3.5, zc + 62 }, { 2, zc + 58 }, { 2, zc + 22 }, { 5, zc + 16 }, { 8, zc + 7 }, { 4.5, zc }, { 7, zc - 6 }, { 2.5, zc - 14 }, { 0.5, zc - 19 } }, 8, R.brass, BRASS_C)
+    local tiers = { { n = 8, r = 30, z = zc + 3, lift = 12 }, { n = 6, r = 17, z = zc + 26, lift = 10 } }
+    for ti, T in ipairs(tiers) do
+        local pr = nil
+        for i = 0, T.n do
+            local a = (i + (ti - 1) * 0.5) / T.n * TAU
+            local ca, sa = mcos(a), msin(a)
+            local ex, ey, ez = ca * T.r, sa * T.r, T.z + T.lift
+            if pr then beam(pr[1], pr[2], pr[3], ex, ey, ez - 2, 1.0, R.brass, BRASS_C) end      -- ring through the cups
+            pr = { ex, ey, ez - 2 }
+            if i < T.n then
+                beam(ca * 4, sa * 4, T.z, ca * T.r * 0.7, sa * T.r * 0.7, T.z - 3, 1.6, R.brass, BRASS_C)
+                beam(ca * T.r * 0.7, sa * T.r * 0.7, T.z - 3, ex, ey, ez - 2, 1.6, R.brass, BRASS_C)
+                lathe(ex, ey, { { 1, ez - 2 }, { 3.6, ez }, { 3.6, ez + 1.5 } }, 6, R.brass, BRASS_C)
+                GB.emit = CANDLE_E
+                lathe(ex, ey, { { 1.3, ez + 1.5 }, { 1.3, ez + 10 } }, 4, R.shade, CANDLE_E)
+                GB.emit = FLAME_E
+                lathe(ex, ey, { { 0.2, ez + 10.4 }, { 0.9, ez + 11.8 }, { 0.15, ez + 14.5 } }, 4, R.shade, FLAME_E)
+                GB.emit = nil
+            end
+        end
+    end
+    home()
+    for ti, T in ipairs(tiers) do
+        for i = 0, T.n - 1 do
+            local a = (i + (ti - 1) * 0.5) / T.n * TAU
+            glow(x + mcos(a) * T.r * kk, y + msin(a) * T.r * kk, (T.z + T.lift + 12) * kk, 16 * kk, 0.5)
+        end
+    end
+    glow(x, y, (zc + 14) * kk, 70 * kk, 0.22)
+end
+-- textured sphere (globe)
+local function sphere(cx, cy, cz, r, segs, rings, reg, alb, u0, u1)
+    for j = 0, rings - 1 do
+        local t0, t1 = -mpi / 2 + j / rings * mpi, -mpi / 2 + (j + 1) / rings * mpi
+        local r0, z0, r1, z1 = mcos(t0) * r, msin(t0) * r, mcos(t1) * r, msin(t1) * r
+        local tm = (t0 + t1) * 0.5
+        for i = 0, segs - 1 do
+            local a0, a1 = i / segs * TAU, (i + 1) / segs * TAU
+            local am = (a0 + a1) * 0.5
+            quad({ cx + mcos(a0) * r0, cy + msin(a0) * r0, cz + z0 }, { cx + mcos(a1) * r0, cy + msin(a1) * r0, cz + z0 },
+                 { cx + mcos(a1) * r1, cy + msin(a1) * r1, cz + z1 }, { cx + mcos(a0) * r1, cy + msin(a0) * r1, cz + z1 },
+                 reg, alb, mcos(am) * mcos(tm), msin(am) * mcos(tm), msin(tm),
+                 u0 + (u1 - u0) * i / segs, u0 + (u1 - u0) * (i + 1) / segs, 1 - (j + 1) / rings, 1 - j / rings)
+        end
+    end
+end
+local function globe(x, y, yaw)
+    at(x, y, 0, yaw, 1)
+    lathe(0, 0, { { 13, 0 }, { 13, 2 }, { 5, 5 }, { 3, 12 }, { 4.5, 16 }, { 2.4, 20 }, { 2.4, 23 } }, 10, R.wood, WOOD_C)
+    sphere(0, 0, 35, 11, 14, 7, R.globe, { 255, 250, 240 }, 0.5, 1.0)
+    lathe(0, 0, { { 13.2, 34.2 }, { 16.5, 34.2 }, { 16.5, 35.8 }, { 13.2, 35.8 } }, 16, R.wood, WOOD_C)
+    for i = 0, 11 do
+        local a0, a1 = -1.9 + i / 12 * 3.8, -1.9 + (i + 1) / 12 * 3.8
+        beam(mcos(a0 + mpi / 2) * 12.6, 0, 35 + msin(a0 + mpi / 2) * 12.6, mcos(a1 + mpi / 2) * 12.6, 0, 35 + msin(a1 + mpi / 2) * 12.6, 1, R.brass, BRASS_C)
+    end
+    home()
+end
+-- soft contact shadow: a dark alpha blob on the floor (local frame, yaw in radians)
+local function blob(x, y, rx, ry, yaw, a)
+    local e = GB.emit
+    GB.emit = { 0, 0, 0, a }
+    local c, s = mcos(yaw or 0), msin(yaw or 0)
+    local function P(u, v) return { x + u * c - v * s, y + u * s + v * c, 0.9 } end
+    quad(P(-rx, -ry), P(rx, -ry), P(rx, ry), P(-rx, ry), R.blob, WHITE, 0, 0, 1, 0.25, 0.5)
+    GB.emit = e
+end
+-- darkening strip along a wall base: (x0,y0)-(x1,y1) on the wall, reaching `w` into the room along (nx, ny)
+local function wallShade(x0, y0, x1, y1, nx, ny, w, a, z)
+    local e = GB.emit
+    z = z or 0.9
+    GB.emit = { 0, 0, 0, a }
+    quad({ x0, y0, z }, { x1, y1, z }, { x1 + nx * w, y1 + ny * w, z }, { x0 + nx * w, y0 + ny * w, z }, R.blob, WHITE, 0, 0, 1, 0.375, 0.375, 0, 0.5)
+    GB.emit = e
+end
+-- dust motes: tiny additive specks, brighter near the lamps (drifted per frame)
+local function dustCloud(n)
+    local rng = makeRNG(4242)
+    local e = GB.emit
+    for i = 1, n do
+        local x, y, z = (rng() - 0.5) * (ROOM.L - 160), (rng() - 0.5) * (ROOM.W - 200), 20 + rng() * (H - 80)
+        local sum = 0
+        for j = 1, #LIGHTS do
+            local L = LIGHTS[j]
+            local d2 = (L[1] - x) ^ 2 + (L[2] - y) ^ 2 + (L[3] - z) ^ 2
+            if d2 < L[9] then sum = sum + L[7] / (1 + d2 * L[8]) end
+        end
+        local k = mmin(0.9, 0.06 + sum * 0.3)
+        GB.emit = { 255 * k, 222 * k, 170 * k }
+        local h = 0.9 + rng() * 1.1
+        quad({ x - h, y, z - h }, { x + h, y, z - h }, { x + h, y, z + h }, { x - h, y, z + h }, R.dustReg, WHITE, 0, 1, 0, 0, 0.25)
+        quad({ x, y - h, z - h }, { x, y + h, z - h }, { x, y + h, z + h }, { x, y - h, z + h }, R.dustReg, WHITE, 1, 0, 0, 0, 0.25)
+    end
+    GB.emit = e
+end
+
+function buildHall()
+    planLights()
+    GB.L = {}
+    GB.detail = false
+    local out = {}
+    local curName = "shell"
+    local function make(list)
+        if #list < 3 then return end
+        local ok, m = pcall(mesh.createFromTable, list, true)
+        if ok and m then
+            local cx, cy, cz = (list.x0 + list.x1) * 0.5, (list.y0 + list.y1) * 0.5, (list.z0 + list.z1) * 0.5
+            local r = msqrt((list.x1 - cx) ^ 2 + (list.y1 - cy) ^ 2 + (list.z1 - cz) ^ 2)
+            out[#out + 1] = { mesh = m, tris = #list / 3, mat = list.mat, name = curName, detail = list.detail, cx = cx, cy = cy, cz = cz, r = r,
+                              lod = list.lod, ccx = list.ccx, ccy = list.ccy }
+        end
+    end
+    GB.spill = function(key) local list = GB.L[key] GB.L[key] = nil list.detail = GB.detail make(list) end
+    local function flush(name)
+        curName = name
+        local lists = GB.L
+        GB.L = {}
+        for _, list in pairs(lists) do list.detail = GB.detail make(list) end
+        LIB.stage = LIB.stage + 1
+        J_tick(4)
+    end
+    LIB.stage = 0
+    home()
+    -- ---- shell: hardwood floor, walls behind everything, coffered ceiling ----------
+    local rows = 21
+    local rh = ROOM.W / rows
+    local rngP = makeRNG(17)
+    for j = 0, rows - 1 do
+        plankRow(-L2, L2, -W2 + j * rh, -W2 + (j + 1) * rh, 0, 30, rngP() * 4)
+        J_tick(2)
+    end
+    for _, sd in ipairs({ -1, 1 }) do
+        squad({ -L2, sd * W2, 0 }, { L2, sd * W2, 0 }, { L2, sd * W2, H }, { -L2, sd * W2, H }, 12, 2, R.panel, DARK_C, 0, -sd, 0, 36)
+        squad({ sd * L2, W2, 0 }, { sd * L2, -W2, 0 }, { sd * L2, -W2, H }, { sd * L2, W2, H }, 6, 2, R.panel, DARK_C, -sd, 0, 0, 24)
+    end
+    local CX, CY = 12, 8
+    local cw, ch = ROOM.L / CX, ROOM.W / CY
+    for i = 0, CX - 1 do
+        for j = 0, CY - 1 do
+            local x0, y0 = -L2 + i * cw, -W2 + j * ch
+            quad({ x0, y0, H }, { x0 + cw, y0, H }, { x0 + cw, y0 + ch, H }, { x0, y0 + ch, H }, R.coffer, WOOD_C, 0, 0, -1, 0, 0.0625)
+        end
+        J_tick(2)
+    end
+    for i = 0, CX do box(-L2 + i * cw - 10, -L2 + i * cw + 10, -W2, W2, H - 26, H, R.carved, WOOD_C, 64) end
+    for j = 0, CY do box(-L2, L2, -W2 + j * ch - 9, -W2 + j * ch + 9, H - 22, H, R.wood, WOOD_C, 96) end
+    GB.emit = { 255, 232, 180 }
+    for i = 0, CX - 1 do
+        for j = 0, CY - 1 do
+            local cx, cy = -L2 + (i + 0.5) * cw, -W2 + (j + 0.5) * ch
+            quad({ cx - 6, cy - 6, H - 0.5 }, { cx + 6, cy - 6, H - 0.5 }, { cx + 6, cy + 6, H - 0.5 }, { cx - 6, cy + 6, H - 0.5 }, R.shade, WHITE, 0, 0, -1, 0, 0.05)
+        end
+    end
+    GB.emit = nil
+    for i = 0, CX - 1 do for j = 0, CY - 1 do
+        if (i + j) % 2 == 0 then glow(-L2 + (i + 0.5) * cw, -W2 + (j + 0.5) * ch, H - 6, 36, 0.4) end
+    end end
+    for _, sd in ipairs({ -1, 1 }) do
+        box(-L2, L2, sd > 0 and W2 - 16 or -W2, sd > 0 and W2 or -W2 + 16, H - 48, H - 26, R.carved, WOOD_C, 64)
+        box(sd > 0 and L2 - 16 or -L2, sd > 0 and L2 or -L2 + 16, -W2, W2, H - 48, H - 26, R.carved, WOOD_C, 64)
+    end
+    flush("shell")
+    -- ---- bookcases + pilasters, two levels, long walls ------------------------
+    local seed = CFG.books * 100
+    for _, sd in ipairs({ -1, 1 }) do
+        for k = 0, 19 do
+            local x0, x1 = -L2 + k * PIL + 15, -L2 + (k + 1) * PIL - 15
+            seed = seed + 1
+            bookcaseLOD(x0, x1, 0, G, sd, seed)
+            bookcaseLOD(x0, x1, G + 16, H - 48, sd, seed + 50)
+        end
+        for k = 0, 20 do
+            local x = -L2 + k * PIL
+            pilaster(x, 0, sd, 0, G, true)
+            pilaster(x, 0, sd, G + 16, H - 48, true)
+        end
+        flush("shelves" .. sd)
+    end
+    -- ---- end walls: doors + bookcases (far, lower), stained glass (far, upper), books (near) ----
+    local NEAR_SPANS = { { -W2 + 32, -551 }, { -509, -21 }, { 21, 509 }, { 551, W2 - 32 } }
+    local FAR_LOW = { { -W2 + 32, -551 }, { -509, -158 }, { 158, 509 }, { 551, W2 - 32 } }
+    for _, sp in ipairs(NEAR_SPANS) do
+        seed = seed + 1 bookcaseEnd(sp[1], sp[2], 0, G, -1, seed)
+        seed = seed + 1 bookcaseEnd(sp[1], sp[2], G + 16, H - 48, -1, seed)
+    end
+    for _, y in ipairs({ -530, 0, 530 }) do pilaster(y, 0, -1, 0, G, false) pilaster(y, 0, -1, G + 16, H - 48, false) end
+    for _, sp in ipairs(FAR_LOW) do seed = seed + 1 bookcaseEnd(sp[1], sp[2], 0, G, 1, seed) end
+    for _, y in ipairs({ -530, -137, 137, 530 }) do pilaster(y, 0, 1, 0, G, false) end
+    for _, sp in ipairs({ { -W2 + 32, -724 }, { 724, W2 - 32 } }) do seed = seed + 1 bookcaseEnd(sp[1], sp[2], G + 16, H - 48, 1, seed) end
+    for _, y in ipairs({ -705, 705 }) do pilaster(y, 0, 1, G + 16, H - 48, false) end
+    farDoors()
+    flush("ends")
+    curName = "windows"
+    local xw = L2 - 2
+    squad({ xw, 686, G + 16 }, { xw, -686, G + 16 }, { xw, -686, H - 48 }, { xw, 686, H - 48 }, 6, 2, R.panel, WOOD_C, -1, 0, 0, 10)
+    gothicWindow(xw - 1, 0, 340, 400, 470, 204)
+    gothicWindow(xw - 1, -560, 220, 420, 520, 132)
+    gothicWindow(xw - 1, 560, 220, 420, 520, 132)
+    flush("windows")
+    -- ---- gallery: deck, fascia, corbels, iron railing, handrail ---------------
+    local gy = W2 - GD
+    for _, sd in ipairs({ -1, 1 }) do
+        local yi, yo = sd * gy, sd * W2
+        local ya, yb = mmin(yi, yo), mmax(yi, yo)
+        plankRow(-L2, L2, ya, yb, G + 16, 12, sd)
+        squad({ -L2, yb, G }, { L2, yb, G }, { L2, ya, G }, { -L2, ya, G }, 12, 1, R.panel, DARK_C, 0, 0, -1, 30)
+        quad({ -L2, yi, G }, { L2, yi, G }, { L2, yi, G + 16 }, { -L2, yi, G + 16 }, R.gilt, WOOD_C, 0, -sd, 0, 0, ROOM.L / 64)
+        for k = 1, 19 do
+            local x = -L2 + k * PIL
+            box(x - 9, x + 9, mmin(yi, sd * (W2 - 30)), mmax(yi, sd * (W2 - 30)), G - 18, G, R.carved, WOOD_C, 32, false)
+        end
+        -- (the staircases arrive on the far deck, so the long-wall rail runs unbroken)
+        quad({ -L2 + GD, yi, G + 16 }, { L2 - GD, yi, G + 16 }, { L2 - GD, yi, G + 52 }, { -L2 + GD, yi, G + 52 }, R.rail, WHITE, 0, -sd, 0, 0, (ROOM.L - 2 * GD) / 400)
+        box(-L2 + GD, L2 - GD, yi - 3, yi + 3, G + 52, G + 57, R.wood, WOOD_C, 96)
+        for k = 1, 19 do local x = -L2 + k * PIL box(x - 4, x + 4, yi - 4, yi + 4, G + 16, G + 57, R.wood, WOOD_C, 32, true) end
+        ivyFascia(sd, 700 + sd)
+    end
+    for _, side in ipairs({ -1, 1 }) do
+        local xi, xo = side * (L2 - GD), side * L2
+        local xa, xb = mmin(xi, xo), mmax(xi, xo)
+        plankRow(xa, xb, -gy, gy, G + 16, 10, side * 2, true)
+        squad({ xa, gy, G }, { xb, gy, G }, { xb, -gy, G }, { xa, -gy, G }, 1, 8, R.panel, DARK_C, 0, 0, -1, 1)
+        quad({ xi, gy, G }, { xi, -gy, G }, { xi, -gy, G + 16 }, { xi, gy, G + 16 }, R.gilt, WOOD_C, -side, 0, 0, 0, 2 * gy / 64)
+        -- the far deck rail has gaps where the two staircases arrive
+        local runs = { { -gy, gy } }
+        if side > 0 then
+            local sy = LAYOUT.stairs.y
+            runs = { { -gy, -sy - 60 }, { -sy + 60, sy - 60 }, { sy + 60, gy } }
+        end
+        for _, rr in ipairs(runs) do
+            quad({ xi, rr[2], G + 16 }, { xi, rr[1], G + 16 }, { xi, rr[1], G + 52 }, { xi, rr[2], G + 52 }, R.rail, WHITE, -side, 0, 0, 0, (rr[2] - rr[1]) / 400)
+            box(xi - 3, xi + 3, rr[1], rr[2], G + 52, G + 57, R.wood, WOOD_C, 96)
+            for _, y in ipairs({ rr[1], rr[2] }) do box(xi - 4, xi + 4, y - 4, y + 4, G + 16, G + 57, R.wood, WOOD_C, 32, true) end
+        end
+    end
+    flush("gallery")
+    -- ---- nave: stone columns, pointed arcades, ivy; staircases ----------------------
+    for i, p in ipairs(LAYOUT.cols) do
+        column(p[1], p[2])
+        if i % 4 == 1 or i % 4 == 2 then ivyColumn(p[1], p[2], 23, 30, SPRING - 20, 900 + i) end
+    end
+    for _, sd in ipairs({ -1, 1 }) do
+        for i = 0, 7 do arcadeArch(-1200 + i * 300, -900 + i * 300, sd * NAVE_Y) end
+    end
+    staircase(-1) staircase(1)
+    flush("nave")
+    -- ---- lights: sconces, chandeliers, lamp posts ------------------------------------
+    for _, sc in ipairs(sconceList()) do sconce(sc[1], sc[2], sc[3], sc[4], sc[5]) end
+    for _, x in ipairs(LAYOUT.chandeliers) do chandelier(x, 0) end
+    for _, p in ipairs(LAYOUT.posts) do lampPost(p[1], p[2]) end
+    flush("lights")
+    -- ---- furniture (drawn only near you) -----------------------------------------------
+    GB.detail = true
+    if CFG.shadows then
+        local sx = LAYOUT.seating.x
+        blob(sx, 0, 42, 80, 0, 215)
+        blob(sx + 200, -150, 32, 32, 0, 200) blob(sx + 200, 150, 32, 32, 0, 200)
+        blob(sx + 110, 0, 18, 18, 0, 170)
+        for _, x in ipairs(LAYOUT.longTables) do
+            blob(x, 0, 124, 50, 0, 200)
+            for _, cx in ipairs({ -64, -21, 21, 64 }) do blob(x + cx, -44, 15, 15, 0, 140) blob(x + cx, 44, 15, 15, 0, 140) end
+        end
+        for _, p in ipairs(LAYOUT.corners) do
+            blob(p[1], p[2], 54, 40, 0, 190)
+            blob(p[1] - 44, p[2], 15, 15, 0, 140) blob(p[1] + 44, p[2], 15, 15, 0, 140)
+        end
+        for _, p in ipairs(LAYOUT.cols) do blob(p[1], p[2], 52, 52, 0, 150) end
+        for _, p in ipairs(LAYOUT.posts) do blob(p[1], p[2], 20, 20, 0, 150) end
+        blob(LAYOUT.desk.x, LAYOUT.desk.y, 60, 130, 0, 200)
+        for _, sd in ipairs({ -1, 1 }) do
+            wallShade(-L2, sd * (W2 - 22), L2, sd * (W2 - 22), 0, -sd, 56, 170)
+            wallShade(sd * (L2 - 22), -W2, sd * (L2 - 22), W2, -sd, 0, 56, 170)
+            wallShade(-L2, sd * (W2 - 22), L2, sd * (W2 - 22), 0, -sd, 40, 150, G + 16.9)
+        end
+    end
+    local sx = LAYOUT.seating.x
+    sofa(sx, 0, 0)
+    wingback(sx + 200, -150, mpi - 0.35)
+    wingback(sx + 200, 150, mpi + 0.35)
+    sideTable(sx + 110, 0)
+    globe(sx - 240, 330, 0.6)
+    for i, x in ipairs(LAYOUT.longTables) do
+        readingTable(x, 0, 440, 112, 7 + i)
+        for _, cx in ipairs({ -64, -21, 21, 64 }) do chair(x + cx, -40, mpi * 0.5) chair(x + cx, 40, -mpi * 0.5) end
+        tableLamp(x - 52, 0, 82 * K) tableLamp(x + 52, 0, 82 * K)
+        plant(x, 0, 82 * K, K, 40 + i)
+        J_tick(4)
+    end
+    for i, p in ipairs(LAYOUT.corners) do
+        readingTable(p[1], p[2], 150, 96, 11 + i)
+        chair(p[1] - 42, p[2], 0) chair(p[1] + 42, p[2], mpi)
+        tableLamp(p[1], p[2], 82 * K)
+    end
+    desk(LAYOUT.desk.x, LAYOUT.desk.y)
+    globe(LAYOUT.desk.x - 30, LAYOUT.desk.y + 190, 2.2)
+    for i, pp in ipairs({ { -L2 + 60, -220 }, { -L2 + 60, 220 }, { LAYOUT.desk.x + 40, -260 }, { LAYOUT.desk.x + 40, 260 },
+                          { LAYOUT.stairs.x0 - 60, -880 }, { LAYOUT.stairs.x0 - 60, 880 }, { -1350, -880 }, { -1350, 880 } }) do
+        plant(pp[1], pp[2], 0, 1.0, 60 + i)
+    end
+    flush("furniture")
+    if CFG.dust then
+        dustCloud(600)
+        flush("dust")
+    end
+    GB.detail = false
+    GB.L = nil
+    return out
+end
+end
+
+-- ----------------------------------------------------------------------------
+-- 3h. Bakes + config sync
+-- ----------------------------------------------------------------------------
+local STATE = { paintKey = nil, buildKey = nil, building = false, again = false, sendQueued = false }
+local function requestPaint()
+    if not LIB_OK then return end
+    local key = tostring(CFG.books) .. ":" .. tostring(CFG.realTex)
+    if key == STATE.paintKey then return end
+    STATE.paintKey = key
+    addJob("atlas A", function() J_rt(LIB.rtA); paintAtlasA() end, function() LIB.atlasA = true end)
+    if LIB.paintedB ~= CFG.realTex then
+        LIB.paintedB = CFG.realTex
+        addJob("atlas B", function() J_rt(LIB.rtB); paintAtlasB() end, function() LIB.painted = true end)
+    end
+end
+local function requestBuild()
+    if not LIB_OK then return end
+    local key = string.format("%.2f:%.2f:%.2f:%d:%s:%s", CFG.lampBright, CFG.ambient, CFG.exposure, CFG.books, tostring(CFG.dust), tostring(CFG.shadows))
+    if key == STATE.buildKey then return end
+    if STATE.building then STATE.again = true return end
+    STATE.buildKey, STATE.building = key, true
+    addJob("hall", function()
+        local out = buildHall()
+        local old = LIB.items
+        local n = 0
+        for _, it in ipairs(out) do n = n + it.tris end
+        LIB.items, LIB.tris = out, n
+        for _, it in ipairs(old) do pcall(it.mesh.destroy, it.mesh) end
+    end, function()
+        STATE.building = false
+        if STATE.again then STATE.again = false; requestBuild() end
+    end)
+end
+local HALL = { inside = false, flash = 0, hold = false, wait = nil, lights = {}, fogHooked = false }
+local function onConfigChanged()
+    applyFlags()
+    requestPaint()
+    requestBuild()
+end
+local function pushConfig()
+    if not isOwner then return end
+    pcall(function() file.write(SAVE_FILE, json.encode(CFG)) end)
+    onConfigChanged()
+    if STATE.sendQueued then return end
+    STATE.sendQueued = true
+    timer.simple(0.25, function()
+        STATE.sendQueued = false
+        if net.getBytesLeft() < 2048 then pushConfig() return end
+        net.start("vlib_update") net.writeString(encodeDiff()) net.send()
+    end)
+end
+if isOwner then
+    pcall(function()
+        local raw = file.read(SAVE_FILE)
+        if raw and raw ~= "" then applyTable(json.decode(raw), false) timer.simple(1.0, pushConfig) end
+    end)
+end
+-- config + where the hall and the portal are
+net.receive("vlib_cfg", function()
+    decodeDiff(net.readString())
+    local hasO = net.readBool()
+    local ox, oy, oz = net.readFloat(), net.readFloat(), net.readFloat()
+    local hasD = net.readBool()
+    local dx, dy, dz = net.readFloat(), net.readFloat(), net.readFloat()
+    local yaw = net.readFloat()
+    SITE.o = hasO and Vector(ox, oy, oz) or nil
+    local d = hasD and Vector(dx, dy, dz) or nil
+    if d and (not SITE.door or SITE.door:getDistanceSqr(d) > 4 or mabs(yaw - SITE.doorYaw) > 0.5) then
+        SITE.openT = curtime()                 -- the portal moved: play its opening
+    end
+    SITE.door, SITE.doorYaw = d, yaw
+    onConfigChanged()
+end)
+onConfigChanged()
+
+-- ----------------------------------------------------------------------------
+-- 3i. Inside the hall: clear depth and draw the room before any prop / player
+-- ----------------------------------------------------------------------------
+local function hallLocal(e)
+    local o, c, s = roomFrame()
+    local dx, dy, dz = e.x - o.x, e.y - o.y, e.z - o.z
+    return dx * c + dy * s, -dx * s + dy * c, dz
+end
+local function eyeInside(e)
+    local x, y, z = hallLocal(e)
+    return mabs(x) < ROOM.L / 2 - 1 and mabs(y) < ROOM.W / 2 - 1 and z > -40 and z < ROOM.H - 1
+end
+-- main view = the player's own camera (mirrors, water and chip cameras are extra views)
+local function isMainView(e)
+    local okr, rv = pcall(render.isInRenderView)
+    if okr and rv then return false end
+    local okc, cur = pcall(render.getViewSetup, true)
+    local okp, pv = pcall(render.getViewSetup, false)
+    if okc and okp and cur and pv and cur.origin and pv.origin then
+        local a, b = cur.origin, pv.origin
+        return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 < 4
+    end
+    local ok, p = pcall(ME.getEyePos, ME)
+    if not ok or not p then return true end
+    return (e.x - p.x) ^ 2 + (e.y - p.y) ^ 2 + (e.z - p.z) ^ 2 < 64 * 64
+end
+-- map fog: replaced (off) only while we are inside; outside the map keeps its own
+local function setFogHook(on)
+    on = on and true or false
+    if on == HALL.fogHooked then return end
+    HALL.fogHooked = on
+    if on then hook.add("SetupWorldFog", "vlib_nofog", function() pcall(render.setFogMode, 0) end)
+    else hook.remove("SetupWorldFog", "vlib_nofog") end
+end
+local DRAW_ORDER = { "A", "B", "I", "S", "G" }      -- opaque, alpha-tested, then translucent / additive
+local DETAIL_FAR = 1000                              -- furniture blocks whose centre is further than this are not drawn
+local LOD_NEAR = 1300                                -- bookcase blocks closer than this use the full shelves
+local VIS = {}
+local function visNear(a, b) return a.vd < b.vd end
+local MATS
+local DUSTM, DUSTV = Matrix(), Vector(0, 0, 0)
+hook.add("PreDrawOpaqueRenderables", "vlib_hall", function(depth, skybox, skybox3d)
+    if depth or skybox or skybox3d or not LIB_OK then return end
+    if not render.isHUDActive() then return end
+    local c0 = cpuUsed()
+    local eye = render.getEyePos()
+    local inside = eyeInside(eye)
+    local main = isMainView(eye)
+    if main then
+        if inside ~= HALL.inside then HALL.flash = 1 end
+        HALL.inside = inside
+        setFogHook(inside and CFG.noFog)
+    end
+    if not inside or not LIB.painted or #LIB.items == 0 or not SITE.o then return end
+    render.clearDepth(true)
+    local o = SITE.o
+    local M, TV, A = LIB.M, LIB.TV, LIB.ANG
+    M:setIdentity()
+    TV.x, TV.y, TV.z = o.x, o.y, o.z
+    M:setTranslation(TV)
+    A.p, A.y, A.r = 0, CFG.roomYaw, 0
+    M:setAngles(A)
+    render.pushMatrix(M, true)
+    MATS = MATS or { A = LIB.matA, B = LIB.matB, S = LIB.matS, I = LIB.matI, G = LIB.matG }
+    local items = LIB.items
+    -- cull: blocks entirely behind the eye are skipped, furniture only within DETAIL_FAR;
+    -- what is left is drawn nearest first, so if SF's 50k-triangles-a-frame budget runs
+    -- out it is the far end that goes. Extra views (mirrors, cameras) only get the shell.
+    local ex, ey, ez = hallLocal(eye)
+    local fv = render.getEyeVector()
+    local ya = CFG.roomYaw * mpi / 180
+    local cr, sr = mcos(ya), msin(ya)
+    local fx, fy, fz = fv.x * cr + fv.y * sr, -fv.x * sr + fv.y * cr, fv.z
+    local n = 0
+    for i = 1, #items do
+        local it = items[i]
+        if main or it.name == "shell" then
+            local dx, dy, dz = it.cx - ex, it.cy - ey, it.cz - ez
+            local d = msqrt(dx * dx + dy * dy + dz * dz)
+            local show = dx * fx + dy * fy + dz * fz > -it.r
+            if show and (it.detail or it.lod ~= 0) then
+                local bx, by = it.ccx - ex, it.ccy - ey
+                local b2 = bx * bx + by * by
+                if it.detail then show = b2 < DETAIL_FAR * DETAIL_FAR
+                else show = (b2 < LOD_NEAR * LOD_NEAR) == (it.lod == 1) end
+            end
+            if show then
+                n = n + 1
+                VIS[n] = it
+                it.vd = d
+            end
+        end
+    end
+    for i = n + 1, #VIS do VIS[i] = nil end
+    table.sort(VIS, visNear)
+    local drawn, tris = 0, 0
+    for k = 1, #DRAW_ORDER do
+        local key = DRAW_ORDER[k]
+        render.setMaterial(MATS[key])
+        for i = 1, n do
+            local it = VIS[i]
+            if it.mat == key and mesh.trianglesLeftRender() > it.tris + 400 then
+                it.mesh:draw()
+                drawn, tris = drawn + 1, tris + it.tris
+            end
+        end
+    end
+    -- dust: the same nearby cloud twice, each drifting on its own slow path
+    if main and CFG.dust then
+        local t = curtime()
+        render.setMaterial(LIB.matG)
+        for pass = 0, 1 do
+            DUSTM:setIdentity()
+            DUSTV.x = msin(t * 0.050 + pass * 2.1) * 26 + pass * 37
+            DUSTV.y = mcos(t * 0.037 + pass * 1.3) * 18 - pass * 23
+            DUSTV.z = msin(t * 0.080 + pass * 0.7) * 9 + pass * 11
+            DUSTM:setTranslation(DUSTV)
+            render.pushMatrix(DUSTM)
+            for i = 1, n do
+                local it = VIS[i]
+                if it.mat == "D" and mesh.trianglesLeftRender() > it.tris + 400 then
+                    it.mesh:draw()
+                    drawn, tris = drawn + 1, tris + it.tris
+                end
+            end
+            render.popMatrix()
+        end
+    end
+    if main then LIB.drawn, LIB.drawnTris = drawn, tris end
+    render.popMatrix()
+    profAdd("hall", cpuUsed() - c0)
+end)
+
+-- warm dynamic light on player models / props inside (the hall itself is baked).
+-- The 6 nearest lamps are re-picked 4x a second (sorting ~80 lamps every frame
+-- was the biggest per-frame cost inside); the lights themselves redraw every frame.
+local NEAR = { list = {}, t = 0 }
+local function pickNearest(lx, ly)
+    local best = {}
+    local function consider(L)
+        local d = (L[1] - lx) ^ 2 + (L[2] - ly) ^ 2
+        if #best < 6 then best[#best + 1] = { d, L }
+        else
+            local wi, wd = 1, best[1][1]
+            for i = 2, 6 do if best[i][1] > wd then wi, wd = i, best[i][1] end end
+            if d < wd then best[wi] = { d, L } end
+        end
+    end
+    for i = 1, #LIGHTS do consider(LIGHTS[i]) end
+    local out = {}
+    for i = 1, #best do out[i] = best[i][2] end
+    return out
+end
+local function modelLight(e)
+    local o, c, s = roomFrame()
+    local t = curtime()
+    if t > NEAR.t then
+        NEAR.t = t + 0.25
+        local lx, ly = hallLocal(e)
+        NEAR.list = pickNearest(lx, ly)
+    end
+    for k = 1, #NEAR.list do
+        local L = NEAR.list[k]
+        local h = HALL.lights[k]
+        if not h then
+            local ok, lt = pcall(light.create, Vector(0, 0, 0), 320, 1.6, Color(255, 190, 120))
+            if ok and lt then pcall(lt.setNoWorld, lt, true) HALL.lights[k] = lt h = lt end
+        end
+        if h then
+            pcall(h.setPos, h, toWorld(o, c, s, L[1], L[2], L[3]))
+            pcall(h.draw, h)
+        end
+    end
+end
+
+-- ----------------------------------------------------------------------------
+-- 3j. The portal: an ink-dark singularity ringed in gold with loose pages
+--     orbiting it. Client holograms: everyone sees the portal, nobody sees the hall.
+--     Full-rate animation only within PORTAL_NEAR; far away it updates twice a second.
+-- ----------------------------------------------------------------------------
+local DV = { ang = Angle(0, 0, 0), pos = Vector(0, 0, 0), pp = Vector(0, 0, 0), built = false, pages = {}, nextFar = 0, lastK = -1 }
+local BASE = {}                                    -- hologram -> its full-size scale (for the opening animation)
+local DOOR_R, DOOR_H = 46, 96
+local PAGE_N = 8
+local PORTAL_NEAR2, PAGES2, LIGHT2 = 3000 ^ 2, 1800 ^ 2, 1400 ^ 2
+local function doorHolo(models, sx, sy, sz, col)
+    for _, m in ipairs(models) do
+        local ok, h = pcall(hologram.create, Vector(0, 0, -30000), Angle(0, 0, 0), m)
+        if ok and h then
+            local okb, mn, mx = pcall(h.getModelBounds, h)
+            local sc = Vector(1, 1, 1)
+            if okb and mn and mx then
+                sc = Vector(sx / mmax(mx.x - mn.x, 0.01), sy / mmax(mx.y - mn.y, 0.01), sz / mmax(mx.z - mn.z, 0.01))
+            end
+            pcall(h.setScale, h, sc)
+            BASE[h] = sc
+            pcall(h.setColor, h, col)
+            pcall(h.setMaterial, h, "models/debug/debugwhite")
+            pcall(h.suppressEngineLighting, h, true)
+            return h
+        end
+    end
+end
+local function portalFree()
+    for _, k in ipairs({ "core", "ring", "lens", "disk" }) do
+        if DV[k] and isValid(DV[k]) then pcall(DV[k].remove, DV[k]) end
+        DV[k] = nil
+    end
+    for i = 1, PAGE_N do
+        local p = DV.pages[i]
+        if p and isValid(p) then pcall(p.remove, p) end
+        DV.pages[i] = nil
+    end
+    BASE = {}
+    DV.built, DV.lastK = false, -1
+end
+local function portalBuild()
+    local RING = { "models/holograms/hq_torus.mdl", "models/hunter/tubes/tube2x2x025.mdl" }
+    local BALL = { "models/holograms/hq_sphere.mdl", "models/hunter/misc/sphere1x1.mdl" }
+    local PAGE = { "models/props_c17/paper01.mdl", "models/hunter/plates/plate025x025.mdl" }
+    DV.core = doorHolo(BALL, DOOR_R * 2, DOOR_R * 2, DOOR_R * 2, Color(10, 6, 4))
+    DV.ring = doorHolo(RING, DOOR_R * 2.16, DOOR_R * 2.16, 3, Color(255, 236, 200))
+    DV.lens = doorHolo(RING, DOOR_R * 2.7, DOOR_R * 2.7, 1.5, Color(150, 96, 52))
+    DV.disk = doorHolo(RING, DOOR_R * 4.2, DOOR_R * 4.2, 1.2, Color(214, 150, 84))
+    for i = 1, PAGE_N do DV.pages[i] = doorHolo(PAGE, 13, 9, 0.5, Color(252, 240, 214)) end
+    DV.built = true
+end
+hook.add("removed", "vlib_free", function()
+    portalFree()
+    for _, it in ipairs(LIB.items) do pcall(it.mesh.destroy, it.mesh) end
+    pcall(input.enableCursor, false)
+end)
+local function portalThink(t, e)
+    if not (CFG.door and SITE.door) then if DV.built then portalFree() end return end
+    if not DV.built then portalBuild() end
+    local B, P, A = SITE.door, DV.pos, DV.ang
+    P.x, P.y, P.z = B.x, B.y, B.z + DOOR_H + msin(t * 1.15) * 5 + msin(t * 0.43) * 2
+    local dx, dy, dz = e.x - P.x, e.y - P.y, e.z - P.z
+    local d2 = dx * dx + dy * dy + dz * dz
+    -- opening: grows from a point with a little overshoot
+    local f = SITE.openT and mclamp((t - SITE.openT) / 0.9, 0, 1) or 1
+    local k = (f < 1) and smooth(f) * (1 + 0.2 * msin(f * mpi)) or 1
+    if d2 > PORTAL_NEAR2 and k == DV.lastK then
+        if t < DV.nextFar then return end
+        DV.nextFar = t + 0.5
+    end
+    if k ~= DV.lastK then
+        local kk = mmax(k, 0.01)
+        for h, sc in pairs(BASE) do if isValid(h) then pcall(h.setScale, h, sc * kk) end end
+        DV.lastK = k
+    end
+    if DV.core then pcall(DV.core.setPos, DV.core, P) end
+    -- the two rings turn to face you, spinning opposite ways
+    A.p, A.y, A.r = -math.atan2(dz, msqrt(dx * dx + dy * dy)) * 180 / mpi + 90, math.atan2(dy, dx) * 180 / mpi, (t * 30) % 360
+    if DV.ring then pcall(DV.ring.setPos, DV.ring, P) pcall(DV.ring.setAngles, DV.ring, A) end
+    A.r = (-t * 45) % 360
+    if DV.lens then pcall(DV.lens.setPos, DV.lens, P) pcall(DV.lens.setAngles, DV.lens, A) end
+    if DV.disk then
+        A.p, A.y, A.r = 0, (t * 12) % 360, 16
+        pcall(DV.disk.setPos, DV.disk, P) pcall(DV.disk.setAngles, DV.disk, A)
+    end
+    -- loose pages on tilted orbits, fluttering
+    if d2 < PAGES2 then
+        local PP = DV.pp
+        for i = 1, PAGE_N do
+            local pg = DV.pages[i]
+            if pg then
+                local r = (64 + (i % 3) * 11) * k
+                local a = i / PAGE_N * TAU + t * (0.75 + (i % 3) * 0.16)
+                local inc, rot = 0.3 + (i % 2) * 0.35, i * 0.9
+                local ox, oy = mcos(a) * r, msin(a) * r
+                local oy2, oz = oy * mcos(inc), oy * msin(inc)
+                local cr, sr = mcos(rot), msin(rot)
+                PP.x, PP.y, PP.z = P.x + ox * cr - oy2 * sr, P.y + ox * sr + oy2 * cr, P.z + oz + msin(t * 1.7 + i) * 4
+                A.p, A.y, A.r = msin(t * 2.9 + i * 1.3) * 28, (a + rot) * 180 / mpi + 90, 25 + msin(t * 2.2 + i) * 30
+                pcall(pg.setPos, pg, PP) pcall(pg.setAngles, pg, A)
+            end
+        end
+    end
+    -- warm light on the ground and on whoever stands close
+    if d2 < LIGHT2 then
+        if not DV.lt then
+            local ok, lt = pcall(light.create, Vector(P.x, P.y, P.z), 280, 1.6, Color(255, 186, 110))
+            if ok and lt then DV.lt = lt end
+        end
+        if DV.lt then
+            pcall(DV.lt.setPos, DV.lt, P)
+            pcall(DV.lt.setBrightness, DV.lt, (1.4 + 0.3 * msin(t * 2.1)) * k)
+            pcall(DV.lt.draw, DV.lt)
+        end
+    end
+end
+
+-- one think for everything: portal animation, lamplight on models inside, the door handshake
+net.receive("vlib_enter", function() HALL.wait, HALL.hold = curtime(), true LIB.boost = true end)
+hook.add("think", "vlib_think", function()
+    local c0 = cpuUsed()
+    local t = curtime()
+    local okE, e = pcall(ME.getEyePos, ME)
+    if okE and e then
+        portalThink(t, e)
+        if HALL.inside and CFG.modelLight and render.isHUDActive() then modelLight(e) end
+    end
+    if HALL.wait then
+        local w = t - HALL.wait
+        local built = LIB.painted and #LIB.items > 0
+        if (render.isHUDActive() and built and w > 0.6) or w > 35 then
+            HALL.wait, HALL.holdT = nil, t
+            pcall(function() net.start("vlib_ready") net.send() end)
+        end
+    elseif HALL.hold and (HALL.inside or t - (HALL.holdT or 0) > 3) then
+        HALL.hold = false
+        LIB.boost = false
+        HALL.flash = 1
+    end
+    profAdd("think", cpuUsed() - c0)
+end)
+
+-- ----------------------------------------------------------------------------
+-- 3k. Owner: P throws the tome; END opens the panel
+-- ----------------------------------------------------------------------------
+local function throwTome()
+    pcall(function() net.start("vlib_throw") net.send() end)
+end
+if isOwner then print("[grand library] P: throw the tome (a portal opens where it lands)  -  END: control panel") end
+
+local UI = { open = false, anim = 0, tab = 1, x = nil, y = nil, w = 520, h = 470,
+             prevL = false, prevR = false, active = nil, dragging = false, dox = 0, doy = 0, fonts = {} }
+pcall(function()
+    UI.fonts.title = render.createFont("Roboto", 20, 700, true)
+    UI.fonts.tab = render.createFont("Roboto", 14, 700, true)
+    UI.fonts.item = render.createFont("Roboto", 15, 500, true)
+    UI.fonts.small = render.createFont("Roboto", 13, 500, true)
+end)
+local function S(key, label, min, max, step, fmt, show) return { kind = "slider", key = key, label = label, min = min, max = max, step = step, fmt = fmt, show = show } end
+local function T(key, label, show) return { kind = "toggle", key = key, label = label, show = show } end
+local TABS = {
+    { name = "Light", items = {
+        S("lampBright", "Lamp brightness", 0.2, 2.5, 0.05, "%.2f"),
+        S("ambient", "Ambient fill", 0, 3, 0.05, "%.2f"),
+        S("exposure", "Exposure", 0.4, 2, 0.05, "%.2f"),
+        T("modelLight", "Warm lamplight on players inside"),
+        T("noFog", "No map fog inside"),
+        T("realTex", "Real game textures (wood, leather, rug)"),
+        T("shadows", "Soft shadows under furniture"),
+        T("dust", "Dust motes in the lamplight"),
+        { kind = "button", label = "Reshuffle the books", action = function() CFG.books = mfloor(mrand(1, 9999)) pushConfig() end },
+    } },
+    { name = "Hall", items = {
+        S("roomYaw", "Hall direction", 0, 359, 1, "%.0f deg"),
+        { kind = "button", label = "Point the hall where I'm looking", action = function()
+            local ok, a = pcall(ME.getEyeAngles, ME)
+            if ok and a then CFG.roomYaw = mfloor(((a.y or a[2] or 0) % 360) + 0.5) % 360 pushConfig() end
+        end },
+        T("solidWalls", "Solid walls and floor (invisible props)"),
+        T("solidFurniture", "Solid sofa, chairs and tables"),
+        { kind = "button", label = "Find the hall a new hiding place", action = function()
+            pcall(function() net.start("vlib_resite") net.send() end)
+        end },
+    } },
+    { name = "Portal", items = {
+        T("door", "Portal (anyone presses E to enter)"),
+        T("throwKey", "P key: throw the tome"),
+        T("followChip", "Portal follows the chip when thrown"),
+        { kind = "button", label = "Throw the tome now", action = function() throwTome() end },
+    } },
+    { name = "Stats", items = { { kind = "profile" } } },
+}
+local function setOpen(s) UI.open = s; UI.active = nil; pcall(input.enableCursor, s) end
+hook.add("inputPressed", "vlib_keys", function(key)
+    if ME:isTyping() then return end
+    if key == KEY.END and isOwner then setOpen(not UI.open)
+    elseif UI.open and key == KEY.ESCAPE then setOpen(false)
+    elseif key == KEY.P and isOwner and CFG.throwKey and not UI.open then throwTome() end
+end)
+local function snap(it, v)
+    v = it.min + mfloor((v - it.min) / it.step + 0.5) * it.step
+    return tonumber(string.format("%.4f", mclamp(v, it.min, it.max)))
+end
+local FADE = 1
+local function txt(x, y, s, font, col, align)
+    if font then render.setFont(font) end
+    render.setRGBA(col[1], col[2], col[3], (col[4] or 255) * FADE)
+    render.drawSimpleText(x, y, s, align or 0, 1)
+end
+local function rgba(r, g, b, a) render.setRGBA(r, g, b, (a or 255) * FADE) end
+local function inR(mx, my, x, y, w, h) return mx >= x and mx <= x + w and my >= y and my <= y + h end
+
+-- owner control deck: tabs, drag by the title bar, right-click a control to reset it
+local function drawDeck()
+    local dt = timer.frametime()
+    UI.anim = mclamp(UI.anim + (UI.open and dt * 7 or -dt * 9), 0, 1)
+    if UI.anim <= 0 then UI.prevL, UI.prevR = false, false return end
+    FADE = smooth(UI.anim)
+    local sw, sh = render.getResolution()
+    sw, sh = sw or 1920, sh or 1080
+    local w, h = UI.w, mmin(UI.h, sh - 16)
+    if not UI.x then UI.x, UI.y = mfloor((sw - w) * 0.5), mfloor((sh - h) * 0.5) end
+    local mx, my = input.getCursorPos()
+    local dL, dR = input.isMouseDown(MOUSE.LEFT), input.isMouseDown(MOUSE.RIGHT)
+    local cL, cR = UI.open and dL and not UI.prevL, UI.open and dR and not UI.prevR
+    if not dL and UI.prevL then
+        if UI.active then UI.active = nil pushConfig() end
+        UI.dragging = false
+    end
+    UI.prevL, UI.prevR = dL, dR
+    local x, y = UI.x, UI.y + mfloor((1 - FADE) * 20)
+    if cL and inR(mx, my, x, y, w - 40, 44) then UI.dragging, UI.dox, UI.doy = true, mx - UI.x, my - UI.y end
+    if UI.dragging and dL then
+        UI.x = mclamp(mx - UI.dox, 8, mmax(8, sw - w - 8))
+        UI.y = mclamp(my - UI.doy, 8, mmax(8, sh - h - 8))
+    end
+    rgba(0, 0, 0, 90) render.drawRoundedBox(14, x - 5, y - 5, w + 10, h + 10)
+    rgba(24, 14, 9, 238) render.drawRoundedBox(10, x, y, w, h)
+    rgba(196, 148, 66, 255) render.drawRect(x + 14, y + 44, w - 28, 2)
+    txt(x + 18, y + 24, "Grand Library", UI.fonts.title, { 255, 230, 180 })
+    local status = string.format("%s  |  %d tris", HALL.inside and "inside" or "outside", LIB.tris or 0)
+    if #Jobs > 0 then status = status .. "  |  building" end
+    txt(x + w - 46, y + 24, status, UI.fonts.small, { 200, 170, 120 }, 2)
+    local hovX = UI.open and inR(mx, my, x + w - 36, y + 13, 22, 22)
+    rgba(hovX and 160 or 60, hovX and 60 or 38, hovX and 40 or 24, 255) render.drawRoundedBox(6, x + w - 36, y + 13, 22, 22)
+    txt(x + w - 25, y + 24, "x", UI.fonts.item, { 255, 232, 190 }, 1)
+    if hovX and cL then setOpen(false) end
+    -- tabs
+    local tw = mfloor((w - 28 - (#TABS - 1) * 6) / #TABS)
+    for i, tab in ipairs(TABS) do
+        local tx = x + 14 + (i - 1) * (tw + 6)
+        local on, hov = UI.tab == i, UI.open and inR(mx, my, tx, y + 54, tw, 26)
+        rgba(on and 150 or (hov and 80 or 52), on and 104 or (hov and 52 or 32), on and 50 or (hov and 30 or 20), 255)
+        render.drawRoundedBox(6, tx, y + 54, tw, 26)
+        txt(tx + tw * 0.5, y + 67, tab.name, UI.fonts.tab, { 255, 236, 200 }, 1)
+        if hov and cL then UI.tab = i UI.active = nil end
+    end
+    -- items of the open tab
+    local cy, rowH = y + 92, 34
+    local rx, rw = x + 14, w - 28
+    for _, it in ipairs((TABS[UI.tab] or TABS[1]).items) do
+        if it.show and not it.show() then
+            -- hidden: only meaningful when its parent option is on
+        elseif it.kind == "slider" then
+            local hov, act = UI.open and inR(mx, my, rx, cy, rw, rowH), UI.active == it
+            local hl = hov or act
+            rgba(hl and 46 or 34, hl and 28 or 20, hl and 17 or 12, 200) render.drawRoundedBox(6, rx, cy, rw, rowH - 4)
+            txt(rx + 10, cy + 15, it.label, UI.fonts.item, { 236, 220, 196 })
+            local bx, bw = rx + rw - 230, 150
+            local f = mclamp((CFG[it.key] - it.min) / (it.max - it.min), 0, 1)
+            rgba(70, 46, 30, 255) render.drawRect(bx, cy + 13, bw, 4)
+            rgba(214, 166, 84, 255) render.drawRect(bx, cy + 13, bw * f, 4)
+            render.drawRect(bx + bw * f - 4, cy + 8, 8, 14)
+            local valtxt = (type(it.fmt) == "function") and it.fmt(CFG[it.key]) or string.format(it.fmt, CFG[it.key])
+            txt(rx + rw - 10, cy + 15, valtxt, UI.fonts.small, act and { 255, 255, 230 } or { 255, 220, 160 }, 2)
+            if hov and cR then CFG[it.key] = DEFAULTS[it.key] pushConfig()
+            elseif cL and hov and mx >= bx - 8 and mx <= bx + bw + 8 then UI.active = it end
+            if act and dL then
+                local nv = snap(it, it.min + mclamp((mx - bx) / bw, 0, 1) * (it.max - it.min))
+                if nv ~= CFG[it.key] then CFG[it.key] = nv end
+            end
+            cy = cy + rowH
+        elseif it.kind == "toggle" then
+            local hov = UI.open and inR(mx, my, rx, cy, rw, rowH)
+            rgba(hov and 46 or 34, hov and 28 or 20, hov and 17 or 12, 200) render.drawRoundedBox(6, rx, cy, rw, rowH - 4)
+            txt(rx + 10, cy + 15, it.label, UI.fonts.item, { 236, 220, 196 })
+            local on = CFG[it.key]
+            rgba(on and 196 or 70, on and 148 or 46, on and 66 or 30, 255)
+            render.drawRoundedBox(8, rx + rw - 54, cy + 6, 44, 18)
+            rgba(255, 240, 210, 255) render.drawRoundedBox(6, on and (rx + rw - 27) or (rx + rw - 51), cy + 9, 14, 12)
+            if hov and cL then CFG[it.key] = not on pushConfig()
+            elseif hov and cR then CFG[it.key] = DEFAULTS[it.key] pushConfig() end
+            cy = cy + rowH
+        elseif it.kind == "button" then
+            local hov = UI.open and inR(mx, my, rx, cy, rw, rowH - 4)
+            rgba(hov and 90 or 60, hov and 58 or 38, hov and 34 or 24, 255)
+            render.drawRoundedBox(6, rx, cy, rw, rowH - 4)
+            txt(rx + rw * 0.5, cy + 15, it.label, UI.fonts.item, { 255, 232, 190 }, 1)
+            if hov and cL then it.action() end
+            cy = cy + rowH
+        elseif it.kind == "note" then
+            txt(rx + 10, cy + 10, it.label, UI.fonts.small, { 190, 160, 116 })
+            cy = cy + 22
+        elseif it.kind == "profile" then
+            local total = 0
+            for _, k in ipairs(PROF.order) do total = total + PROF.v[k] end
+            txt(rx + 10, cy + 12, string.format("us / frame   total %.0f   chip avg %.0f   max %.0f", total, cpuAverage() * 1e6, cpuMax() * 1e6), UI.fonts.item, { 236, 220, 196 })
+            for i, k in ipairs(PROF.order) do
+                local v = PROF.v[k]
+                txt(rx + 10 + ((i - 1) % 3) * mfloor(rw / 3), cy + 40 + mfloor((i - 1) / 3) * 20, string.format("%-6s %5.0f", k, v), UI.fonts.small,
+                    v > 1500 and { 255, 140, 120 } or (v > 500 and { 255, 210, 140 } or { 200, 170, 120 }))
+            end
+            txt(rx + 10, cy + 92, string.format("%d meshes (%d drawn, %d tris)  |  %d tris built  |  %d lamps baked", #LIB.items, LIB.drawn or 0,
+                LIB.drawnTris or 0, LIB.tris or 0, #LIGHTS), UI.fonts.small, { 200, 170, 120 })
+            cy = cy + 120
+        end
+    end
+    txt(x + 18, y + h - 16, "END closes  -  drag the title  -  right-click resets  -  P throws the tome", UI.fonts.small, { 170, 140, 100 })
+end
+-- the screen while your hall is being prepared: an open book, a page turning, progress
+local LOADF = {}
+pcall(function()
+    LOADF.title = render.createFont("Roboto", 40, 300, true)
+    LOADF.sub = render.createFont("Roboto", 17, 400, true)
+end)
+local PG = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+local function poly4(x1, y1, x2, y2, x3, y3, x4, y4)
+    PG[1].x, PG[1].y, PG[2].x, PG[2].y, PG[3].x, PG[3].y, PG[4].x, PG[4].y = x1, y1, x2, y2, x3, y3, x4, y4
+    polyFix(PG)
+end
+local function buildProgress()
+    if LIB.painted and #LIB.items > 0 and not STATE.building then return 1 end
+    return mclamp(((LIB.atlasA and 1 or 0) + (LIB.painted and 1 or 0) + mmin(LIB.stage, BUILD_STAGES - 1)) / (BUILD_STAGES + 1), 0, 0.99)
+end
+local function drawLoading(sw, sh, t)
+    render.setRGBA(0, 0, 0, 255) render.drawRect(0, 0, sw, sh)
+    local cx, cy = sw * 0.5, sh * 0.44
+    for i = 20, 1, -1 do render.setRGBA(255, 160, 80, 3.5) ellipse(cx, cy, 70 + i * 26, 46 + i * 17) end   -- lamplight
+    local bw = mfloor(mmin(sw * 0.12, 230))
+    local bh = mfloor(mmin(sh * 0.36, bw * 1.3))
+    local top, bot = cy - bh * 0.5, cy + bh * 0.5
+    render.setRGBA(74, 32, 18, 255) render.drawRoundedBox(10, cx - bw - 16, top - 14, bw * 2 + 32, bh + 30)      -- leather cover
+    render.setRGBA(196, 148, 66, 255) render.drawRect(cx - bw - 8, top - 7, bw * 2 + 16, 2) render.drawRect(cx - bw - 8, bot + 9, bw * 2 + 16, 2)
+    render.setRGBA(214, 198, 166, 255)                                                                        -- page block edges
+    poly4(cx - bw - 4, top + 8, cx, top + 4, cx, bot + 6, cx - bw - 4, bot + 8)
+    poly4(cx, top + 4, cx + bw + 4, top + 8, cx + bw + 4, bot + 8, cx, bot + 6)
+    render.setRGBA(240, 228, 198, 255)
+    poly4(cx - bw, top + 6, cx - 2, top, cx - 2, bot, cx - bw, bot + 4)
+    poly4(cx + 2, top, cx + bw, top + 6, cx + bw, bot + 4, cx + 2, bot)
+    local lineGap = (bh - 46) / 9
+    for side = -1, 1, 2 do                                                                                    -- lines of text
+        for l = 0, 9 do
+            local lw = (l % 4 == 3) and 0.5 or (0.8 + 0.08 * msin(l * 3.1 + side))
+            local x0 = side < 0 and (cx - bw + 20) or (cx + 20)
+            render.setRGBA(96, 64, 40, 80) render.drawRect(x0, top + 24 + l * lineGap, (bw - 40) * lw, 2)
+        end
+    end
+    render.setRGBA(0, 0, 0, 70) render.drawRect(cx - 9, top, 18, bh)                                          -- spine shadow
+    -- the turning page sweeps from right to left around the spine
+    local ph = (t * 0.6) % 1
+    local a = smooth(ph) * mpi
+    local ex, lift = cx + mcos(a) * bw, msin(a) * 22
+    local k = 0.84 + 0.16 * mabs(mcos(a))
+    render.setRGBA(240 * k, 228 * k, 198 * k, 255)
+    poly4(cx, top, ex, top - lift + 6, ex, bot - lift * 0.5 + 4, cx, bot)
+    local dx = ex - cx
+    if mabs(dx) > 8 then                                                                                     -- its text, foreshortened
+        render.setRGBA(96, 64, 40, 80 * mabs(mcos(a)))
+        for l = 0, 9 do
+            local lw = (l % 4 == 3) and 0.5 or (0.8 + 0.08 * msin(l * 1.7))
+            local f = (24 + l * lineGap) / bh
+            local u0, u1 = 0.08, 0.08 + 0.84 * lw
+            -- a point u across (0 spine .. 1 edge), f down the page follows its lifted, skewed edges
+            local y0 = top + f * bh + u0 * ((6 - lift) * (1 - f) + (4 - lift * 0.5) * f)
+            local y1 = top + f * bh + u1 * ((6 - lift) * (1 - f) + (4 - lift * 0.5) * f)
+            poly4(cx + dx * u0, y0, cx + dx * u1, y1, cx + dx * u1, y1 + 2, cx + dx * u0, y0 + 2)
+        end
+    end
+    render.setRGBA(0, 0, 0, 40 * msin(a)) render.drawRect(mmin(cx, ex), bot + 2, mabs(ex - cx), 6)            -- its shadow
+    -- title, status, progress
+    render.setFont(LOADF.title or UI.fonts.title)
+    render.setRGBA(255, 228, 176, 255)
+    render.drawSimpleText(cx, bot + 70, "The Grand Library", 1, 1)
+    local p = buildProgress()
+    render.setFont(LOADF.sub or UI.fonts.small)
+    render.setRGBA(220, 180, 120, 150 + 90 * msin(t * 2.4))
+    local dots = string.rep(".", mfloor(t * 2) % 4)
+    render.drawSimpleText(cx, bot + 108, (p < 1 and "turning the page" or "stepping inside") .. dots, 1, 1)
+    local pw = mfloor(mmin(sw * 0.3, 420))
+    render.setRGBA(54, 34, 22, 255) render.drawRoundedBox(3, cx - pw * 0.5, bot + 132, pw, 6)
+    render.setRGBA(214, 166, 84, 255) render.drawRoundedBox(3, cx - pw * 0.5, bot + 132, mmax(6, pw * p), 6)
+end
+hook.add("drawhud", "vlib_hud", function()
+    local c0 = cpuUsed()
+    local sw, sh = render.getResolution()
+    sw, sh = sw or 1920, sh or 1080
+    if HALL.hold then
+        drawLoading(sw, sh, curtime())
+    elseif HALL.flash > 0 then
+        HALL.flash = mmax(0, HALL.flash - timer.frametime() * 2.2)
+        render.setRGBA(0, 0, 0, 255 * smooth(HALL.flash)) render.drawRect(0, 0, sw, sh)
+    end
+    if isOwner then drawDeck() end
+    profAdd("hud", cpuUsed() - c0)
+end)

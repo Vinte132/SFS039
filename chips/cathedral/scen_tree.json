@@ -1,0 +1,22 @@
+{
+ "duration": 14,
+ "players": 2,
+ "cfg": {
+  "treeMode": true,
+  "tree": true,
+  "water": true
+ },
+ "probes": {
+  "items": "#CL.ARC.items",
+  "tris": "CL.ARC.tris",
+  "sm": "CL.ARC.smOn"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.ARC.ready",
+   "#CL.ARC.items == 1"
+  ]
+ },
+ "cfg_table": "DEFAULTS"
+}

@@ -1,0 +1,37 @@
+--@name Screen menu
+--@shared
+local CFG = { rowH = 40, pad = 12, fontSize = 26 }
+local items = {"Lights", "Doors", "Alarm"}
+local state = {false, false, false}
+if SERVER then
+    wire.adjustOutputs({"Lights", "Doors", "Alarm"}, {"normal", "normal", "normal"})
+    net.receive("toggle", function(len, ply)
+        if ply ~= owner() then return end
+        local i = net.readUInt(4)
+        state[i] = not state[i]
+        wire.ports[items[i]] = state[i] and 1 or 0
+        print(items[i] .. " -> " .. tostring(state[i]))
+        net.start("state") for j = 1, #items do net.writeBool(state[j]) end net.send()
+    end)
+else
+    local font = render.createFont("Roboto", CFG.fontSize, 500)
+    net.receive("state", function() for j = 1, #items do state[j] = net.readBool() end end)
+    local function rowAt(y) return math.floor((y - CFG.pad) / (CFG.rowH + CFG.pad)) + 1 end
+    hook.add("inputPressed", "click", function(key)
+        if key ~= KEY.E then return end
+        local x, y = render.cursorPos()
+        if not x then return end
+        local i = rowAt(y)
+        if items[i] then net.start("toggle") net.writeUInt(i, 4) net.send() end
+    end)
+    hook.add("render", "draw", function()
+        render.setFont(font)
+        for i, name in ipairs(items) do
+            local y = CFG.pad + (i - 1) * (CFG.rowH + CFG.pad)
+            render.setColor(state[i] and Color(40, 160, 90) or Color(60, 60, 70))
+            render.drawRoundedBox(6, CFG.pad, y, 512 - CFG.pad * 2, CFG.rowH)
+            render.setColor(Color(255, 255, 255))
+            render.drawSimpleText(CFG.pad * 2, y + CFG.rowH / 2, name .. ": " .. (state[i] and "ON" or "OFF"), 0, 1)
+        end
+    end)
+end

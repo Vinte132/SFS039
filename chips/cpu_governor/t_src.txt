@@ -1,0 +1,11 @@
+--@name gov_src
+--@server
+-- test rig: three outputs that change every tick
+wire.adjustOutputs({ "A", "B", "C" }, { "normal", "normal", "vector" })
+local n = 0
+hook.add("tick", "s", function()
+    n = n + 1
+    wire.ports.A = n
+    wire.ports.B = n * 2
+    wire.ports.C = Vector(n, 0, 0)
+end)

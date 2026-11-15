@@ -1,0 +1,7 @@
+--@name gov_t_self
+--@server
+-- test rig: think-driven load, no adapter (the governor should report it can't reach it)
+local x = 0
+hook.add("think", "t", function()
+    for i = 1, 1200 do x = math.sin(x + i) end
+end)

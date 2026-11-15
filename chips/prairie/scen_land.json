@@ -1,0 +1,67 @@
+{
+ "duration": 25,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    300,
+    -300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "probes": {
+  "ready": "tostring(CG.LAND and CG.LAND.ready)",
+  "nearT": "CG.LAND.nearT",
+  "farT": "CG.LAND.farT",
+  "pathT": "CG.LAND.pathT",
+  "shellT": "CG.LAND.shellT",
+  "bushT": "CG.LAND.bushT",
+  "blobT": "CG.LAND.blobT",
+  "tris": "CG.LAND.tris",
+  "tex": "tostring(CG.LAND.groundTex)..'/'..tostring(CG.LAND.bladeTex)..'/'..tostring(CG.LAND.bushTex)",
+  "inside": "tostring(CG.ORB.mainInside)",
+  "land": "CL.PROF.v.land",
+  "jobs": "#CL.Jobs",
+  "moon": "tostring(CL.BODY.MOON ~= nil)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.LAND.ready == true",
+   "CG.LAND.nearT > 1000",
+   "CG.LAND.farT > 1000",
+   "CG.LAND.pathT > 100",
+   "CG.LAND.shellT > 300",
+   "CG.LAND.bushT > 20",
+   "CG.LAND.groundTex and CG.LAND.bladeTex and CG.LAND.bushTex",
+   "CG.ORB.mainInside == true",
+   "CL.BODY.MOON ~= nil"
+  ]
+ },
+ "capture": {
+  "times": [
+   24.5
+  ]
+ }
+}

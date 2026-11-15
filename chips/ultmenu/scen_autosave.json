@@ -1,0 +1,51 @@
+{
+ "duration": 6,
+ "players": 1,
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    500,
+    689
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    866,
+    710
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.55,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "probes": {
+  "saved": "track.saved"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.MenuOpen == true",
+   "track.saved[#track.saved-1] == 1"
+  ]
+ },
+ "track": {
+  "saved": "string.find(CG.FAKEFS['ultimate_menu.json'] or '', '\"radar\":true') and 1 or 0"
+ },
+ "track_every": 0.5
+}

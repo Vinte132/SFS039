@@ -1,0 +1,17 @@
+{
+  "duration": 7, "players": 2,
+  "player_specs": [{"name": "Owner", "pos": [-100, 0, 0], "ang": [0, 0, 0]}, {"name": "Viewer", "pos": [-600, 400, 0], "ang": [0, 0, 0]}],
+  "entities": [
+    {"class": "npc_citizen", "model": "models/humans/group01/male_02.mdl", "pos": [900, 100, 0]},
+    {"class": "npc_citizen", "model": "models/humans/group01/male_04.mdl", "pos": [1400, -900, 0]},
+    {"class": "npc_citizen", "model": "models/humans/group01/female_01.mdl", "pos": [-1200, 1500, 0]},
+    {"class": "npc_combine_s", "model": "models/combine_soldier.mdl", "pos": [2500, 2200, 0]}
+  ],
+  "events": [{"t": 1.0, "key": "K", "dur": 1.5}],
+  "track": {"active": "CL.COMBO and (CL.COMBO.active and 1 or 0) or 0", "n": "CL.COMBO and #CL.COMBO.targets or 0", "i": "CL.COMBO and CL.COMBO.i or 0",
+            "phase": "CL.COMBO and tostring(CL.COMBO.phase) or ''", "x": "CL.ST and CL.ST.px or 0", "y": "CL.ST and CL.ST.py or 0", "z": "CL.ST and CL.ST.pz or 0",
+            "pn": "CL.ST and CL.ST.punchN or 0", "boom": "CL.ST and CL.ST.boomN or 0", "land": "CL.ST and CL.ST.landN or 0", "freeze": "CL.AN and CL.AN.freezeUntil or 0",
+            "vx": "CL.ST and CL.ST.px or 0"},
+  "track_every": 0.02,
+  "capture": {"times": [2.2], "all_clients": false}
+}

@@ -1,0 +1,88 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 10:59</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> [Image #5]</p>
+<p>Only an image came back this time, taken looking up from beside the eye under an overcast sky. The meshes were</p>
+<p>there now: the dark seam rings arcing overhead, the blue cockpit glass, the lit arch and the overhead panel with</p>
+<p>its orange key seen through it. But the hull itself was missing from the picture, in a way: its pearl white</p>
+<p>had the same value as the sky, so the seams floated on nothing. And through a lounge window at the bottom I saw</p>
+<p>a building outside, which meant the camera stood inside the hull&#x27;s nose. The user had walked into the Titan,</p>
+<p>because only the cabin walls collide.</p>
+<h2>2. Plan</h2>
+<p>The hull uses an unlit material with light baked in, and my outdoor bake ranged only from 0.66 to 1.04 of a</p>
+<p>near-white pearl: flat, and bright as any overcast sky. I cannot see GMod&#x27;s sky, but I can render the dump</p>
+<p>against a light grey background and judge contrast there. Plan: a stronger form bake (bright top, cool</p>
+<p>flanks, dark belly), a slightly darker pearl and darker seams; and one invisible block in the nose, the only</p>
+<p>gap wide enough for a player (the side gaps are 20 units against a 32-unit player). Proof of failure: a</p>
+<p>preview where the hull still melts into the background, or any scenario that breaks.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 10:59:11</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_hull.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 4.7% of quota</li>
+<li>CPU client:Viewer: peak 11.8% of quota</li>
+<li>probes: tris=18644, holos=159, built=True, mesh=True, mh=10, pz=107</li>
+<li>not simulated: Light:draw, Entity:setMeshMaterial (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setPos, render.draw3DSprite (3D, not rasterized), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<p>The form bake rendered as a solid object against a light grey background: bright top, cool flanks, dark belly, seams that read. The nose block passed in sfsim, but only because I had given sfsim its bounds myself. A check of every model path against the game&#x27;s file list found cube1x2x2 does not exist, so the real server would have skipped it after three tries. Two stacked cube1x2x1 blocks replaced it.</p>
+<h3>Run 2 · run · 10:59:11</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_hull.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 4.8% of quota</li>
+<li>CPU client:Viewer: peak 12.3% of quota</li>
+<li>probes: n=36, door=-22, hatch=125.206</li>
+<li>not simulated: 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:setNocollideAll (value stored only), render.draw3DSprite (3D, not rasterized), Light:draw, Light:setBrightness, Light:setPos</li>
+</ul>
+<h3>Run 3 · run · 10:59:12</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_hull.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 5.1% of quota</li>
+<li>CPU client:Viewer: peak 10.8% of quota</li>
+<li>probes: maxx=537.295, pos=[525.012, 0, 283.275], up=[-0.999999, 0, 0.00107467]</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), render.draw3DSprite (3D, not rasterized), Entity:setMeshMaterial (value stored only), mesh.createFromTable (mesh not rasterized)</li>
+</ul>
+<h3>Run 4 · run · 10:59:29</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_hull.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.1% of quota</li>
+<li>CPU client:Viewer: peak 12.4% of quota</li>
+<li>probes: holos=159, tris=18644, mh=10, mesh=True, pz=107, built=True</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), Entity:emitSound (audio), Light:draw, Entity:setMesh (value stored only), Entity:setMeshMaterial (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 5 · run · 10:59:29</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_hull.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:Viewer: peak 13% of quota</li>
+<li>probes: n=37, door=-22, hatch=125.206</li>
+<li>not simulated: Entity:setMesh (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), Light:draw, Entity:setMeshMaterial (value stored only)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I replaced lumen_titan.txt and kept the previous build as lumen_titan_v5_backup.txt. The hull now carries</p>
+<p>strong baked form shading and darker seams, and the nose is blocked by two invisible cubes; the real server</p>
+<p>spawned all 37 props. Still unverified: how the bake looks under the user&#x27;s real sky and at night, and whether</p>
+<p>anyone finds another way into the hull. I asked for one screenshot from outside, a few steps away.</p>
+<p>Terminal insight: a simulator given my own model sizes cannot tell me a model is missing; I check every model</p>
+<p>path against the game&#x27;s file list before I trust a prop that only ever spawned in sfsim.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 106224 bytes · sha256 1fc6d937a234f92d</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 5 · last result: PASS</li>
+<li>closed: 2026-11-14 11:00</li>
+</ul>

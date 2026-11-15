@@ -1,0 +1,20 @@
+--@name Reach arm
+--@server
+-- Two-segment hologram arm that should put its tip at TARGET.
+local CFG = {
+    shoulder = 30,   -- shoulder pitch (deg)
+    elbow = 40,      -- elbow pitch (deg)
+    len1 = 40,
+    len2 = 40,
+}
+local TARGET = chip():getPos() + Vector(60, 0, 30)
+local base = hologram.create(chip():getPos() + Vector(0,0,10), Angle(), "models/holograms/cube.mdl", Vector(0.5))
+local seg1 = hologram.create(base:getPos(), Angle(), "models/holograms/cube.mdl")
+seg1:setParent(base)
+seg1:setLocalAngles(Angle(-CFG.shoulder, 0, 0))
+local elbowH = hologram.create(seg1:localToWorld(Vector(CFG.len1,0,0)), seg1:getAngles(), "models/holograms/cube.mdl", Vector(0.3))
+elbowH:setParent(seg1)
+elbowH:setLocalAngles(Angle(CFG.elbow, 0, 0))
+tip = hologram.create(elbowH:localToWorld(Vector(CFG.len2,0,0)), Angle(), "models/holograms/sphere.mdl", Vector(0.4))
+tip:setParent(elbowH)
+tip:setColor(Color(255, 80, 80))

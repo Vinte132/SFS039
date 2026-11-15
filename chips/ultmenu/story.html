@@ -1,0 +1,712 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Ult Menu01 Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>Ult_menu01.txt</code> · started 2026-11-13 17:48</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Upgrade ultimate_menu and save it sepreat name Ult_menu01</p>
+<p>The user sent <code>ultimate_menu.txt</code>, a 3,984-line owner-only utility hub that includes <code>libs/optimizer.txt</code>, and asked for an upgrade saved as <code>Ult_menu01</code>. The original passed a sim run with 0 errors. A tour through all 11 tabs found clipped labels in Settings, and gamemode and NPC faults that came from sfsim stubs. The user&#x27;s last request in this session was about settings that reset on every spawn. In this chip, <code>save()</code> ran only on menu close and on a clean removal, so a crash or a disconnect lost any change made with the menu open.</p>
+<h2>2. Plan</h2>
+<p>sfsim stubs <code>file.*</code>, <code>isNPC</code> and the gamemode name, so I tested persistence with an in-memory <code>file</code> table, as I did for the cathedral. Goals, ranked: 1) autosave every 3 s, writing only when settings or waypoints change; 2) four settings profiles and a Defaults button in the Settings tab; 3) shorter labels; 4) a type guard on the gamemode value. Lua limits matter here: the client function is near the upvalue limit, so all new state goes into the existing <code>X</code> table. First experiment: the 11-tab tour on the new file. Any error or clipped label proves the layout wrong.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<p>Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed the profile Save buttons clipped to &quot;S...&quot;, so I widened them. Then the Load buttons clipped, so they now show only the slot number. My first profile test failed on a toast assert because the capture came 5 s after the toast, when it had faded. A track of <code>S.radar</code> showed the real sequence: off, on, off, then on after Load. My first autosave test was a wrong experiment. The original passed it too, because sfsim fires <code>Removed</code> at the end of the run, and the original saves there. Sampling the file during the run separated them. Ult_menu01 wrote the change 3.5 s after the click with the menu still open. The original wrote nothing.</p>
+<h3>Run 1 · run · 17:48:03</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.4% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: physenv.getGravity, Player:getDeaths, Player:getFrags, Player:isAlive, team.getColor, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 2 · run · 17:48:49</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: drawn(&#x27;Profile 1 loaded&#x27;)</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 2.3% of quota</li>
+<li>probes: file={&quot;maps&quot;:{&quot;gm_construct&quot;:{}},&quot;s&quot;:{&quot;mapOrtho&quot;:true,&quot;espDist&quot;:5000,&quot;glassAlpha&quot;:185,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;radarRange&quot;:2000,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;espPlayers&quot;:true,&quot;radar&quot;:true},&quot;profiles&quot;:{&quot;p1&quot;:{&quot;mapOrtho&quot;:true,&quot;espDist&quot;:5000,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;radarRange&quot;:2000,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;radar&quot;:true,&quot;glassAlpha&quot;:185}}}, open=True, radar=True</li>
+<li>not simulated: Player:getFrags, team.getName, Player:getMaxArmor, physenv.getGravity, Player:isAlive, game.getWindSpeed</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 3 · run · 17:49:01</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: CL.S.radar == true</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>probes: file={&quot;profiles&quot;:{&quot;p1&quot;:{&quot;stripPos&quot;:&quot;top&quot;,&quot;espDist&quot;:5000,&quot;mapOrtho&quot;:true,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;glassAlpha&quot;:185,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;measureLine&quot;:true,&quot;joinToasts&quot;:true,&quot;radarRange&quot;:2000,&quot;radar&quot;:true,&quot;autoRoof&quot;:true}},&quot;maps&quot;:{&quot;gm_construct&quot;:{}},&quot;s&quot;:{&quot;stripPos&quot;:&quot;top&quot;,&quot;espDist&quot;:5000,&quot;mapOrtho&quot;:true,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;glassAlpha&quot;:185,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;radarRange&quot;:2000,&quot;radar&quot;:true,&quot;autoRoof&quot;:true,&quot;joinToasts&quot;:true,&quot;measureLine&quot;:true}}, open=True</li>
+<li>not simulated: Player:isAlive, game.getWindSpeed, Player:getDeaths, physenv.getGravity, Player:getFrags, team.getName</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 4 · run · 17:49:24</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 2.2% of quota</li>
+<li>probes: open=True, file={&quot;s&quot;:{&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;glassAlpha&quot;:185,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;mapOrtho&quot;:true,&quot;radarRange&quot;:2000,&quot;crosshair&quot;:false,&quot;espDist&quot;:5000,&quot;radar&quot;:true},&quot;profiles&quot;:{&quot;p1&quot;:{&quot;espDist&quot;:5000,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;glassAlpha&quot;:185,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;mapOrtho&quot;:true,&quot;espPlayers&quot;:true,&quot;radarRange&quot;:2000,&quot;crosshair&quot;:false,&quot;radar&quot;:true}},&quot;maps&quot;:{&quot;gm_construct&quot;:{}}}, radar=True</li>
+<li>not simulated: Player:getDeaths, game.getWindSpeed, Player:isAlive, physenv.getGravity, Player:getMaxArmor, team.getName</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 5 · run · 17:49:36</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>probes: open=True</li>
+<li>not simulated: Player:getFrags, team.getName, Player:getMaxArmor, Player:isAlive, Player:getDeaths, physenv.getGravity</li>
+</ul>
+<h3>Run 6 · run · 17:50:11</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: team.getName, Player:getMaxArmor, Player:getDeaths, Player:getFrags, Player:isAlive, game.getWindSpeed</li>
+</ul>
+<h3>Run 7 · run · 17:50:32</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: game.getWindSpeed, team.getName, Player:isAlive, file.read, physenv.getGravity, Player:getDeaths</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 8 · run · 17:50:32</h3>
+<p><code>sfsim.py run Ult_menu01.txt --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 0.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: file.write, game.getWindSpeed, Player:isAlive, file.read, Player:getDeaths, Player:getFrags</li>
+</ul>
+<h3>Run 9 · run · 18:24:43</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 1 · expect FAIL</li>
+<li>expect fail: <code>assert error: maxv(track.mapHT) &gt; 4000 -&gt; ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:394: attempt to compare number with boolean</code></li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: game.getWindSpeed, Player:getFrags, team.getName, file.write, Player:isAlive, physenv.getGravity</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 10 · run · 18:24:57</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: maxv(track.top) == 1</code></li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.7% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: Player:getDeaths, physenv.getGravity, Player:getFrags, team.getName, game.getWindSpeed, file.read</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 11 · run · 18:25:17</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.9% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: Player:getMaxArmor, game.getWindSpeed, file.write, Player:isAlive, physenv.getGravity, Player:getFrags</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 12 · run · 18:25:44</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: physenv.getGravity, Player:getMaxArmor, game.getWindSpeed, Player:getDeaths, file.read, Player:getFrags</li>
+</ul>
+<h3>Run 13 · run · 18:25:44</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.4% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: file.read, Player:getFrags, team.getColor, team.getName, game.getWindSpeed, Player:getMaxArmor</li>
+</ul>
+<h3>Run 14 · run · 18:25:44</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: CL.S.radar == true</code></li>
+<li>expect fail: <code>assert failed: drawn(&#x27;Profile 1 loaded&#x27;)</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: open=True, file={&quot;profiles&quot;:{&quot;p1&quot;:{&quot;stripPos&quot;:&quot;top&quot;,&quot;radar&quot;:true,&quot;mapOrtho&quot;:true,&quot;mapFree&quot;:true,&quot;mapTop&quot;:false,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;espDist&quot;:5000,&quot;autoRoof&quot;:true,&quot;glassAlpha&quot;:185,&quot;joinToasts&quot;:true,&quot;radarRange&quot;:2000}},&quot;s&quot;:{&quot;stripPos&quot;:&quot;top&quot;,&quot;radar&quot;:true,&quot;mapOrtho&quot;:true,&quot;mapFree&quot;:true,&quot;mapTop&quot;:false,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;espDist&quot;:5000,&quot;autoRoof&quot;:true,&quot;glassAlpha&quot;:185,&quot;radarRange&quot;:2000,&quot;joinToasts&quot;:true},&quot;maps&quot;:{&quot;gm_construct&quot;:{}}}</li>
+<li>not simulated: game.getWindSpeed, Player:getMaxArmor, team.getName, Player:isAlive, Player:getDeaths, physenv.getGravity</li>
+</ul>
+<h3>Run 15 · run · 18:25:45</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: Player:getFrags, team.getName, Player:getDeaths, Player:getMaxArmor, physenv.getGravity, Player:isAlive</li>
+</ul>
+<h3>Run 16 · run · 18:25:45</h3>
+<p><code>sfsim.py run Ult_menu01.txt --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 0.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: file.read, team.getName, Player:getDeaths, Player:getFrags, Player:isAlive, physenv.getGravity</li>
+</ul>
+<h3>Run 17 · run · 18:25:54</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: file={&quot;profiles&quot;:{&quot;p1&quot;:{&quot;glassAlpha&quot;:185,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;radar&quot;:true,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;mapFree&quot;:true,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;mapTop&quot;:false,&quot;infoStrip&quot;:true,&quot;mapOrtho&quot;:true,&quot;espDist&quot;:5000,&quot;crosshair&quot;:false,&quot;radarRange&quot;:2000,&quot;wpMarkers&quot;:true}},&quot;maps&quot;:{&quot;gm_construct&quot;:{}},&quot;s&quot;:{&quot;glassAlpha&quot;:185,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;radar&quot;:true,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;stripPos&quot;:&quot;top&quot;,&quot;radarRange&quot;:2000,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;mapTop&quot;:false,&quot;infoStrip&quot;:true,&quot;mapFree&quot;:true,&quot;espDist&quot;:5000,&quot;crosshair&quot;:false,&quot;mapOrtho&quot;:true,&quot;wpMarkers&quot;:true}}, radar=True, open=True</li>
+<li>not simulated: Player:isAlive, physenv.getGravity, game.getWindSpeed, team.getName, Player:getDeaths, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 18 · run · 19:01:58</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: team.getName, Player:getFrags, physenv.getGravity, team.getColor, file.write, file.read</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 19 · run · 19:02:33</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: Player:getFrags, file.read, Player:isAlive, team.getName, team.getColor, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 20 · run · 19:03:12</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: #holos &gt;= 40</code></li>
+<li>expect fail: <code>assert failed: CL.X.az.kills &gt;= 2</code></li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: kills=0, stations=1, holos=8</li>
+<li>not simulated: prop.createSent (spawned as a generic entity; SENT behaviour not simulated), file.write, Player:isAlive, Entity:emitSound (audio), Entity:setTrails, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/test_az.txt/sheet.png</li>
+</ul>
+<h3>Run 21 · run · 19:04:38</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 1 · warnings 0 · expect FAIL</li>
+<li>error: <code>scenario:1: attempt to index local &#x27;e&#x27; (a nil value)</code></li>
+<li>expect fail: <code>errors 1 &gt; max_errors 0</code></li>
+<li>expect fail: <code>assert failed: #holos &gt;= 40</code></li>
+<li>CPU server: peak 0.9% of quota</li>
+<li>CPU client:Owner: peak 1.4% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, kills=2, holos=36</li>
+<li>not simulated: Entity:emitSound (audio), game.getWindSpeed, team.getName, file.write, Player:getDeaths, Entity:applyDamage</li>
+<li>frames: /tmp/sfsim/test_az.txt/sheet.png</li>
+</ul>
+<h3>Run 22 · run · 19:04:50</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: kills=3, holos=10, stations=1</li>
+<li>not simulated: Player:getDeaths, Player:getFrags, game.getWindSpeed, Entity:setUnbreakable (value stored only), effect.canCreate, file.read</li>
+<li>frames: /tmp/sfsim/test_az.txt/sheet.png</li>
+</ul>
+<h3>Run 23 · run · 19:05:14</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 0.9% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: Player:isAlive, file.read, Player:getDeaths, Entity:removeTrails, Entity:setUnbreakable (value stored only), prop.createSent (spawned as a generic entity; SENT behaviour not simulated)</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 24 · run · 19:05:45</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: Player:getFrags, Entity:setUnbreakable (value stored only), Player:isAlive, Entity:emitSound (audio), physenv.getGravity, Entity:setTrails</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 25 · run · 19:06:04</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: file.read, file.write, game.getWindSpeed, Player:isAlive, physenv.getGravity, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 26 · run · 19:06:05</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: file.write, Player:getDeaths, physenv.getGravity, Player:getFrags, file.read, game.getWindSpeed</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 27 · run · 19:06:05</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 0.9% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: Player:getFrags, prop.createSent (spawned as a generic entity; SENT behaviour not simulated), physenv.getGravity, game.getWindSpeed, Entity:emitSound (audio), Player:getDeaths</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 28 · run · 19:06:06</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: CL.S.radar == true</code></li>
+<li>expect fail: <code>assert failed: string.find(CG.FAKEFS[&#x27;ultimate_menu.json&#x27;] or &#x27;&#x27;, &#x27;&quot;p1&quot;&#x27;) ~= nil</code></li>
+<li>expect fail: <code>assert failed: string.find(CG.FAKEFS[&#x27;ultimate_menu.json&#x27;] or &#x27;&#x27;, &#x27;&quot;radar&quot;:true&#x27;) ~= nil</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: open=True, radar=False, file={&quot;maps&quot;:{&quot;gm_construct&quot;:{}},&quot;s&quot;:{&quot;azRate&quot;:0.15,&quot;azZone&quot;:false,&quot;glassAlpha&quot;:185,&quot;espDist&quot;:5000,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;chipTags&quot;:false,&quot;infoStrip&quot;:true,&quot;mapOrtho&quot;:true,&quot;wpMarkers&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;azWallH&quot;:160,&quot;azWallW&quot;:300,&quot;stripPos&quot;:&quot;top&quot;,&quot;azZDmg&quot;:10,&quot;mapFree&quot;:true,&quot;mapTop&quot;:false,&quot;azRadius&quot;:220,&quot;azRing&quot;:true,&quot;crosshair&quot;:false,&quot;radarRange&quot;:2000,&quot;azCombine&quot;:false,&quot;azRange&quot;:900,&quot;azTurret&quot;:false,&quot;radar&quot;:false,&quot;azDmg&quot;:20},&quot;profiles&quot;:{}}</li>
+<li>not simulated: game.getWindSpeed, team.getName, physenv.getGravity, Player:isAlive, Player:getMaxArmor, Player:getFrags</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 29 · run · 19:06:06</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 1 · expect FAIL</li>
+<li>expect fail: <code>assert failed: track.saved[#track.saved-1] == 1</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]</li>
+<li>not simulated: game.getWindSpeed, physenv.getGravity, Player:isAlive, team.getName, Player:getDeaths, Player:getMaxArmor</li>
+</ul>
+<h3>Run 30 · run · 19:06:07</h3>
+<p><code>sfsim.py run Ult_menu01.txt --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 0.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: Player:isAlive, game.getWindSpeed, physenv.getGravity, Player:getDeaths, team.getName, Player:getFrags</li>
+</ul>
+<h3>Run 31 · run · 19:06:18</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: CL.S.radar == true</code></li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>probes: file={&quot;s&quot;:{&quot;azZone&quot;:false,&quot;azRing&quot;:true,&quot;azRadius&quot;:220,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;espDist&quot;:5000,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;glassAlpha&quot;:185,&quot;radar&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;azWallH&quot;:160,&quot;azWallW&quot;:300,&quot;stripPos&quot;:&quot;top&quot;,&quot;azZDmg&quot;:10,&quot;mapFree&quot;:true,&quot;mapTop&quot;:false,&quot;chipTags&quot;:false,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;azTurret&quot;:false,&quot;azCombine&quot;:false,&quot;azRange&quot;:900,&quot;mapOrtho&quot;:true,&quot;radarRange&quot;:2000,&quot;azDmg&quot;:20,&quot;azRate&quot;:0.15},&quot;profiles&quot;:{&quot;p1&quot;:{&quot;azZone&quot;:false,&quot;azRing&quot;:true,&quot;azRadius&quot;:220,&quot;espPlayers&quot;:true,&quot;espNPCs&quot;:false,&quot;azWallW&quot;:300,&quot;infoStrip&quot;:true,&quot;crosshair&quot;:false,&quot;wpMarkers&quot;:true,&quot;glassAlpha&quot;:185,&quot;radar&quot;:true,&quot;compass&quot;:false,&quot;joinToasts&quot;:true,&quot;autoRoof&quot;:true,&quot;espDist&quot;:5000,&quot;azWallH&quot;:160,&quot;stripPos&quot;:&quot;top&quot;,&quot;azZDmg&quot;:10,&quot;mapFree&quot;:true,&quot;mapTop&quot;:false,&quot;mapOrtho&quot;:true,&quot;measureLine&quot;:true,&quot;quickPanel&quot;:true,&quot;azTurret&quot;:false,&quot;azCombine&quot;:false,&quot;azRange&quot;:900,&quot;chipTags&quot;:false,&quot;radarRange&quot;:2000,&quot;azDmg&quot;:20,&quot;azRate&quot;:0.15}},&quot;maps&quot;:{&quot;gm_construct&quot;:{}}}, open=True</li>
+<li>not simulated: Player:isAlive, Player:getDeaths, game.getWindSpeed, Player:getFrags, team.getName, Player:getMaxArmor</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 32 · run · 19:06:19</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: Player:isAlive, Player:getMaxArmor, physenv.getGravity, game.getWindSpeed, Player:getDeaths, Player:getFrags</li>
+</ul>
+<h3>Run 33 · run · 19:06:53</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.7% of quota</li>
+<li>not simulated: Player:getFrags, team.getName, Player:getMaxArmor, Player:isAlive, Player:getDeaths, physenv.getGravity</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 34 · run · 19:14:54</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: physenv.getGravity, Player:isAlive, team.getName, Player:getMaxArmor, file.read, Player:getDeaths</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 35 · run · 19:15:15</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 1 · expect FAIL</li>
+<li>expect fail: <code>assert error: maxv(track.busy) &gt;= 2 -&gt; ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:394: attempt to compare number with boolean</code></li>
+<li>expect fail: <code>assert error: maxv(track.marked) &gt;= 2 -&gt; ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:394: attempt to compare number with boolean</code></li>
+<li>CPU server: peak 0.9% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: holos=10, kills=0, stations=1</li>
+<li>not simulated: effect.canCreate, game.getWindSpeed, Player:isAlive, Player:getFrags, prop.createSent (spawned as a generic entity; SENT behaviour not simulated), team.getName</li>
+</ul>
+<h3>Run 36 · run · 19:15:31</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>no print containing &#x27;m=2300&#x27;</code></li>
+<li>CPU server: peak 1.1% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: kills=0, holos=10, stations=1</li>
+<li>not simulated: Entity:setUnbreakable (value stored only), team.getName, Player:getDeaths, Entity:removeTrails, prop.createSent (spawned as a generic entity; SENT behaviour not simulated), file.write</li>
+</ul>
+<h3>Run 37 · run · 19:15:33</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.9% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: Player:getMaxArmor, file.read, team.getName, Player:isAlive, physenv.getGravity, team.getColor</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 38 · run · 19:15:34</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: file.write, Player:isAlive, Player:getMaxArmor, Player:getDeaths, Player:getFrags, physenv.getGravity</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 39 · run · 19:15:34</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: game.getWindSpeed, physenv.getGravity, Entity:setTrails, Entity:setUnbreakable (value stored only), team.getName, prop.createSent (spawned as a generic entity; SENT behaviour not simulated)</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 40 · run · 19:15:35</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.9% of quota</li>
+<li>not simulated: game.getWindSpeed, Player:getDeaths, physenv.getGravity, Player:getMaxArmor, team.getName, Player:getFrags</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 41 · run · 19:15:35</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: team.getName, physenv.getGravity, Player:getDeaths, Player:isAlive, Player:getMaxArmor, game.getWindSpeed</li>
+</ul>
+<h3>Run 42 · run · 19:16:00</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, holos=10, kills=0</li>
+<li>not simulated: Entity:setTrails, team.getName, file.write, prop.createSent (spawned as a generic entity; SENT behaviour not simulated), effect.canCreate, file.read</li>
+</ul>
+<h3>Run 43 · run · 19:23:45</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: holos=9, kills=0, stations=1</li>
+<li>not simulated: effect.canCreate, Player:getMaxArmor, physenv.getGravity, Entity:emitSound (audio), Player:isAlive, Entity:setUnbreakable (value stored only)</li>
+</ul>
+<h3>Run 44 · run · 19:24:17</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.1% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: holos=9, kills=0, stations=1</li>
+<li>not simulated: Player:isAlive, Entity:setTrails, Entity:emitSound (audio), team.getName, Player:getMaxArmor, Player:getFrags</li>
+</ul>
+<h3>Run 45 · run · 19:24:19</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: Player:getFrags, file.read, physenv.getGravity, Player:getMaxArmor, file.write, team.getColor</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 46 · run · 19:24:20</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: track.top[8] == 1</code></li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: Player:isAlive, file.write, Player:getMaxArmor, Player:getDeaths, team.getName, Player:getFrags</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 47 · run · 19:24:20</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: prop.createSent (spawned as a generic entity; SENT behaviour not simulated), Player:getDeaths, game.getWindSpeed, Entity:removeTrails, effect.canCreate, Entity:setUnbreakable (value stored only)</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 48 · run · 19:24:21</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>not simulated: physenv.getGravity, Player:getFrags, game.getWindSpeed, Player:getMaxArmor, team.getName, Player:isAlive</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 49 · run · 19:24:21</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: Player:getFrags, game.getWindSpeed, team.getName, Player:isAlive, physenv.getGravity, Player:getDeaths</li>
+</ul>
+<h3>Run 50 · run · 19:26:28</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.4% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, kills=0, holos=9</li>
+<li>not simulated: Player:isAlive, Entity:setUnbreakable (value stored only), physenv.getGravity, Player:getFrags, Player:getMaxArmor, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 51 · run · 19:26:28</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.7% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: file.read, file.write, team.getName, Player:getFrags, Player:isAlive, team.getColor</li>
+</ul>
+<h3>Run 52 · run · 19:28:06</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1% of quota</li>
+<li>CPU client:Owner: peak 2.2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: holos=10, stations=1, kills=0</li>
+<li>not simulated: Entity:setUnbreakable (value stored only), Entity:emitSound (audio), Player:getDeaths, Player:getMaxArmor, team.getName, physenv.getGravity</li>
+</ul>
+<h3>Run 53 · run · 19:39:54</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.3% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, holos=10, kills=0</li>
+<li>not simulated: Player:getFrags, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), prop.createSent (spawned as a generic entity; SENT behaviour not simulated), physenv.getGravity, game.getWindSpeed</li>
+</ul>
+<h3>Run 54 · run · 19:45:19</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>not simulated: team.getName, Player:getMaxArmor, team.getColor, physenv.getGravity, Player:getDeaths, Player:isAlive</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 55 · run · 19:45:38</h3>
+<p><code>sfsim.py run test_az.txt -s scen_silent_on.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, holos=10, kills=0</li>
+<li>not simulated: team.getName, Player:isAlive, Entity:removeTrails, Player:getFrags, Player:getDeaths, effect.canCreate</li>
+</ul>
+<h3>Run 56 · run · 19:45:38</h3>
+<p><code>sfsim.py run test_az.txt -s scen_silent_off.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: holos=10, stations=1, kills=0</li>
+<li>not simulated: game.getWindSpeed, Entity:setTrails, Player:getDeaths, Entity:setUnbreakable (value stored only), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 57 · run · 19:46:00</h3>
+<p><code>sfsim.py run test_az.txt -s scen_silent_on.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.1% of quota</li>
+<li>CPU client:Owner: peak 1.7% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, kills=0, holos=10</li>
+<li>not simulated: Entity:removeTrails, team.getName, prop.createSent (spawned as a generic entity; SENT behaviour not simulated), file.read, file.write, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 58 · run · 19:46:00</h3>
+<p><code>sfsim.py run test_az.txt -s scen_silent_off.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 2.1% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: stations=1, holos=10, kills=0</li>
+<li>not simulated: Player:getFrags, team.getName, Entity:emitSound (audio), Player:isAlive, file.read, Entity:removeTrails</li>
+</ul>
+<h3>Run 59 · run · 19:46:17</h3>
+<p><code>sfsim.py run test_az.txt -s scen_az.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 1.1% of quota</li>
+<li>CPU client:Owner: peak 2% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: kills=0, holos=10, stations=1</li>
+<li>not simulated: Player:getFrags, team.getName, physenv.getGravity, file.read, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 60 · run · 19:46:18</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_freemap.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1.7% of quota</li>
+<li>CPU client:Player2: peak 0% of quota</li>
+<li>probes: bounds=16384 16384 16384</li>
+<li>not simulated: Player:getDeaths, team.getName, Player:getMaxArmor, physenv.getGravity, Player:isAlive, game.getWindSpeed</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 61 · run · 19:46:18</h3>
+<p><code>sfsim.py run Ult_menu01.txt -s scen_station.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.7% of quota</li>
+<li>CPU client:Owner: peak 0.9% of quota</li>
+<li>probes: holos=8</li>
+<li>not simulated: Player:getMaxArmor, team.getName, Entity:removeTrails, effect.canCreate, Player:getFrags, game.getWindSpeed</li>
+<li>frames: /tmp/sfsim/Ult_menu01.txt/sheet.png</li>
+</ul>
+<h3>Run 62 · run · 19:46:19</h3>
+<p><code>sfsim.py run test_files.txt -s scen_profiles.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 2.3% of quota</li>
+<li>not simulated: Player:getFrags, Player:getMaxArmor, team.getName, Player:getDeaths, Player:isAlive, game.getWindSpeed</li>
+<li>frames: /tmp/sfsim/test_files.txt/sheet.png</li>
+</ul>
+<h3>Run 63 · run · 19:46:19</h3>
+<p><code>sfsim.py run test_files.txt -s scen_autosave.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1 · expect PASS</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 1.9% of quota</li>
+<li>probes: saved=[False, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]</li>
+<li>not simulated: Player:getFrags, physenv.getGravity, game.getWindSpeed, Player:getDeaths, team.getName, Player:isAlive</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I installed <code>Ult_menu01.txt</code> next to the untouched <code>ultimate_menu.txt</code>. It shares <code>ultimate_menu.json</code>, so the user&#x27;s waypoints and settings carry over. Unverified: the real file permission prompt, and NPC lists, because sfsim returns false for every <code>isNPC</code>. I asked for the exact error text, the file and the line if anything fails.</p>
+<p>Terminal insight: to test a save feature in sfsim, sample the file with <code>track</code> during the run. The end-of-run <code>Removed</code> hook can write the file and make a broken autosave pass.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 195374 bytes · sha256 affd4edf10f9a0b5</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 8 · last result: PASS</li>
+<li>closed: 2026-11-13 17:50</li>
+</ul>
+<p><b>Follow-up request (free map):</b> &quot;make the deploy map non restricted like skynet zoom style for quicker access to map skybox and model&quot;. The map had five limits: zoom 400 to 4,000 u, pan clamped to <code>mapRadius</code> (1,500 u), &quot;Out of range&quot; on deploy past it, roof cut capped at 4,000 u, and ground rays only 3,000 u deep. I added <code>S.mapFree</code>, on by default. It zooms from 64 to 90,000 u toward the cursor (a fixed world anchor re-solved each frame while the zoom eases), pans anywhere inside the world bounds, and deploys anywhere. Rays go through solid and sky with <code>FractionLeftSolid</code>. <code>S.mapTop</code> puts the camera 64 u above the worldspawn box, so the engine draws every leaf from the void. A new server message finds <code>sky_camera</code> for the K key. In the sfsim run, the wheel reached 7,362 u, HOME reached 28,672 u with Top on, a drop zone 18,410 u from the target read &quot;Clear&quot;, K panned 9,150 u to the stand-in sky camera, and BACKSPACE reset. One run failed on a layout check: the DROP ZONE label was drawn about 9,000 px off-screen after the jump. It is now skipped when off-screen. sfsim cannot render the void top view, so that look is unverified.</p>
+<p>Terminal insight (free map): when a view becomes unbounded, every overlay that was drawn because it was &quot;always near the target&quot; needs an explicit off-screen check.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 203930 bytes · sha256 accd541a1cb8fdd2</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 17 · last result: PASS</li>
+<li>closed: 2026-11-13 18:26</li>
+</ul>
+<p><b>Follow-up request (anti-zombie + heal station):</b> &quot;Look through my sf&#x27;s for Anti zombie abilities and add healing station similar drop pod but with item_healthcharger item_suitcharger attached&quot;, with a reference image of an armoured capsule. I found 17 anti-zombie chips and asked one question. The user chose Ult_menu01 with an Anti-Zombie tab. I ported four abilities: a guard orb turret (priority table and head aim from <code>zombie_auto_turret</code>, using <code>applyDamage</code>, because that chip&#x27;s <code>takeDamage</code> does not exist in SF), a repel zone (<code>zombie_protection_zone</code>, as push and damage), shield walls (<code>zombie_shield_wall</code>, as oriented push boxes), and a heal station pod. The pod uses the drop-pod flight and rocks, a 34-hologram capsule, a hinged hatch, and real <code>item_suitcharger</code> and <code>item_healthcharger</code> entities spawned on the back wall after landing.</p>
+<p>The first combat run failed: no damage and zero kills. Prints showed that sfsim reports <code>isAlive() == false</code> for a 100 HP player, and that it has no NPC <code>isNPC</code> or damage. A patched test copy (<code>test_az.txt</code>) worked around those three stubs. It then killed the zombie, the fast zombie and the headcrab, and spared the Combine soldier with &quot;Also shoot Combine&quot; off. The 3D view showed the hatch on the wrong side compared with the image, so I moved the hinge. Adding the tab moved the Settings button down one row, which broke the old click positions in the profile and autosave scenarios until I updated them.</p>
+<p>Terminal insight (anti-zombie): when an ability does nothing in sfsim, print the gating condition before doubting the logic. Here one stubbed <code>isAlive</code> silenced two working systems.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 232081 bytes · sha256 dfde353ce486b415</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 33 · last result: PASS</li>
+<li>closed: 2026-11-13 19:07</li>
+</ul>
+<p><b>Follow-up request (physics only):</b> &quot;Don&#x27;t use apply dmg and use only physics based attack on zombies and combine setting prop mass 2300 can help look at the magic spells sf&quot;. The spells chip spawns props, hides them with alpha 0, sets their mass, and drives them with <code>applyForceCenter</code> and velocity. I replaced <code>hurt()</code> with a pool of 8 invisible <code>cube025x025x025</code> slugs at 2,300 kg (a tab slider sets 100 to 10,000). Each slug carries a glowing hologram bolt with a laser trail. The turret and the zone strikes take an idle slug, unfreeze it, turn off its gravity, and set its velocity at the target. A slug parks again after 1.2 s, or as soon as it slows to under a quarter of its speed, which means it hit something. Kills now come from watching struck NPCs for 2 s. <code>applyDamage</code> appears 0 times in the file. The sim run showed 8 pooled props in flight at about 2,690 u/s with mass 2,300. sfsim has no physics damage, so whether impacts kill in game stays unverified. My first compile failed because I named a field <code>until</code>, a Lua keyword.</p>
+<p>Terminal insight (physics only): pool physics projectiles instead of spawning one per shot. The prop spawn limit, not the fire rate, sets how fast a prop weapon can shoot.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 236497 bytes · sha256 6f60079409905233</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 42 · last result: PASS</li>
+<li>closed: 2026-11-13 19:16</li>
+</ul>
+<p><b>Follow-up request (rod strike):</b> &quot;for the turret instead of orb holo just have a high percision rod drops then detaches into smaller rods hits multiple zombies&quot;. I removed the orb. The pool now holds 8 small rods and 2 main rods, all 2,300 kg invisible props. Each carries a hologram cylinder set along its flight axis with <code>localToWorldAngles(Angle(90, 0, 0))</code>, so a rod points the way it flies. The main rod also has a glowing tip. Every 1.5 s the strike takes up to 6 targets by priority, finds the open air above their centre (a ceiling trace caps the height at 1,400 u), and drops the main rod at 4,200 u/s. At 240 u above the highest target it parks the main rod and fires one small rod at each target&#x27;s upper body. In the sim run the main rod passed (326, 13, 770) at 4,193 u/s, and 0.25 s later four small rods were flying out at about 2,500 u/s. A freemap regression failed once on the <code>CL.S.mapTop</code> probe and passed on the rerun with the same code, which shows sfsim&#x27;s <code>CL</code> name lookup is unstable.</p>
+<p>Terminal insight (rod strike): orient a hologram once relative to its physics carrier and steer only the carrier. The hologram then points along every launch with no per-frame work.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 239461 bytes · sha256 ae524eae93a52865</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 49 · last result: PASS</li>
+<li>closed: 2026-11-13 19:24</li>
+</ul>
+<p><b>Follow-up requests (sounds):</b> The user heard a zap three times. The first sound swap missed, because the zap came from the <code>cball_explode</code> effect, which carries its own sound. The second swap still used <code>npc/strider/charging</code> and <code>ambient/energy/whiteflash</code>, and both read as electric. I then listed every sound in the file, removed all electric and energy sounds, and replaced the effect with a silent hologram flash. Next came &quot;add silence toggle as default and on for sound for public servers&quot;. <code>CFG.az.silent</code> (default true) now gates <code>snd()</code> and the sound-carrying <code>Explosion</code> effect. Rod props get the <code>gmod_silent</code> physics material. An <code>EntityEmitSound</code> hook, the same one the user&#x27;s <code>charger_spawner</code> uses, blocks sounds from the chip&#x27;s own rods and chargers. A toggle in the Anti-Zombie tab syncs the flag to the server. The sim showed 0 <code>emitSound</code> calls with Silent on and 13 with it clicked off.</p>
+<p>Terminal insight (sounds): before swapping a sound file, list every sound source in the file, effects included. An engine effect can carry its own sound that no <code>emitSound</code> change will touch.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>Ult_menu01.txt</code> · 241434 bytes · sha256 a644452089c8a4c3</li>
+<li>install path: <code>garrysmod/data/starfall/Ult_menu01.txt</code></li>
+<li>runs logged: 63 · last result: PASS</li>
+<li>closed: 2026-11-13 19:46</li>
+</ul>

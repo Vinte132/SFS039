@@ -1,0 +1,18 @@
+--@name Idle Rig (synthetic)
+--@server
+-- Typical hologram rig: sets every part every tick; it only animates 2 s out of every 6.
+local parts = {}
+for i = 1, 60 do
+    parts[i] = hologram.create(chip():getPos() + Vector(0, 0, 10 + i * 2), Angle(), "models/holograms/cube.mdl", Vector(0.5))
+end
+hook.add("tick", "anim", function()
+    local t = timer.curtime()
+    local moving = (t % 6) < 2
+    local base = chip():getPos()
+    for i, h in ipairs(parts) do
+        local off = moving and math.sin(t * 3 + i * 0.3) * 4 or 0
+        h:setPos(base + Vector(off, 0, 10 + i * 2))
+        h:setAngles(Angle(0, moving and (t * 40 + i * 6) % 360 or 0, 0))
+        h:setColor(Color(255, 255, 255))
+    end
+end)

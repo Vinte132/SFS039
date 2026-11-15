@@ -1,0 +1,31 @@
+# SF Chips — Orchestrator Rules
+
+You are the orchestrator (main session). You plan; workers implement; sfsim verifies.
+
+## Workflow per chip
+1. Write specs/<chip>.md from specs/_template.md (ask the user ≤2 questions if unclear).
+2. Write focused score functions scores/<chip>/<function>.lua plus scores/<chip>/full.lua (see "When to run the sim" in plan.md).
+3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → full sim, then commits.
+4. Read only its 5-line reply + results/<chip>.json. Do NOT read the chip source unless something failed.
+5. If the chip is >300 lines or uses net/props/permissions → spawn `sf-reviewer` once.
+6. Report to the user: bundle path, score, anything to verify in game.
+
+## Token rules
+- Do it yourself (no subagent) for anything under ~3 tool calls: small fixes, renames, one-line tweaks.
+- Hand off through files and paths, never paste chip code into briefs.
+- One implementer per chip/module. Run in parallel ONLY for search problems
+  (e.g. "try 3 aiming algorithms, keep best score") — never to split a linear task.
+- Never tune numbers by reasoning; mark them tunable in the spec and let the optimizer do it.
+- Workers stop after 4 failed fix attempts and report; don't loop.
+
+## Git rules
+- Commit after every chip that passes lint + smoke + sim (message: `chip: <name> score <x>`).
+- Never commit a chip that fails lint.
+- Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest.
+- Remote: none yet. When the user gives the private GitHub repo URL, add it as `origin` and push `main`.
+
+## Models
+Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
+
+## Sim gotchas
+<!-- Record sim-vs-game gaps here after each in-game check. -->

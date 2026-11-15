@@ -1,0 +1,15 @@
+--@name Vector rules test
+--@server
+local v = Vector(1, 2, 3)
+print("xy", tostring(v.xy), "zyx", tostring(v.zyx), "empty", tostring(v[""]), "w", tostring(v.w))
+v.foo = 7
+print("foo", v.foo)
+local a, c = Angle(1, 2, 3), Color(1, 2, 3, 4)
+a.bar, c.baz = 1, 2
+print("angle4", tostring(a[4]), "color5", tostring(c[5]), "bar", a.bar, "baz", c.baz)
+v.xy = Vector(9, 8, 0)
+print("after v.xy=", tostring(v))
+local ok, err = pcall(function() return v[4] end)
+print("v[4] ->", ok, err)
+local ok2, err2 = pcall(function() v[4] = 1 end)
+print("v[4]= ->", ok2, err2)

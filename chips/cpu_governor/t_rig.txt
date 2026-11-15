@@ -1,0 +1,79 @@
+--@name gov_rig
+--@server
+-- test rig: wires the test chips together, reports every chip's CPU, then checks bypass restores the wires
+local CFG = { governAt = 5, bypassAt = 40, removeGov = false }
+local NAMES = { "gov_src", "gov_t_wire", "gov_t_mixed", "gov_t_self", "gov_t_adapter", "gov_e2", "Wire Governor" }
+local E = {}
+wire.adjustOutputs({ "Bp" }, { "normal" })
+
+local function locate()
+    for _, e in ipairs(find.byClass("starfall_processor")) do
+        E[e:getChipName()] = e
+    end
+    -- optional Expression 2 target spawned by the server script
+    for _, e in ipairs(find.byClass("gmod_wire_expression2")) do E[e:getChipName()] = e end
+end
+
+local function src(e, name)
+    local s = wire.getInputSource(e, name)
+    return s and s:getChipName() or "none"
+end
+
+timer.simple(1.5, function()
+    locate()
+    for _, t in ipairs({ "gov_t_wire", "gov_t_mixed" }) do
+        for _, p in ipairs({ "A", "B", "C" }) do wire.create(E[t], E.gov_src, p, p) end
+    end
+    if E.gov_e2 then
+        wire.create(E.gov_e2, E.gov_src, "A", "A")
+        wire.create(E.gov_e2, E.gov_src, "B", "B")
+    end
+    wire.create(E["Wire Governor"], chip(), "Bypass", "Bp")
+    print("rig: wired sources; A source of gov_t_wire = " .. src(E.gov_t_wire, "A"))
+end)
+
+timer.simple(CFG.governAt, function()
+    local g = E["Wire Governor"]
+    wire.create(g, E.gov_t_wire, "Chip1", "entity")
+    wire.create(g, E.gov_t_mixed, "Chip2", "entity")
+    wire.create(g, E.gov_e2 or E.gov_t_self, "Chip3", "entity")
+    wire.create(g, E.gov_t_adapter, "Chip4", "entity")
+    print("rig: governor wired to 4 chips")
+end)
+
+timer.create("report", 2, 0, function()
+    local parts, total = {}, 0
+    for _, n in ipairs(NAMES) do
+        local e = E[n]
+        if isValid(e) then
+            local c = e:getQuotaAverage() * 1e6
+            total = total + c
+            parts[#parts + 1] = string.format("%s=%d", n:gsub("gov_", ""), c)
+        end
+    end
+    local g = E["Wire Governor"]
+    print(string.format("t=%.0f %s | total=%d | wireA<-%s val=%s Cut=%s", timer.curtime() % 1000, table.concat(parts, " "), total,
+        isValid(E.gov_t_wire) and src(E.gov_t_wire, "A") or "?",
+        isValid(E.gov_t_wire) and tostring(wire.readInput(E.gov_t_wire, "A")) or "?",
+        isValid(g) and (wire.readOutput(g, "Cut1") .. "/" .. wire.readOutput(g, "Cut2") .. "/" .. wire.readOutput(g, "Cut3") .. "/" .. wire.readOutput(g, "Cut4")) or "?"))
+end)
+
+timer.simple(CFG.bypassAt, function()
+    if CFG.removeGov then
+        E["Wire Governor"]:remove()
+        print("rig: governor removed")
+    else
+        wire.ports.Bp = 1
+        print("rig: bypass on")
+    end
+end)
+
+timer.simple(CFG.bypassAt + 2.5, function()
+    local ok = true
+    for _, t in ipairs({ "gov_t_wire", "gov_t_mixed" }) do
+        for _, p in ipairs({ "A", "B", "C" }) do
+            if src(E[t], p) ~= "gov_src" then ok = false print("rig: NOT restored " .. t .. "." .. p .. " <- " .. src(E[t], p)) end
+        end
+    end
+    print("rig: restore check " .. (ok and "PASS" or "FAIL"))
+end)

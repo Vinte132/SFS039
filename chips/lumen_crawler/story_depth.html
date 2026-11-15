@@ -1,0 +1,58 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 11:03</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> same issue</p>
+<p>Two words came back: same issue. My last fix had darkened the hull&#x27;s baked shading and blocked the nose,</p>
+<p>on the theory that a pearl hull under an overcast sky simply looked like sky. The user saw no change. So I went</p>
+<p>back to the screenshot for what my theory did not explain: the arch and the overhead panel inside the cabin had</p>
+<p>been visible from outside, and the seam rings floated as lines with nothing between them. A bright hull would</p>
+<p>hide the cabin. A hull that did not hide the cabin was not a lighting problem; it was a depth problem.</p>
+<h2>2. Plan</h2>
+<p>sfsim cannot render the game&#x27;s passes, so this rests on the engine&#x27;s rules. My opaque material had flags 16 +</p>
+<p>32 + 8192: vertex colour, vertex alpha, no culling. In Source, vertex alpha marks a material translucent; such</p>
+<p>surfaces are drawn after the opaque pass without depth writes, unsorted within one entity&#x27;s mesh. That predicts</p>
+<p>exactly the picture: cabin parts drawn over the hull, the far side of the hull over the near side, seams</p>
+<p>floating. The fix is flags 16 + 8192 for every opaque mesh and the translucent set for the glass alone. The</p>
+<p>scenarios must still pass; the real proof is the user&#x27;s next screenshot.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 11:03:33</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_depth.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.4% of quota</li>
+<li>CPU client:Viewer: peak 10.4% of quota</li>
+<li>probes: mesh=True, mh=10, holos=159, built=True, pz=107, tris=18644</li>
+<li>not simulated: Light:setBrightness, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), light.create, Entity:emitSound (audio), Entity:setRenderBounds (value stored only)</li>
+</ul>
+<p>Both scenarios still pass with the new flags. They prove only that nothing else broke; sfsim does not draw render passes, so the depth fix itself waits for the game.</p>
+<h3>Run 2 · run · 11:03:34</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_depth.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5% of quota</li>
+<li>CPU client:Viewer: peak 11.6% of quota</li>
+<li>probes: hatch=125.206, n=37, door=-22</li>
+<li>not simulated: Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Entity:setMesh (value stored only), mesh.createFromTable (mesh not rasterized), Entity:setRenderBounds (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I replaced lumen_titan.txt and kept the previous build as lumen_titan_v6_backup.txt. Opaque meshes now use</p>
+<p>vertex colour and no culling only, so they write depth and hide what is behind them; the glass alone is</p>
+<p>translucent. I could not confirm it. I told the user so and offered the one test that would end the guessing:</p>
+<p>starting a GMod client on their machine, joined to the local test server, so I can take my own screenshots.</p>
+<p>Terminal insight: when the user says a fix changed nothing, the first theory was wrong, and the next step is</p>
+<p>to find the detail in the evidence the first theory could not explain; here it was the cabin visible</p>
+<p>through the hull.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 106390 bytes · sha256 cf1f49a8a13848f7</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 2 · last result: PASS</li>
+<li>closed: 2026-11-14 11:03</li>
+</ul>

@@ -1,0 +1,3 @@
+{"duration": 5, "players": 2, "cfg_table": "DEFAULTS",
+ "probes": {"pal": "CL.CFG.palette", "arc": "CL.CFG.arcade", "gloss": "CL.CFG.gloss", "srvPal": "L.CFG.palette", "srvArc": "L.CFG.arcade", "disk": "CG.FAKEFS['data_cathedral.json']"},
+ "expect": {"max_errors": 0, "asserts": ["CL.CFG.palette == 9", "CL.CFG.arcade == false", "L.CFG.palette == 9", "L.CFG.arcade == false", "string.find(CG.FAKEFS['data_cathedral.json'], '\"palette\":9') ~= nil"]}}

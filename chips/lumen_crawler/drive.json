@@ -1,0 +1,77 @@
+{
+ "duration": 8,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -200,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    0,
+    -400,
+    0
+   ],
+   "ang": [
+    0,
+    90,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     320,
+     -300,
+     0
+    ],
+    "max": [
+     380,
+     300,
+     400
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "W",
+   "dur": 4.5
+  },
+  {
+   "t": 5.4,
+   "key": "SPACE",
+   "dur": 0.8
+  }
+ ],
+ "track": {
+  "x": "CG.MECH and CG.MECH.px or 0",
+  "z": "CG.MECH and CG.MECH.pz or 0",
+  "uz": "CG.MECH and CG.MECH.uz or 1",
+  "ux": "CG.MECH and CG.MECH.ux or 0",
+  "air": "CG.MECH and (CG.MECH.air and 1 or 0) or 0"
+ },
+ "probes": {
+  "pos": "Vector(CG.MECH.px, CG.MECH.py, CG.MECH.pz)",
+  "up": "Vector(CG.MECH.ux, CG.MECH.uy, CG.MECH.uz)",
+  "maxz": "maxv(track.z)",
+  "maxx": "maxv(track.x)",
+  "airmax": "maxv(track.air)"
+ },
+ "capture": {
+  "times": [
+   2,
+   4.5,
+   6
+  ]
+ }
+}

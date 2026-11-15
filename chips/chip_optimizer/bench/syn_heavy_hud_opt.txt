@@ -1,0 +1,28 @@
+--@name Heavy HUD (synthetic)
+--@client
+--@include libs/optimizer.txt
+require("libs/optimizer.txt")
+-- Typical dashboard: rebuilds every line each frame.
+local font = render.createFont("Roboto", 18, 500)
+local data = {}
+for i = 1, 40 do data[i] = { name = "Sensor " .. i, value = math.random() * 100, hist = {} } end
+timer.create("feed", 0.5, 0, function()
+    for _, d in ipairs(data) do d.value = math.clamp(d.value + math.rand(-5, 5), 0, 100) end
+end)
+hook.add("drawhud", "dash", function()
+    local w, h = render.getResolution()
+    render.setFont(font)
+    local sorted = {}
+    for i, d in ipairs(data) do sorted[i] = d end
+    table.sort(sorted, function(a, b) return a.value > b.value end)
+    render.setColor(Color(10, 12, 20, 200))
+    render.drawRect(20, 20, 420, 40 * 22 + 20)
+    for i, d in ipairs(sorted) do
+        local y = 30 + (i - 1) * 22
+        local frac = d.value / 100
+        render.setColor(Color(40 + 200 * frac, 200 - 150 * frac, 80, 255))
+        render.drawRect(200, y + 4, 200 * frac, 12)
+        render.setColor(Color(230, 235, 245))
+        render.drawSimpleText(30, y, string.format("%-10s %6.2f %%", d.name, d.value))
+    end
+end)

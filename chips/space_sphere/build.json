@@ -1,0 +1,128 @@
+{
+ "duration": 10,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -150,
+    0,
+    0
+   ],
+   "admin": false
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    150,
+    0,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "floor": 0
+ },
+ "events": [
+  {
+   "t": 2.0,
+   "lua": "SS_DEBUG_ENTER(owner())",
+   "realm": "server"
+  },
+  {
+   "t": 2.0,
+   "move": {
+    "pos": [
+     -15000,
+     -15260,
+     15610
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 2.5,
+   "move": {
+    "vel": [
+     400,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 6.5,
+   "move": {
+    "vel": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 7.0,
+   "move": {
+    "pos": [
+     -12900,
+     -15000,
+     15610
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 8.5,
+   "move": {
+    "pos": [
+     -150,
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "track": {
+  "inside": "CL.INSIDE and 1 or 0",
+  "half": "CL.HALF or 0",
+  "ready": "(CL.MESH and CL.MESH.state=='ready') and 1 or 0"
+ },
+ "track_every": 0.25,
+ "capture": {
+  "times": [
+   7.5
+  ]
+ },
+ "probes": {
+  "site": "L.SITE",
+  "half": "L.HALF",
+  "parts": "#L.PARTS"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "print_contains": [
+   "space ready"
+  ],
+  "asserts": [
+   "maxv(track.inside) == 1",
+   "last(track.inside) == 0",
+   "maxv(track.half) > 2000",
+   "maxv(track.ready) == 1",
+   "#L.PARTS == 21"
+  ],
+  "drawn_contains": [
+   "EXIT"
+  ],
+  "no_layout": true
+ }
+}

@@ -1,0 +1,86 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 10:01</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> make sepereate chip but same mech but Make it 4x larger and I want a fancy room inside, Prop-spawn does work so utilize that. I send a sample image but use [Image #1]</p>
+<p>The request came right after the Crawler v2 hand-off, with a concept sheet attached: a white six-legged</p>
+<p>&quot;Starfall Spider Drone SD-6&quot; whose shell is cut open to show a two-seat command cockpit, a crew lounge with</p>
+<p>bench seating and a holo-table, and a utility bay with server racks and a sliding bulkhead. The user wanted a</p>
+<p>separate chip, the same mech at 4x, and a fancy room inside, and said plainly that props spawn on their</p>
+<p>server. The anomaly was physical: the Crawler is a shell of client-side holograms, which nobody can stand in,</p>
+<p>and its 4x body is only 4.1 m long, too short for three rooms. A room needs server props, and props must move</p>
+<p>with a body that climbs walls.</p>
+<h2>2. Plan</h2>
+<p>I measured before I designed. The game&#x27;s VPKs gave exact bounds: plate3x5 is 142.9 x 237.7, the couch is 78</p>
+<p>long with its cushion top 4.9 under the origin, and a probe on the local server showed seat riders look along</p>
+<p>local +y. So the cabin is 238 x 143 x 86 inside a shell stretched to 416 x 240 x 186, which keeps the 4x height</p>
+<p>and width. Budgets: 200 client holograms (the shell uses 184, the holo-table 5), 4 props per second (32 props,</p>
+<p>about 8 s), 5 ms server quota for moving every prop at 33 Hz. The server moves an anchor prop and clients hang</p>
+<p>the shell on it, so cabin and shell cannot drift apart. First experiment: a 14 s idle run. If the body drifts</p>
+<p>upward while the floor builds, my trace filter is wrong.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 10:01:33</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_titan.md -o /tmp/sfsim/titan</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: pz=96, props=412, built=True, holos=189, anch=true</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), Light:draw, Light:setPos</li>
+<li>frames: /tmp/sfsim/titan/sheet.png</li>
+</ul>
+<p>The body held at 96 units while the floor plate spawned under it, so the trace filter and the re-trace for unlisted props worked. A numeric fit check then found the console 2 units through the front wall, the couch backs 3.4 units into the slanted walls and the workbench 8 units into one, all invisible in the preview because it sorts boxes by centre. I moved all three inward.</p>
+<h3>Run 2 · run · 10:02:31</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_titan.md -o /tmp/sfsim/tdrive</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: pos=[550.021, 0, 257.349], up=[-0.999998, 0, 0.00192581], maxx=561.807</li>
+<li>not simulated: Light:draw, Entity:setDrawShadow (value stored only), render.draw3DSprite (3D, not rasterized), Light:setPos, light.create, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+<li>frames: /tmp/sfsim/tdrive/sheet.png</li>
+</ul>
+<p>The pilot test walked at 300 u/s, met the wall at x=700, and ended on it with its centre at x=550, 150 units off the face, up vector (-1,0,0). Server CPU stayed at 0.5% here, but sfsim does not charge engine time for prop setters, so I did not trust that number. On the real server, 32 props moved at 33 Hz cost 3.4% of the quota.</p>
+<h3>Run 3 · run · 10:03:00</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_titan.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: hatch=126, n=32, door=40</li>
+<li>not simulated: Light:setPos, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), Entity:emitSound (audio)</li>
+</ul>
+<p>Parked, the hatch reached 126 degrees, which puts the ramp&#x27;s far edge at the ground for a 96-unit rest height. A player moved next to the bulkhead opened the door to 40, all 32 props were built, and !mech printed the permission text. The same server half then spawned all 32 props on the real srcds with no errors.</p>
+<h3>Run 4 · run · 10:04:32</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_titan.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>CPU client:Viewer: peak 1.7% of quota</li>
+<li>probes: holos=189, props=412, anch=true, pz=96, built=True</li>
+<li>not simulated: Light:setBrightness, Light:draw, light.create, Light:setPos, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I installed lumen_titan.txt as a separate chip; the Crawler files are untouched. It is the same mech at 4x</p>
+<p>height and width, stretched in length like the SD-6 sheet, with a cockpit, lounge and engineering bay of 32</p>
+<p>props that follow the body, a rear ramp when parked and a sliding bulkhead. What I could not prove: that a</p>
+<p>seated rider rides smoothly at 33 Hz, how players react when a frozen prop moves under them, the look of the</p>
+<p>pack2 materials inside the white shell, and whether the user&#x27;s server allows 32 more props. I asked the user to</p>
+<p>walk in, sit, drive a short loop with a friend on a couch, and to sit down before climbing.</p>
+<p>Terminal insight: when a simulator cannot cost a call (prop setters here), I measure that one call on the real</p>
+<p>server before I trust the CPU line; it was the only number in this run that sfsim could not give me.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 78225 bytes · sha256 fc86243b983657c8</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 4 · last result: PASS</li>
+<li>closed: 2026-11-14 10:04</li>
+</ul>

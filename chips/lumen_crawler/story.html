@@ -1,0 +1,188 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Crawler Mech Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_crawler_mech.txt</code> · started 2026-11-14 09:28</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Upgrade</p>
+<p>One word arrived with a path: lumen_crawler_mech.txt, 1,211 lines in the user&#x27;s starfall folder, last saved</p>
+<p>the evening before. A six-legged wall-climbing crawler built from parented holograms, driven from an invisible</p>
+<p>seat, with the owner&#x27;s client as the movement authority and 20 Hz snapshots relayed through the server to</p>
+<p>everyone else. The last time this user sent a single word, for sfsim itself, they answered my question with</p>
+<p>&quot;Upgrade what you think it best&quot;, so I did not ask again. The anomaly was that the chip had never been through</p>
+<p>the simulator that I had just taught to enforce permissions, limits and other people&#x27;s clients. It declared</p>
+<p>--@include libs/optimizer.txt and never required it, and it called file-free but permission-heavy client</p>
+<p>functions (light.create, input.isKeyDown, render.draw3DSprite) on every viewer.</p>
+<h2>2. Plan</h2>
+<p>I could prove names, realms, net order, hologram counts, CPU per instance and the permission rules on a second</p>
+<p>client. I could not see the legs move in 3D, hear the steps, or drive the seat: sfsim does not simulate</p>
+<p>enterVehicle, so a driving test needs a test copy that forces DRIVE on the owner. The hologram budget is 200</p>
+<p>per client and the build queue must stay under it; the client quota is 6 ms for viewers, 15 ms for the owner.</p>
+<p>Goals, ranked: first, every error and silent failure on a non-owner client; second, CPU and hologram headroom;</p>
+<p>third, upgrades a driver would notice. First experiment: a 6 s idle run with two players. If the viewer</p>
+<p>client finishes with zero errors and full holograms, my suspicion about viewer permissions is wrong.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 09:28:59</h3>
+<p><code>sfsim.py run lumen_crawler_mech.txt -s idle.json --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>CPU client:Viewer: peak 1.7% of quota</li>
+<li>probes: built_owner=True, holos_cl=368, holos_owner=184</li>
+<li>not simulated: 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), Light:setPos, Light:draw, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<p>The idle run proved my suspicion wrong: the viewer finished clean with 184 holograms, and light.create and input.isKeyDown are open to anyone. The real gaps were elsewhere. The source told me enterVehicle is admin-only by default, so !mech fails silently on a server the user does not own, and the 3D render hooks run only with a connected HUD. sfsim ran them for everyone, which was my bug, and I fixed it in the engine.</p>
+<h3>Run 2 · run · 09:30:07</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 1</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: airmax=ERR: ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:395: attempt to compare number with boolean, pos=[373.686, 0, 677.374], up=[3.3597e-06, 0, 1], maxz=ERR: ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:395: attempt to compare number with boolean, maxx=ERR: ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:395: attempt to compare number with boolean</li>
+<li>not simulated: 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, light.create, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Entity:emitSound (audio), Light:setPos</li>
+<li>frames: /tmp/sfsim/t_drive.txt/sheet.png</li>
+</ul>
+<p>The first drive run walked, climbed the wall and topped it, yet the calcview tiles at t=2 and t=4.5 showed an empty floor. The chip reuses one Vector for its camera and sfsim stored the reference, so every frame was drawn from the final camera. A second sfsim bug, fixed by copying the values per frame.</p>
+<h3>Run 3 · run · 09:30:17</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md -o /tmp/sfsim/drive</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: maxz=681.874, pos=[373.7, 0, 452.374], maxx=378.334, airmax=1, up=[2.75781e-07, 0, 1]</li>
+<li>not simulated: Light:draw, light.create, render.draw3DSprite (3D, not rasterized), Light:setBrightness, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setPos</li>
+<li>frames: /tmp/sfsim/drive/sheet.png</li>
+</ul>
+<h3>Run 4 · run · 09:30:47</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md -o /tmp/sfsim/drive</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 2% of quota</li>
+<li>probes: maxz=681.874, maxx=378.334, pos=[373.7, 0, 452.374], up=[2.75781e-07, 0, 1], airmax=1</li>
+<li>not simulated: light.create, Entity:setNocollideAll (value stored only), Light:draw, render.draw3DSprite (3D, not rasterized), Entity:emitSound (audio), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+<li>frames: /tmp/sfsim/drive/sheet.png</li>
+</ul>
+<h3>Run 5 · run · 09:31:09</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: up=[2.75781e-07, 0, 1], maxz=681.874, maxx=378.334, pos=[373.7, 0, 452.374], airmax=1</li>
+<li>not simulated: Entity:emitSound (audio), render.draw3DSprite (3D, not rasterized), light.create, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<p>I expected the unused optimizer include to save CPU if required. Runs 5 to 8 said the reverse: client think rose from 136 to 186 us on the owner and from 112 to 167 us on the viewer. The legs set new values every frame, so its dedupe only adds a lookup. I removed the dead include instead.</p>
+<h3>Run 6 · run · 09:31:09</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: maxx=378.334, pos=[373.7, 0, 452.374], airmax=1, up=[2.75781e-07, 0, 1], maxz=681.874</li>
+<li>not simulated: Light:setBrightness, Entity:setDrawShadow (value stored only), Light:draw, Light:setPos, render.draw3DSprite (3D, not rasterized), Entity:emitSound (audio)</li>
+</ul>
+<h3>Run 7 · run · 09:31:10</h3>
+<p><code>sfsim.py run t_opt.txt -s drive.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>CPU client:Viewer: peak 2.7% of quota</li>
+<li>probes: maxz=681.874, maxx=378.334, airmax=1, pos=[373.7, 0, 452.374], up=[2.75781e-07, 0, 1]</li>
+<li>not simulated: Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), light.create, render.draw3DSprite (3D, not rasterized), Light:draw</li>
+</ul>
+<h3>Run 8 · run · 09:31:10</h3>
+<p><code>sfsim.py run t_opt.txt -s drive.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 1.6% of quota</li>
+<li>CPU client:Viewer: peak 2.7% of quota</li>
+<li>probes: maxz=681.874, pos=[373.7, 0, 452.374], maxx=378.334, airmax=1, up=[2.75781e-07, 0, 1]</li>
+<li>not simulated: Light:setBrightness, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setPos, Entity:setNocollideAll (value stored only), Entity:emitSound (audio), render.draw3DSprite (3D, not rasterized)</li>
+</ul>
+<h3>Run 9 · run · 09:32:47</h3>
+<p><code>sfsim.py run t_drive.txt -s pounce.json --story story.md -o /tmp/sfsim/pounce</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1% of quota</li>
+<li>CPU client:Viewer: peak 1.7% of quota</li>
+<li>probes: up=[-1, 0, 2.72731e-07], maxx=296.657, pos=[288, 0, 7.43962], airmax=1</li>
+<li>not simulated: Light:setBrightness, Light:setPos, render.draw3DSprite (3D, not rasterized), Entity:setNocollideAll (value stored only), light.create, Entity:setDrawShadow (value stored only)</li>
+<li>frames: /tmp/sfsim/pounce/sheet.png</li>
+</ul>
+<p>The first pounce landed on the wall at z=7, under the aimed point, because the launch ignored gravity. I traced the aim line and added the drop over the flight time as an upward lob.</p>
+<h3>Run 10 · run · 09:33:05</h3>
+<p><code>sfsim.py run t_drive.txt -s pounce.json --story story.md -o /tmp/sfsim/pounce</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.7% of quota</li>
+<li>probes: pos=[288, 0, 38.6272], up=[-1, 0, 1.36236e-07], maxx=290.837, airmax=1</li>
+<li>not simulated: 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), light.create, Light:setBrightness</li>
+<li>frames: /tmp/sfsim/pounce/sheet.png</li>
+</ul>
+<p>With the lob it stuck to the wall at z=38.6, against an aim height of 32. Then the regression set: !mech prints the real permission message, the stall notice fires at 142 holograms under a 150 limit, idle and drive still pass, and client CPU stayed at 1.2% owner and 1.9% viewer.</p>
+<h3>Run 11 · run · 09:33:16</h3>
+<p><code>sfsim.py run lumen_crawler_mech.txt -s chat.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>CPU client:Viewer: peak 1.5% of quota</li>
+<li>not simulated: Light:setPos, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:emitSound (audio), render.draw3DSprite (3D, not rasterized), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 12 · run · 09:33:16</h3>
+<p><code>sfsim.py run lumen_crawler_mech.txt -s stall.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 0.6% of quota</li>
+<li>not simulated: Light:setPos, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), light.create</li>
+</ul>
+<h3>Run 13 · run · 09:33:16</h3>
+<p><code>sfsim.py run lumen_crawler_mech.txt -s idle.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 0.8% of quota</li>
+<li>CPU client:Viewer: peak 1.6% of quota</li>
+<li>probes: holos_owner=184, holos_cl=368, built_owner=True</li>
+<li>not simulated: Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), light.create, Light:setBrightness, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 14 · run · 09:33:16</h3>
+<p><code>sfsim.py run t_drive.txt -s drive.json --story story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: airmax=1, up=[2.75781e-07, 0, 1], pos=[373.7, 0, 452.374], maxz=681.874, maxx=378.334</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), render.draw3DSprite (3D, not rasterized), Light:setPos, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setBrightness, light.create</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I installed the result as lumen_crawler_mech_v2.txt next to the untouched original. It has the aimed pounce on</p>
+<p>Mouse2 + Space, a clear message when !mech is blocked, a notice when the shared hologram limit stops the build,</p>
+<p>and no dead include. The things I could not see: whether E finds the invisible nocollided seat inside the shell,</p>
+<p>how the pounce feels, and the glow sprites, which only a HUD-connected driver ever sees. I asked the user to</p>
+<p>board with E, pounce at a wall and a ceiling, and send the exact error text if anything breaks.</p>
+<p>Terminal insight: before I trust a simulator&#x27;s silence about a feature, I read the gate that decides who runs</p>
+<p>it in the real source; two of this run&#x27;s three findings were gates, not code.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_crawler_mech.txt</code> · 63291 bytes · sha256 b00d331d76b49b22</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_crawler_mech_v2.txt</code></li>
+<li>runs logged: 14 · last result: PASS</li>
+<li>closed: 2026-11-14 09:33</li>
+</ul>

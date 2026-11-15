@@ -1,0 +1,85 @@
+{
+ "duration": 4,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -200,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    0,
+    -400,
+    0
+   ],
+   "ang": [
+    0,
+    90,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     320,
+     -300,
+     0
+    ],
+    "max": [
+     380,
+     300,
+     400
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "t": 1.0,
+   "key": "MOUSE2",
+   "dur": 1.6
+  },
+  {
+   "t": 1.2,
+   "key": "SPACE",
+   "dur": 0.8
+  }
+ ],
+ "track": {
+  "x": "CG.MECH and CG.MECH.px or 0",
+  "z": "CG.MECH and CG.MECH.pz or 0",
+  "ux": "CG.MECH and CG.MECH.ux or 0",
+  "air": "CG.MECH and (CG.MECH.air and 1 or 0) or 0"
+ },
+ "probes": {
+  "pos": "Vector(CG.MECH.px, CG.MECH.py, CG.MECH.pz)",
+  "up": "Vector(CG.MECH.ux, CG.MECH.uy, CG.MECH.uz)",
+  "maxx": "maxv(track.x)",
+  "airmax": "maxv(track.air)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.air) == 1",
+   "CG.MECH.ux < -0.8",
+   "CG.MECH.air == false",
+   "CG.MECH.px > 250",
+   "CG.MECH.pz > 25 and CG.MECH.pz < 60"
+  ]
+ },
+ "capture": {
+  "times": [
+   1.9,
+   3.5
+  ]
+ }
+}

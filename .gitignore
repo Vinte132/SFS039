@@ -1,3 +1,12 @@
 *.swp
 *.bak
 .DS_Store
+
+# large reference archives and source trees
+*.zip
+source-main/
+sfsim-iterate.backup-before-upgrade-2026-11-14/
+# python / sim scratch
+__pycache__/
+*.pyc
+results/*.json

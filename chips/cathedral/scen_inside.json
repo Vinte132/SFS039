@@ -1,0 +1,47 @@
+{
+ "duration": 30,
+ "players": 1,
+ "cfg_table": "DEFAULTS",
+ "probes": {
+  "think": "CL.PROF.v.think",
+  "jobs": "CL.PROF.v.jobs",
+  "capture": "CL.PROF.v.capture",
+  "build": "CL.PROF.v.build",
+  "sky": "CL.PROF.v.sky",
+  "arcade": "CL.PROF.v.arcade",
+  "mirror": "CL.PROF.v.mirror",
+  "mist": "CL.PROF.v.mist",
+  "draw": "CL.PROF.v.draw",
+  "fx": "CL.PROF.v.fx",
+  "hud": "CL.PROF.v.hud",
+  "njobs": "#CL.Jobs",
+  "inside": "CG.ORB.inside",
+  "main": "CG.ORB.mainInside",
+  "clouds": "CL.FRAME.clouds",
+  "imps": "CL.FRAME.imps"
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.FRAME.clouds > 0",
+   "CL.PROF.v.arcade > 0",
+   "CL.PROF.v.arcade + CL.PROF.v.mirror + CL.PROF.v.mist + CL.PROF.v.sky + CL.PROF.v.draw + CL.PROF.v.build < 200"
+  ]
+ }
+}

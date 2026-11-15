@@ -1,0 +1,85 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Chip Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>chip.txt</code> · started 2026-11-13 12:54</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> upgrade [image: domed observatory on a grassy hill, winding path, rocks, pines, misty hills, teal sky] add whats on the image add preset and upgrade overall SF chip</p>
+<p>The request arrived with one file and one picture. The file was the Data Cathedral v7 chip, 5,344 lines of shared StarfallEx code: a pocket world with an arcade, a hero cloud, a marble floor and a control deck with two presets (Data Cathedral, Cloud Tree). The picture showed a different world: a grassy hill under a flat teal sky, a pale winding path, grey boulders, small dark pines, rolling blue hills in mist, and a pale mint observatory on the summit, built from ribbed round tiers and three domes. Nothing in the chip could draw a hill, a building of that shape or far hills. That was the anomaly. The user also asked for an overall upgrade without detail, so I chose to keep that part narrow and measurable.</p>
+<h2>2. Plan</h2>
+<p>I knew the chip&#x27;s build path from reading it: buildScene() makes flat vertex records, lit by shadeV() and hazed by hazeOf(), and the Cloud Tree preset adds its mesh through ARC.buildTreeMesh(). I chose the same path: a new hillMode flag, an ARC.buildHillMesh() that adds hill, path, rocks, pines, observatory and far hills, a new &quot;Observatory&quot; palette and a third preset. sfsim cannot render meshes or show the 3D look, so I could prove only that the code runs, builds inside the job budget and does not error. Goals in order: no errors, client CPU under 50 % of quota, the preset applies cleanly. First experiment: a baseline run of the unchanged chip. If the baseline already failed, my later results would mean nothing.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 12:55:09</h3>
+<p><code>sfsim.py run base.txt --no-frames -d 8 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.1% of quota</li>
+<li>CPU client:Owner: peak 8.4% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>not simulated: mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder), 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, Mesh:destroy, file.read</li>
+</ul>
+<h3>Run 2 · run · 13:01:37</h3>
+<p><code>sfsim.py run chip.txt --no-frames -d 8 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 8.4% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.read, render.pushViewMatrix (3D camera), mesh.createFromTable</li>
+</ul>
+<h3>Run 3 · run · 13:01:37</h3>
+<p><code>sfsim.py run test_hill.txt --no-frames -d 10 --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 4.2% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>not simulated: mesh.trianglesLeftRender, Mesh:destroy, mesh.createFromTable, material:setTextureURL (image drawn as placeholder), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 4 · run · 13:01:46</h3>
+<p><code>sfsim.py run test_hill.txt -s hill_scen.json --no-frames --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 4% of quota</li>
+<li>CPU client:Player2: peak 0.1% of quota</li>
+<li>probes: tris=10828, pal=0, hillTop=752.615, ready=True, items=3, floorTris=5088</li>
+<li>score: 1</li>
+<li>not simulated: 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, file.read, mesh.createFromTable, Mesh:destroy, material:setTextureURL (image drawn as placeholder)</li>
+</ul>
+<h3>Run 5 · run · 13:04:55</h3>
+<p><code>sfsim.py run chip.txt -s deck_scen.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 9.1% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: svHill=True, clPal=13, clHill=True, obs=1.45, hillTop=816.626, tris=11185</li>
+<li>score: 1</li>
+<li>not simulated: mesh.createFromTable, file.write, material:setTextureURL (image drawn as placeholder), 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.trianglesLeftRender</li>
+<li>frames: /tmp/sfsim/chip.txt/sheet.png</li>
+</ul>
+<h3>Run 6 · run · 13:05:11</h3>
+<p><code>sfsim.py run chip.txt -s deck_scen.json --story story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 11.2% of quota</li>
+<li>CPU client:Player2: peak 0.2% of quota</li>
+<li>probes: svHill=True, clPal=13, obs=1.45, tris=11185, clHill=True, hillTop=816.626</li>
+<li>score: 1</li>
+<li>not simulated: mesh.trianglesLeftRender, material:setTextureURL (image drawn as placeholder), Mesh:destroy, file.write, mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+<li>frames: /tmp/sfsim/chip.txt/sheet.png</li>
+</ul>
+<p>The baseline passed, so later results meant something. The first hill build passed too: 10,828 triangles in three meshes, all under the per-mesh limit. sfsim does not draw meshes, so I built my own check: I ran buildHillMesh() alone in LuaJIT and rendered its triangles with a depth buffer. The first picture showed a building too small and hidden by the crest, neon grass and over-bright mint. I enlarged the observatory (1.45x), moved the hill back, sank the base tier, toned the colours and put rocks on the right shoulder. The deck scenario then clicked the new preset and proved that server and client both switched to hill mode and palette 13.</p>
+<h2>4. Final product</h2>
+<p>I delivered v8 as a new file next to v7, with the scenario and a preview. The sim proved no errors, low CPU and a working preset click. It could not prove the real look in GMod, mist over the hill or that players can climb the hill: they cannot, the hill is scenery. Principle: when the simulator cannot see a thing, build a small instrument that can.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>chip.txt</code> · 279490 bytes · sha256 9aa102623d58969b</li>
+<li>install path: <code>/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_v8_observatory.txt</code></li>
+<li>runs logged: 6 · last result: PASS</li>
+<li>closed: 2026-11-13 13:05</li>
+</ul>

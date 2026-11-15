@@ -1,0 +1,103 @@
+{
+ "duration": 40,
+ "players": 1,
+ "events": [
+  {
+   "t": 0.2,
+   "lua": "mesh.trianglesLeftRender = function() return 1e9 end",
+   "realm": "owner"
+  },
+  {
+   "t": 0.3,
+   "lua": "GRANDLIB.boost = true",
+   "realm": "owner"
+  },
+  {
+   "t": 20,
+   "move": {
+    "pos": [
+     -1380,
+     0,
+     6220
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 24,
+   "move": {
+    "pos": [
+     0,
+     0,
+     6220
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 28,
+   "move": {
+    "pos": [
+     0,
+     0,
+     6220
+    ],
+    "ang": [
+     0,
+     180,
+     0
+    ]
+   }
+  },
+  {
+   "t": 32,
+   "move": {
+    "pos": [
+     1300,
+     700,
+     6600
+    ],
+    "ang": [
+     20,
+     200,
+     0
+    ]
+   }
+  },
+  {
+   "t": 36,
+   "move": {
+    "pos": [
+     -1380,
+     0,
+     6220
+    ],
+    "ang": [
+     0,
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "track": {
+  "items": "CL.LIB and #CL.LIB.items or 0",
+  "building": "CL.STATE and CL.STATE.building and 1 or 0",
+  "drawn": "CL.LIB and CL.LIB.drawnTris or 0",
+  "n": "CL.LIB and CL.LIB.drawn or 0"
+ },
+ "track_every": 0.5,
+ "probes": {
+  "tris": "CL.LIB.tris",
+  "meshes": "CL.LIB and #CL.LIB.items or 0",
+  "lights": "#CL.LIGHTS"
+ }
+}

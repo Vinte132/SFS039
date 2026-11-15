@@ -1,0 +1,356 @@
+--@name Wire Governor
+--@author vericry
+--@server
+
+-- Universal CPU reducer. Wire any Starfall or Expression 2 chip's "entity" output into
+-- Chip1..ChipN (Wire tool: pick the Chip input, click the chip, choose "Create Entity").
+-- The governor measures that chip's CPU, then re-routes the chip's wire inputs through
+-- itself and forwards them at a lower rate until the chip's CPU is down by CFG.reduce.
+-- Nothing has to be added to the governed chip.
+-- Bypass = 1 puts every wire back the way it was (also happens when this chip is removed).
+
+local CFG = {
+    reduce       = 0.60,  -- wanted cut in the governed chip's CPU (0.60 = at least 60 % lower)
+    margin       = 0.05,  -- aim this much past the target so the measured cut stays above it
+    maxQuota     = 0.60,  -- Starfall chips: also never let one sit above this fraction of its quota
+    slots        = 4,     -- number of Chip inputs
+    baselineTime = 3,     -- seconds measuring the chip untouched before governing
+    settle       = 4,     -- seconds to wait after a rate change (SF averages CPU over ~100 ticks)
+    sample       = 1,     -- seconds of CPU samples per controller step
+    gain         = 0.8,   -- how far each step moves toward the computed rate (1 = jump straight there)
+    maxDiv       = 20,    -- slowest allowed: inputs forwarded once per this many ticks
+    deadband     = 0,     -- number inputs: ignore changes smaller than this
+    maxChannels  = 32,    -- most wire inputs re-routed at once (each needs an output port here)
+    idleUs       = 2,     -- chips using less than this (microseconds) are left at the base rate
+    announce     = true,  -- print what happens to the owner
+    selfTest     = false, -- diagnostics: run the controller against built-in fake chips, touch no wires
+}
+
+local ME = chip()
+local clamp, min = math.clamp, math.min
+local MIN_DIV = 1 / (1 - CFG.reduce)
+
+-- wire types that can be compared cheaply, and ones that are forwarded without comparing
+local COMPARE = { NORMAL = true, STRING = true, VECTOR = true, VECTOR2 = true, ANGLE = true, ENTITY = true }
+local ALWAYS = { TABLE = true, ARRAY = true }
+local CHIP_CLASS = { starfall_processor = true, gmod_wire_expression2 = true }
+
+---------------------------------------------------------------- backend (everything that touches other entities)
+local IO = {}
+function IO.slotEnt(i) return wire.ports["Chip" .. i] end
+function IO.bypass() return wire.ports.Bypass ~= 0 end
+function IO.valid(e) return isValid(e) end
+function IO.class(e) return e:getClass() end
+function IO.cpu(e) return e:getQuotaAverage() end
+function IO.quota(e) return e:getQuotaMax() end
+function IO.inputs(e) return wire.getInputs(e) end
+function IO.source(e, name) return wire.getInputSource(e, name) end
+function IO.read(src, name) return wire.readOutput(src, name) end
+function IO.link(e, inName, src, outName) wire.create(e, src, inName, outName) end
+function IO.setPort(name, v) wire.ports[name] = v end
+function IO.remote(e, div) hook.runRemote(e, "wiregov", div) end
+function IO.ports(names, types) wire.adjustOutputs(names, types) end
+function IO.status(slot, cut) wire.ports["Cut" .. slot] = cut end
+
+---------------------------------------------------------------- fake chips for selfTest
+local FAKE
+if CFG.selfTest then
+    local SRC, portOwner = { src = true }, {}
+    FAKE = {
+        -- self = load per tick that ignores wire inputs, k = load per input trigger (seconds)
+        { name = "wire-driven",      self = 0,      k = 60e-6, adapter = false },
+        { name = "half self-driven", self = 90e-6,  k = 30e-6, adapter = false },
+        { name = "self + adapter",   self = 200e-6, k = 0,     adapter = true },
+        { name = "self, no adapter", self = 200e-6, k = 0,     adapter = false },
+    }
+    for _, f in ipairs(FAKE) do f.linked, f.cpu, f.div, f.trig, f.acc = {}, f.self + f.k * 3, 1, 0, 0 end
+    local tickN = 0
+    function IO.slotEnt(i) return FAKE[i] end
+    function IO.bypass() return false end
+    function IO.valid(e) return e ~= nil end
+    function IO.class() return "starfall_processor" end
+    function IO.cpu(e) return e.cpu * (1 + (math.random() - 0.5) * 0.12) end   -- with measurement noise
+    function IO.quota() return 0.005 end
+    function IO.inputs() return { "A", "B", "C" }, { "NORMAL", "NORMAL", "VECTOR" } end
+    function IO.source(e, name) if e.linked[name] then return ME, e.linked[name] end return SRC, name end
+    function IO.read(_, name) return name == "C" and Vector(tickN, 0, 0) or tickN end
+    function IO.link(e, inName, src, outName)
+        if src == ME then e.linked[inName] = outName portOwner[outName] = e else e.linked[inName] = nil end
+    end
+    function IO.setPort(name) local e = portOwner[name] if e then e.trig = e.trig + 1 end end
+    function IO.remote(e, div) if e.adapter then e.div = div end end
+    function IO.ports() end
+    function IO.status() end
+    -- one tick of fake load: un-routed inputs trigger every tick, routed ones when we forward
+    function IO.fakeTick()
+        tickN = tickN + 1
+        for _, f in ipairs(FAKE) do
+            local trig = f.trig
+            f.trig = 0
+            for _, n in ipairs({ "A", "B", "C" }) do if not f.linked[n] then trig = trig + 1 end end
+            local used = f.k * trig
+            f.acc = f.acc + 1
+            if f.acc >= f.div then f.acc = f.acc - f.div used = used + f.self end
+            f.cpu = f.cpu + (used - f.cpu) * 0.01
+        end
+    end
+end
+
+---------------------------------------------------------------- state
+local targets = {}      -- [slot] = target record
+local ports = {}        -- [i] = { name = "G1", type = "NORMAL", used = bool }
+local portsDirty = false
+local bypassed = false
+
+local function say(...)
+    if CFG.announce then print("[Governor] " .. string.format(...)) end
+end
+
+local function us(sec) return sec * 1e6 end
+
+-- hand out a free output port of the given type
+local function takePort(ty)
+    local free
+    for _, p in ipairs(ports) do
+        if not p.used then
+            if p.type == ty then p.used = true return p end
+            free = free or p
+        end
+    end
+    if not free then
+        if #ports >= CFG.maxChannels then return nil end
+        free = { name = "G" .. (#ports + 1) }
+        ports[#ports + 1] = free
+    end
+    free.type, free.used, portsDirty = ty, true, true
+    return free
+end
+
+local function applyPorts()
+    if not portsDirty then return end
+    portsDirty = false
+    local names, types = {}, {}
+    for i = 1, CFG.slots do
+        names[i], types[i] = "Cut" .. i, "NORMAL"
+    end
+    for _, p in ipairs(ports) do
+        names[#names + 1] = p.name
+        types[#types + 1] = p.type
+    end
+    IO.ports(names, types)
+end
+
+local function drop(T, ch)
+    ch.port.used = false
+    T.chans[ch.inName] = nil
+    T.nChans = T.nChans - 1
+end
+
+-- put every input back on its original source and let the chip go
+local function release(T, why)
+    for _, ch in pairs(T.chans) do
+        drop(T, ch)
+        if IO.valid(T.ent) and IO.valid(ch.src) then
+            -- the source or the chip can lose the port between our scans
+            pcall(IO.link, T.ent, ch.inName, ch.src, ch.srcName)
+        end
+    end
+    if T.isSF and IO.valid(T.ent) then pcall(IO.remote, T.ent, 1) end
+    targets[T.slot] = nil
+    if why then say("Chip%d released (%s), wires restored", T.slot, why) end
+end
+
+-- forward every re-routed input whose source value changed
+local function forward(T)
+    for _, ch in pairs(T.chans) do
+        local ok, v = pcall(IO.read, ch.src, ch.srcName)
+        if not ok then
+            ch.dead = true
+        elseif ch.always then
+            IO.setPort(ch.port.name, v)
+        elseif v ~= ch.last then
+            if not (ch.band and ch.last and math.abs(v - ch.last) < ch.band) then
+                ch.last = v
+                IO.setPort(ch.port.name, v)
+            end
+        end
+    end
+end
+
+-- find wired inputs of the target that don't go through us yet and take them over
+local function route(T)
+    local names, types = IO.inputs(T.ent)
+    local seen, fresh = {}, {}
+    for i, name in ipairs(names) do
+        local ty = types[i]
+        seen[name] = true
+        if (COMPARE[ty] or ALWAYS[ty]) and not T.bad[name] then
+            local src, srcName = IO.source(T.ent, name)
+            local ch = T.chans[name]
+            if ch and src ~= ME then
+                -- someone rewired it: forget ours, pick the new wire up below
+                drop(T, ch)
+                ch = nil
+            end
+            if not ch and src and src ~= ME and IO.valid(src) then
+                local port = takePort(ty)
+                if port then
+                    fresh[#fresh + 1] = { inName = name, src = src, srcName = srcName, port = port,
+                        always = ALWAYS[ty], band = ty == "NORMAL" and CFG.deadband > 0 and CFG.deadband or nil }
+                end
+            end
+        end
+    end
+    -- inputs that no longer exist, or whose source died
+    for name, ch in pairs(T.chans) do
+        if not seen[name] or ch.dead or not IO.valid(ch.src) then drop(T, ch) end
+    end
+    applyPorts()
+    for _, ch in ipairs(fresh) do
+        -- load the port with the live value first so the chip sees no jump when the wire moves
+        local ok, v = pcall(IO.read, ch.src, ch.srcName)
+        if ok then
+            ch.last = v
+            IO.setPort(ch.port.name, v)
+            ok = pcall(IO.link, T.ent, ch.inName, ME, ch.port.name)
+        end
+        if ok and IO.source(T.ent, ch.inName) == ME then
+            T.chans[ch.inName] = ch
+            T.nChans = T.nChans + 1
+        else
+            ch.port.used = false
+            T.bad[ch.inName] = true
+            say("Chip%d input %s could not be re-routed, left as it was", T.slot, ch.inName)
+        end
+    end
+end
+
+local function addTarget(slot, ent, now)
+    local class = IO.class(ent)
+    if not CHIP_CLASS[class] or ent == ME then return end
+    for _, T in pairs(targets) do if T.ent == ent then return end end
+    targets[slot] = { slot = slot, ent = ent, isSF = class == "starfall_processor", state = "baseline",
+        t0 = now, sum = 0, n = 0, base = 0, cpu = 0, cut = 0, div = 1, acc = 0, chans = {}, nChans = 0, bad = {} }
+    say("Chip%d: measuring %s for %ds", slot, class, CFG.baselineTime)
+end
+
+-- CPU the chip should end up at: the wanted cut, and never above maxQuota of its quota
+local function goalFor(T)
+    local goal = T.base * (1 - CFG.reduce - CFG.margin)
+    if T.isSF then goal = min(goal, IO.quota(T.ent) * CFG.maxQuota) end   -- E2 reports its quota in other units
+    return goal
+end
+
+-- one controller step: fit load = fixed + scaled / div from baseline and the current reading
+local function control(T)
+    local c = T.sum / T.n
+    T.sum, T.n = 0, 0
+    T.cpu = c
+    T.cut = 1 - c / T.base
+    local goal = goalFor(T)
+    local d = T.div
+    local scaled = (T.base - c) / (1 - 1 / d)
+    local fixed = T.base - scaled
+    local want = CFG.maxDiv
+    if scaled > 0 and goal > fixed + scaled / CFG.maxDiv then want = scaled / (goal - fixed) end
+    local wasLimit = T.limit
+    T.limit = d >= CFG.maxDiv - 0.01 and T.cut < CFG.reduce
+    -- slow down whenever needed; only speed back up when the cut is comfortably past the target
+    if want > d or T.cut > CFG.reduce + 2 * CFG.margin then
+        T.div = clamp(d + (want - d) * CFG.gain, MIN_DIV, CFG.maxDiv)
+    end
+    T.steps = (T.steps or 0) + 1
+    if T.limit and not wasLimit then
+        say("Chip%d: only %d%% lower (%dus -> %dus). The rest is the chip's own think/timer load, which wires can't slow down%s",
+            T.slot, T.cut * 100, us(T.base), us(c), T.isSF and "; add wire_governor_adapter.txt to that chip" or "")
+    elseif T.cut >= CFG.reduce and not T.reported then
+        T.reported = true
+        say("Chip%d: %d%% lower (%dus -> %dus), inputs forwarded every %.1f ticks", T.slot, T.cut * 100, us(T.base), us(c), d)
+    end
+end
+
+---------------------------------------------------------------- loops
+hook.add("tick", "gov_forward", function()
+    if FAKE then IO.fakeTick() end
+    for _, T in pairs(targets) do
+        if T.state == "govern" then
+            T.acc = T.acc + 1
+            if T.acc >= T.div then
+                T.acc = T.acc - T.div
+                forward(T)
+            end
+        end
+    end
+end)
+
+-- CPU sampling and the controller
+timer.create("gov_sample", 0.1, 0, function()
+    local now = timer.curtime()
+    for _, T in pairs(targets) do
+        if IO.valid(T.ent) then
+            local age = now - T.t0
+            if T.state == "baseline" then
+                if age > CFG.baselineTime * 0.5 then T.sum, T.n = T.sum + IO.cpu(T.ent), T.n + 1 end
+                if age >= CFG.baselineTime and T.n > 0 then
+                    T.base = T.sum / T.n
+                    T.sum, T.n, T.t0 = 0, 0, now
+                    T.idle = us(T.base) < CFG.idleUs
+                    T.div = clamp(T.base / math.max(goalFor(T), 1e-9), MIN_DIV, CFG.maxDiv)
+                    T.state = "govern"
+                    route(T)
+                    if T.isSF then pcall(IO.remote, T.ent, T.div) end
+                    say("Chip%d: baseline %dus, governing %d input%s", T.slot, us(T.base), T.nChans, T.nChans == 1 and "" or "s")
+                end
+            elseif not T.idle then
+                if age > CFG.settle then T.sum, T.n = T.sum + IO.cpu(T.ent), T.n + 1 end
+                if age >= CFG.settle + CFG.sample and T.n > 0 then
+                    control(T)
+                    T.t0 = now
+                end
+            end
+        end
+    end
+end)
+
+-- slot wiring, new wires on governed chips, adapter heartbeat, Cut outputs
+timer.create("gov_scan", 1, 0, function()
+    local now = timer.curtime()
+    local bp = IO.bypass()
+    if bp and not bypassed then
+        for _, T in pairs(targets) do release(T) end
+        say("bypass on, all wires restored")
+    end
+    bypassed = bp
+    for slot = 1, CFG.slots do
+        local ent = IO.slotEnt(slot)
+        local T = targets[slot]
+        if T and (not IO.valid(T.ent) or T.ent ~= ent) then
+            release(T, IO.valid(T.ent) and "unwired" or "chip removed")
+            T = nil
+        end
+        if not T and not bp and IO.valid(ent) then
+            addTarget(slot, ent, now)
+        elseif T and T.state == "govern" then
+            route(T)
+            if T.isSF then pcall(IO.remote, T.ent, T.div) end
+        end
+        -- CutN output: measured CPU reduction of the chip in slot N, in percent
+        T = targets[slot]
+        IO.status(slot, T and T.steps and math.round(T.cut * 100, 1) or 0)
+    end
+end)
+
+hook.add("removed", "gov_restore", function()
+    for _, T in pairs(targets) do release(T) end
+end)
+
+if not FAKE then
+    local inNames, inTypes = { "Bypass" }, { "NORMAL" }
+    for i = 1, CFG.slots do
+        inNames[#inNames + 1] = "Chip" .. i
+        inTypes[#inTypes + 1] = "ENTITY"
+    end
+    wire.adjustInputs(inNames, inTypes)
+    portsDirty = true
+    applyPorts()
+end

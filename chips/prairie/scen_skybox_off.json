@@ -1,0 +1,49 @@
+{
+ "duration": 7,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "cfg": {},
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    300,
+    -300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "track": {
+  "nd": "L and L.OWNER and (L.OWNER:getNoDraw() and 1 or 0) or -1"
+ },
+ "track_every": 0.5,
+ "events": [],
+ "probes": {
+  "series": "table.concat(track.nd,',')",
+  "end": "tostring(L.OWNER:getNoDraw())"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.nd) == 0"
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+--@name Reused Color test
+--@client
+--@include libs/optimizer.txt
+require("libs/optimizer.txt")
+local c = Color(0, 0, 0)
+hook.add("drawhud", "t", function()
+    for i = 1, 3 do
+        c.r = i * 80
+        render.setColor(c)
+        render.drawRect(10 + i * 30, 10, 20, 20)
+    end
+    render.setColor(Color(255, 255, 255))
+    render.drawSimpleText(10, 40, "rows " .. 3)
+end)

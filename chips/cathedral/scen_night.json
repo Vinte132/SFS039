@@ -1,0 +1,47 @@
+{
+ "duration": 20,
+ "players": 1,
+ "cfg_table": "DEFAULTS",
+ "probes": {
+  "stris": "CL.STARS and CL.STARS.tris",
+  "smesh": "CL.STARS and tostring(CL.STARS.mesh)",
+  "ready": "CL.STARS and tostring(CL.STARS.ready)",
+  "failed": "CL.STARS and tostring(CL.STARS.failed)",
+  "key": "CL.STARS and CL.STARS.key",
+  "sharpTris": "CL.STARS.sharpTris",
+  "brush": "tostring(CG.BRUSH.ready)"
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.STARS.tris == 736",
+   "CL.STARS.mesh ~= nil",
+   "CL.STARS.ready == true",
+   "CL.STARS.sharpTris > 4000",
+   "CL.STARS.sharp ~= nil",
+   "CG.BRUSH.ready == true"
+  ]
+ },
+ "cfg": {
+  "palette": 7
+ },
+ "track": {
+  "sd": "CL and CL.STARS and (CL.STARS.ready and 1 or 0) or -1"
+ }
+}

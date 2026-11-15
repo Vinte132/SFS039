@@ -1,0 +1,553 @@
+--@name SF Debug Recorder
+--@author vericry
+--@shared
+
+-- Records live metrics and level-design data as JSON files the owner's game writes to disk:
+--   garrysmod/data/sf_filedata/sfdebug/
+--     live.json      every second: client perf, server perf, all players, aim trace, recent events
+--     history.json   rolling time series (fps, cpu, tickrate, players, entities) for graphs
+--     events.json    joins/leaves, deaths, spawns, lag spikes, fps drops, notes, marks
+--     world.json     map info, entity inventory by class/model/owner, nearby entity details,
+--                    used-area bounds, death/spawn/damage heatmap points, your marks
+--     marks.json     named positions you mark by aiming (kept across sessions, per map)
+--     sessions/<date_time>.json   archive of the whole session (written every minute and on removal)
+-- Owner chat commands: !dbg help
+
+local CFG = {
+    dir = "sfdebug",        -- folder under data/sf_filedata
+    liveEvery = 1,          -- s between samples / live.json writes
+    historyEvery = 10,      -- s between history.json writes
+    historyLen = 900,       -- samples kept (900 x 1 s = 15 min)
+    archiveEvery = 60,      -- s between session archive writes
+    worldEvery = 15,        -- s between server world scans (world.json)
+    eventsLen = 400,        -- events kept in events.json
+    heatLen = 500,          -- points kept per heatmap list
+    scanRadius = 2048,      -- units around you for detailed entity info
+    maxNearby = 64,         -- detailed entities in world.json (closest first)
+    maxPlayers = 64,
+    scanBatch = 200,        -- entities per tick during a world scan (spreads CPU)
+    fpsDropBelow = 30,      -- event when 1 s min fps goes below this
+    cpuWarnFrac = 0.6,      -- event when this chip's cpu passes this share of its quota
+    lagTickFrac = 0.8,      -- event when real server tickrate < this share of expected
+    dmgPointsPerSec = 10,   -- damage events (players + NPCs) logged per second at most
+    npcKillsPerSec = 20,    -- NPC kill events logged per second at most
+    compressAbove = 3000,   -- per-second state is sent raw below this size (LZMA compress is costly)
+    hud = true,             -- small on-screen overlay (toggle with !dbg hud)
+    hudX = 20, hudY = 260,
+    markDrawDist = 4000,    -- draw mark labels in the HUD within this range
+    pretty = false,         -- pretty-printed JSON (bigger files, easier to read by hand)
+    prefix = "!dbg",
+}
+
+local SCHEMA = 1
+local function r1(x) return math.floor(x * 10 + 0.5) / 10 end
+local function r2(x) return math.floor(x * 100 + 0.5) / 100 end
+local function vec(v) return { r1(v.x), r1(v.y), r1(v.z) } end
+local function ang(a) return { r1(a.p), r1(a.y), r1(a.r) } end
+local function nameOf(e)
+    if not isValid(e) then return "world" end
+    if e:isPlayer() then return e:getName() end
+    return e:getClass()
+end
+
+-- Detailed description of one entity (used for nearby lists and aim traces)
+local function entInfo(e, center)
+    local c = e:getColor()
+    local t = {
+        id = e:entIndex(), class = e:getClass(), model = e:getModel() or "",
+        pos = vec(e:getPos()), ang = ang(e:getAngles()), size = vec(e:obbSize()),
+        color = { c.r, c.g, c.b, c.a }, material = e:getMaterial() or "", skin = e:getSkin(),
+    }
+    if center then t.dist = r1(e:getPos():getDistance(center)) end
+    local o = e:getOwner()
+    if isValid(o) and o:isPlayer() then t.owner = o:getName() end
+    local p = e:getParent()
+    if isValid(p) then t.parent = p:entIndex() end
+    return t
+end
+
+if SERVER then
+    ----------------------------------------------------------------- server: collect and ship
+    local own = owner()
+    local ready = false
+    local events = {}                  -- events not yet delivered to the owner
+    local created, removed, createdBy, removedBy = 0, 0, {}, {}
+    local dmgTotal, dmgPoints, npcKills = 0, 0, 0
+    local weaponTime = {}              -- [player][weapon class] = seconds held
+    local scanBlob = nil               -- finished world JSON waiting to be streamed
+    local ticks, tickT0 = 0, timer.systime()
+    local expectedRate = 1 / game.getTickInterval()
+    local tickRate = expectedRate
+    local lastScan = { total = 0, props = 0 }
+    local scan = nil
+
+    pcall(enableHud, own, true)
+
+    local function ev(kind, data)
+        data = data or {}
+        data.kind, data.t = kind, r2(timer.curtime())
+        events[#events + 1] = data
+        if #events > 200 then table.remove(events, 1) end
+    end
+
+    -- Send a JSON string to the owner with numeric header values; compressed only when large
+    local function ship(name, nums, blob, extra)
+        local x = extra or ""
+        local packed = #blob > CFG.compressAbove
+        local z = packed and bit.compress(blob) or blob
+        if not z or #z > 60000 or #x > 60000 then return false end
+        if net.getBytesLeft() < #z + #x + 512 then return false end
+        net.start(name)
+        for _, n in ipairs(nums) do net.writeFloat(n) end
+        net.writeBool(packed)
+        net.writeUInt(#z, 16) net.writeData(z, #z)
+        net.writeUInt(#x, 16) net.writeData(x, #x)
+        net.send(own)
+        return true
+    end
+
+    -- Classes that are never interesting as "nearby" design objects (first-person helpers)
+    local SKIP_NEAR = { gmod_hands = true, predicted_viewmodel = true, viewmodel = true, physgun_beam = true }
+    local SPAWN_CLASS = { info_player_start = true, info_player_deathmatch = true, info_player_combine = true,
+        info_player_rebel = true, info_player_terrorist = true, info_player_counterterrorist = true }
+
+    -- Grow a {lo, hi} box to include point p
+    local function grow(b, p)
+        if not b.lo then b.lo, b.hi = { p.x, p.y, p.z }, { p.x, p.y, p.z } return end
+        local lo, hi = b.lo, b.hi
+        lo[1], lo[2], lo[3] = math.min(lo[1], p.x), math.min(lo[2], p.y), math.min(lo[3], p.z)
+        hi[1], hi[2], hi[3] = math.max(hi[1], p.x), math.max(hi[2], p.y), math.max(hi[3], p.z)
+    end
+    local function boxOut(b)
+        if not b.lo then return nil end
+        return { min = { r1(b.lo[1]), r1(b.lo[2]), r1(b.lo[3]) }, max = { r1(b.hi[1]), r1(b.hi[2]), r1(b.hi[3]) } }
+    end
+
+    -- World scan, run as a coroutine a batch of entities per tick
+    local function worldScan()
+        local all = find.all()
+        local byClass, byModel, byOwner, near, spawns = {}, {}, {}, {}, {}
+        local center = own:getPos()
+        local mapBox, builtBox = {}, {}
+        local props, built = 0, 0
+        for i, e in ipairs(all) do
+            if isValid(e) then
+                local c = e:getClass()
+                byClass[c] = (byClass[c] or 0) + 1
+                if c == "prop_physics" then
+                    props = props + 1
+                    local m = e:getModel() or "?"
+                    byModel[m] = (byModel[m] or 0) + 1
+                end
+                if SPAWN_CLASS[c] and #spawns < 64 then
+                    spawns[#spawns + 1] = { class = c, pos = vec(e:getPos()), yaw = r1(e:getAngles().y) }
+                end
+                -- owner = prop-protection owner, so a player owner means someone built/spawned it
+                local o = e:getOwner()
+                local ownedByPlayer = isValid(o) and o:isPlayer()
+                if ownedByPlayer then
+                    local n = o:getName()
+                    byOwner[n] = (byOwner[n] or 0) + 1
+                end
+                if not e:isPlayer() and not e:isWeapon() then
+                    local p = e:getPos()
+                    grow(mapBox, p)
+                    if ownedByPlayer and not SKIP_NEAR[c] then built = built + 1 grow(builtBox, p) end
+                    -- nearby: only things with a model (skips logic entities like hint/light/info_*)
+                    local m = e:getModel()
+                    if m and m ~= "" and not SKIP_NEAR[c] and e ~= chip() then
+                        local d = p:getDistance(center)
+                        if d <= CFG.scanRadius then near[#near + 1] = { e, d } end
+                    end
+                end
+            end
+            if i % CFG.scanBatch == 0 then coroutine.yield() end
+        end
+        coroutine.yield()
+        table.sort(near, function(a, b) return a[2] < b[2] end)
+        coroutine.yield()
+        local nearby = {}
+        for i = 1, math.min(#near, CFG.maxNearby) do
+            if isValid(near[i][1]) then nearby[#nearby + 1] = entInfo(near[i][1], center) end
+            if i % 16 == 0 then coroutine.yield() end
+        end
+        local result = {
+            schema = SCHEMA, t = r2(timer.curtime()), date = os.date("%Y-%m-%d %H:%M:%S"),
+            map = game.getMap(), hostname = game.getHostname(), singleplayer = game.isSinglePlayer(),
+            maxPlayers = game.getMaxPlayers(), tickInterval = game.getTickInterval(),
+            entities = { total = #all, props = props, built = built, byClass = byClass, propModels = byModel, byOwner = byOwner },
+            builtBounds = boxOut(builtBox),      -- area covered by player-owned things (your build)
+            mapEntityBounds = boxOut(mapBox),    -- area covered by all map + built entities
+            spawnPoints = spawns,                -- the map's player spawn entities
+            scanCenter = vec(center), scanRadius = CFG.scanRadius,
+        }
+        lastScan = { total = #all, props = props }
+        -- json.encode makes several passes over its table, so encode small pieces across ticks
+        coroutine.yield()
+        local head = json.encode(result)
+        local parts = {}
+        for i, n in ipairs(nearby) do
+            if i % 8 == 0 then coroutine.yield() end
+            parts[i] = json.encode(n)
+        end
+        scanBlob = string.sub(head, 1, -2) .. ',"nearby":[' .. table.concat(parts, ",") .. ']}'
+    end
+
+    local function startScan()
+        if not scan then scan = coroutine.create(worldScan) end
+    end
+
+    -- Advance a running scan only while the chip has CPU headroom
+    hook.add("think", "dbg_scan", function()
+        if not scan or cpuAverage() > cpuMax() * 0.5 then return end
+        coroutine.resume(scan)
+        if coroutine.status(scan) == "dead" then scan = nil end
+    end)
+
+    -- Stream a finished world scan uncompressed: chunked over ticks, no LZMA, barely touches the net budget
+    timer.create("dbg_worldsend", 0.25, 0, function()
+        if not scanBlob or not ready then return end
+        local _, writing = net.isStreaming()
+        if writing then return end
+        local ok = pcall(function()
+            net.start("dbg_world")
+            net.writeStream(scanBlob, false)
+            net.send(own)
+        end)
+        if ok then scanBlob = nil end
+    end)
+
+    hook.add("tick", "dbg_tick", function() ticks = ticks + 1 end)
+
+    hook.add("clientinitialized", "dbg_ready", function(ply)
+        if ply ~= own then return end
+        ready = true
+        ev("session_start", { map = game.getMap() })
+        startScan()
+    end)
+
+    hook.add("playerinitialspawn", "dbg_join", function(ply) ev("join", { ply = ply:getName() }) end)
+    hook.add("playerdisconnected", "dbg_leave", function(ply) ev("leave", { ply = ply:getName() }) end)
+    hook.add("playerspawn", "dbg_spawn", function(ply)
+        -- position is only final a moment after the spawn hook
+        timer.simple(0.1, function()
+            if isValid(ply) then ev("spawn", { ply = ply:getName(), pos = vec(ply:getPos()) }) end
+        end)
+    end)
+    hook.add("playerdeath", "dbg_death", function(ply, inflictor, attacker)
+        ev("death", { ply = ply:getName(), pos = vec(ply:getPos()), by = nameOf(attacker), with = nameOf(inflictor) })
+    end)
+    hook.add("entitytakedamage", "dbg_dmg", function(target, attacker, inflictor, amount, dtype, position)
+        dmgTotal = dmgTotal + amount
+        if dmgPoints < CFG.dmgPointsPerSec and isValid(target) and (target:isPlayer() or target:isNPC()) then
+            dmgPoints = dmgPoints + 1
+            ev("damage", { target = nameOf(target), amount = r1(amount), by = nameOf(attacker), with = nameOf(inflictor), pos = vec(target:getPos()) })
+        end
+    end)
+    hook.add("onnpckilled", "dbg_npc", function(npc, attacker, inflictor)
+        if npcKills >= CFG.npcKillsPerSec or not isValid(npc) then return end
+        npcKills = npcKills + 1
+        ev("npc_killed", { npc = npc:getClass(), pos = vec(npc:getPos()), by = nameOf(attacker), with = nameOf(inflictor) })
+    end)
+    hook.add("playerswitchweapon", "dbg_wep", function(ply, old, new)
+        if not isValid(ply) then return end
+        ev("weapon_switch", { ply = ply:getName(), from = isValid(old) and old:getClass() or nil, to = isValid(new) and new:getClass() or nil })
+    end)
+    hook.add("playerenteredvehicle", "dbg_veh_in", function(ply, veh) ev("vehicle_enter", { ply = ply:getName(), vehicle = nameOf(veh) }) end)
+    hook.add("playerleavevehicle", "dbg_veh_out", function(ply, veh) ev("vehicle_leave", { ply = ply:getName(), vehicle = nameOf(veh) }) end)
+    hook.add("onentitycreated", "dbg_created", function(e)
+        created = created + 1
+        if isValid(e) then local c = e:getClass() createdBy[c] = (createdBy[c] or 0) + 1 end
+    end)
+    hook.add("entityremoved", "dbg_removed", function(e)
+        removed = removed + 1
+        if isValid(e) then local c = e:getClass() removedBy[c] = (removedBy[c] or 0) + 1 end
+    end)
+
+    -- Owner chat commands
+    local HELP = "!dbg mark <name> | unmark <name> | marks clear | note <text> | snap | hud | reset"
+    hook.add("playersay", "dbg_cmd", function(ply, text)
+        if ply ~= own or text:sub(1, #CFG.prefix) ~= CFG.prefix then return end
+        local args = string.explode(" ", string.trim(text:sub(#CFG.prefix + 1)))
+        local cmd, rest = string.lower(args[1] or ""), string.trim(text:sub(#CFG.prefix + 2 + #(args[1] or "")))
+        if cmd == "mark" then
+            local tr = own:getEyeTrace()
+            local label = rest ~= "" and rest or ("mark" .. math.floor(timer.curtime()))
+            ev("mark", { label = label, pos = vec(tr.HitPos), normal = vec(tr.HitNormal), on = nameOf(tr.Entity),
+                from = vec(own:getPos()), eye = ang(own:getEyeAngles()), map = game.getMap() })
+            print("[dbg] marked '" .. label .. "'")
+        elseif cmd == "unmark" then ev("unmark", { label = rest, map = game.getMap() })
+        elseif cmd == "marks" and rest == "clear" then ev("marks_clear", { map = game.getMap() })
+        elseif cmd == "note" then ev("note", { text = rest, pos = vec(own:getPos()) })
+        elseif cmd == "snap" then startScan() print("[dbg] world scan started")
+        elseif cmd == "hud" then ev("hud_toggle")
+        elseif cmd == "reset" then ev("reset") print("[dbg] history and events cleared")
+        else print("[dbg] " .. HELP) end
+        return ""
+    end)
+
+    -- Once per sample: measure tickrate, gather players, ship state + events to the owner
+    timer.create("dbg_sample", CFG.liveEvery, 0, function()
+        local now = timer.systime()
+        tickRate = ticks / math.max(now - tickT0, 1e-3)
+        ticks, tickT0, dmgPoints, npcKills = 0, now, 0, 0
+        if tickRate < expectedRate * CFG.lagTickFrac then
+            ev("server_lag", { tickrate = r1(tickRate), expected = r1(expectedRate) })
+        end
+        local cpuFrac = cpuAverage() / cpuMax()
+        if cpuFrac > CFG.cpuWarnFrac then ev("cpu_high", { realm = "server", frac = r2(cpuFrac) }) end
+        if not ready then return end
+
+        local plys = {}
+        for i, p in ipairs(find.allPlayers()) do
+            if i > CFG.maxPlayers then break end
+            local w = p:getActiveWeapon()
+            plys[#plys + 1] = {
+                name = p:getName(), steamid = p:getSteamID(), userid = p:getUserID(),
+                pos = vec(p:getPos()), eye = ang(p:getEyeAngles()), speed = r1(p:getVelocity():getLength()),
+                hp = p:getHealth(), maxHp = p:getMaxHealth(), armor = p:getArmor(), alive = p:isAlive(),
+                ping = p:getPing(), frags = p:getFrags(), deaths = p:getDeaths(), team = p:getTeam(),
+                admin = p:isAdmin(), crouch = p:isCrouching(), noclip = p:isNoclipped(), vehicle = p:inVehicle(),
+                weapon = isValid(w) and w:getClass() or nil,
+                weaponTime = (function()
+                    local name, wc = p:getName(), isValid(w) and w:getClass() or "none"
+                    weaponTime[name] = weaponTime[name] or {}
+                    weaponTime[name][wc] = (weaponTime[name][wc] or 0) + CFG.liveEvery
+                    return weaponTime[name]
+                end)(),
+                walk = p:getWalkSpeed(), run = p:getRunSpeed(), jump = p:getJumpPower(),
+            }
+        end
+        local state = {
+            tickrate = r1(tickRate), tickrateExpected = r1(expectedRate),
+            chip = { cpuAvg_us = r1(cpuAverage() * 1e6), cpuMax_us = r1(cpuMax() * 1e6), cpuFrac = r2(cpuFrac),
+                luaRam_kb = r1(ramUsed()), ramMax_kb = r1(ramMax()), hologramsLeft = hologram.hologramsLeft(),
+                propSpawnRate = prop.spawnRate(), canSpawnProp = prop.canSpawn(), netBytesLeft = net.getBytesLeft() },
+            entities = { total = lastScan.total, props = lastScan.props, created = created, removed = removed, createdBy = createdBy, removedBy = removedBy },
+            damageTotal = r1(dmgTotal), players = plys,
+        }
+        -- one summary event per second of what appeared / disappeared (spawns, NPCs, projectiles...)
+        local n0 = #events
+        if created > 0 then ev("created", { count = created, classes = createdBy }) end
+        if removed > 0 then ev("removed", { count = removed, classes = removedBy }) end
+        local nums = { tickRate, cpuFrac, #plys, lastScan.total, lastScan.props }
+        if ship("dbg_sv", nums, json.encode(state), json.encode(events)) then
+            events, created, removed, createdBy, removedBy, dmgTotal = {}, 0, 0, {}, {}, 0
+        else
+            while #events > n0 do table.remove(events) end   -- counts keep growing; re-summarised next time
+        end
+    end)
+
+    timer.create("dbg_world", CFG.worldEvery, 0, startScan)
+    return
+end
+
+---------------------------------------------------------------------- client: owner writes files
+if player() ~= owner() then return end
+local me = player()
+local session = os.date("%Y%m%d_%H%M%S")
+local map = game.getMap()
+local ext = ".json"
+local canWrite, writeErr = true, nil
+local writes, bytes, lastFile = 0, 0, "-"
+-- history rows and events are kept as JSON strings, encoded once, so file writes are just concatenation
+local history, events = {}, {}
+local function newHeat() return { deaths = {}, spawns = {}, damage = {}, npcDeaths = {} } end
+local heat = newHeat()
+local marksAll = {}                  -- [map][label] = mark
+local svRaw, svNums = "null", { 0, 0, 0, 0, 0 }
+local worldRaw = "null"
+local eventsDirty, heatDirty = false, false
+local frames, ftSum, ftMax, ftMin = 0, 0, 0, 1e9
+local unfocused, wasFocused = 0, true  -- frames while alt-tabbed (GMod caps fps then); focus last sample
+local fps, fpsMin, fpsMax, ftAvgMs, ftMaxMs = 0, 0, 0, 0, 0
+local lastFpsEvent = -1e9
+local showHud = CFG.hud
+local sampleN = 0
+local hudFont = render.createFont("Roboto Mono", 16, 500, true)
+local t0 = timer.curtime()
+
+local function enc(t) return json.encode(t, CFG.pretty) end
+
+-- Write one file, falling back to .txt once if this server refuses .json
+local function write(name, str)
+    if not canWrite then return false end
+    local ok, err = pcall(file.write, CFG.dir .. "/" .. name .. ext, str)
+    if not ok and ext == ".json" then
+        ext = ".txt"
+        ok, err = pcall(file.write, CFG.dir .. "/" .. name .. ext, str)
+    end
+    if not ok then canWrite, writeErr = false, tostring(err) return false end
+    writes, bytes, lastFile = writes + 1, bytes + #str, name .. ext
+    return true
+end
+
+pcall(file.createDir, CFG.dir)
+pcall(file.createDir, CFG.dir .. "/sessions")
+
+-- Marks persist between sessions in marks.json (all maps)
+do
+    local ok, raw = pcall(file.read, CFG.dir .. "/marks.json")
+    if ok and raw then
+        local ok2, t = pcall(json.decode, raw, true)  -- true: keep mark names like "1" as strings
+        if ok2 and type(t) == "table" and type(t.maps) == "table" then marksAll = t.maps end
+    end
+end
+local function marksHere()
+    marksAll[map] = marksAll[map] or {}
+    return marksAll[map]
+end
+local function saveMarks() write("marks", enc({ schema = SCHEMA, maps = marksAll })) end
+
+local function push(list, item, cap)
+    list[#list + 1] = item
+    while #list > cap do table.remove(list, 1) end
+end
+
+local function addEvent(e)
+    push(events, enc(e), CFG.eventsLen)
+    eventsDirty = true
+    local k = e.kind
+    if k == "death" then push(heat.deaths, { e.pos, e.t, e.ply, e.by }, CFG.heatLen) heatDirty = true
+    elseif k == "spawn" then push(heat.spawns, { e.pos, e.t, e.ply }, CFG.heatLen) heatDirty = true
+    elseif k == "damage" then push(heat.damage, { e.pos, e.t, e.amount, e.target }, CFG.heatLen) heatDirty = true
+    elseif k == "npc_killed" then push(heat.npcDeaths, { e.pos, e.t, e.npc, e.by }, CFG.heatLen) heatDirty = true
+    elseif k == "mark" then marksHere()[e.label] = e saveMarks()
+    elseif k == "unmark" then marksHere()[e.label] = nil saveMarks()
+    elseif k == "marks_clear" then marksAll[map] = {} saveMarks()
+    elseif k == "hud_toggle" then showHud = not showHud
+    elseif k == "reset" then history, events, heat = {}, { enc(e) }, newHeat() heatDirty = true
+    end
+end
+
+net.receive("dbg_sv", function()
+    for i = 1, 5 do svNums[i] = net.readFloat() end
+    local packed = net.readBool()
+    local z = net.readData(net.readUInt(16))
+    local x = net.readData(net.readUInt(16))
+    svRaw = packed and (bit.decompress(z) or "null") or z
+    local ok, list = pcall(json.decode, x)
+    if ok and type(list) == "table" then for _, e in ipairs(list) do addEvent(e) end end
+end)
+
+local function writeWorld()
+    write("world", '{"schema":' .. SCHEMA .. ',"session":"' .. session .. '","server":' .. worldRaw ..
+        ',"heat":' .. enc(heat) .. ',"marks":' .. enc(marksHere()) .. '}')
+    heatDirty = false
+end
+
+net.receive("dbg_world", function()
+    if not net.canReadStream() then return end   -- previous scan still arriving; the next one comes in 15 s
+    net.readStream(function(data)
+        if data then worldRaw = data writeWorld() end
+    end)
+end)
+
+-- Frame timing for fps stats (frames while the game is unfocused are counted apart, not in the stats)
+hook.add("think", "dbg_frames", function()
+    if not game.hasFocus() then unfocused = unfocused + 1 return end
+    local ft = timer.frametime()
+    frames, ftSum = frames + 1, ftSum + ft
+    if ft > ftMax then ftMax = ft end
+    if ft < ftMin then ftMin = ft end
+end)
+
+local HIST_FIELDS = { "t", "fps", "fpsMin", "frametimeMax_ms", "clientCpuFrac", "serverTickrate", "serverChipCpuFrac", "players", "entities", "props", "focused" }
+
+local HIST_HEAD = nil
+local function historyJson()
+    HIST_HEAD = HIST_HEAD or ('{"schema":' .. SCHEMA .. ',"session":"' .. session .. '","map":"' .. map ..
+        '","interval":' .. CFG.liveEvery .. ',"fields":' .. enc(HIST_FIELDS) .. ',"samples":[')
+    return HIST_HEAD .. table.concat(history, ",") .. "]}"
+end
+local function eventsJson()
+    return '{"schema":' .. SCHEMA .. ',"session":"' .. session .. '","events":[' .. table.concat(events, ",") .. "]}"
+end
+
+local function archive()
+    write("sessions/" .. session, '{"schema":' .. SCHEMA .. ',"session":"' .. session .. '","map":"' .. map ..
+        '","history":' .. historyJson() .. ',"events":[' .. table.concat(events, ",") .. '],"world":' .. worldRaw .. ',"heat":' .. enc(heat) .. '}')
+end
+
+timer.create("dbg_live", CFG.liveEvery, 0, function()
+    sampleN = sampleN + 1
+    local t = r2(timer.curtime() - t0)
+    local focused = unfocused == 0
+    if frames == 0 then
+        fps, fpsMin, fpsMax, ftAvgMs, ftMaxMs = 0, 0, 0, 0, 0
+    else
+        fps = r1(frames / ftSum)
+        fpsMin, fpsMax = r1(1 / math.max(ftMax, 1e-4)), r1(1 / math.max(ftMin, 1e-4))
+        ftAvgMs, ftMaxMs = r2(ftSum / frames * 1000), r2(ftMax * 1000)
+    end
+    frames, ftSum, ftMax, ftMin, unfocused = 0, 0, 0, 1e9, 0
+    -- only a real drop if focused this whole second and the last (refocusing causes one long frame)
+    local steady = focused and wasFocused
+    wasFocused = focused
+    if steady and fpsMin < CFG.fpsDropBelow and fps > 0 and t - lastFpsEvent > 10 then
+        lastFpsEvent = t
+        addEvent({ kind = "fps_drop", t = r2(timer.curtime()), fpsMin = fpsMin, fps = fps, pos = vec(me:getPos()) })
+    end
+    local cpuFrac = cpuAverage() / cpuMax()
+
+    local tr = me:getEyeTrace()
+    local aim = { pos = vec(tr.HitPos), normal = vec(tr.HitNormal), dist = r1(tr.HitPos:getDistance(me:getShootPos())),
+        world = tr.HitWorld and true or false }
+    if isValid(tr.Entity) and not tr.HitWorld then aim.entity = entInfo(tr.Entity) end
+    local gw, gh = render.getGameResolution()
+    local client = {
+        focused = focused, fps = fps, fpsMin = fpsMin, fpsMax = fpsMax, frametimeAvg_ms = ftAvgMs, frametimeMax_ms = ftMaxMs,
+        resolution = { gw, gh }, cpuFrac = r2(cpuFrac), cpuAvg_us = r1(cpuAverage() * 1e6), luaRam_kb = r1(ramUsed()),
+        netBytesLeft = net.getBytesLeft(), pos = vec(me:getPos()), eye = ang(me:getEyeAngles()),
+        speed = r1(me:getVelocity():getLength()), aim = aim,
+    }
+    push(history, enc({ t, fps, fpsMin, ftMaxMs, r2(cpuFrac), r1(svNums[1]), r2(svNums[2]), svNums[3], svNums[4], svNums[5], focused and 1 or 0 }), CFG.historyLen)
+
+    local recent = "[" .. table.concat(events, ",", math.max(1, #events - 19), #events) .. "]"
+    write("live", '{"schema":' .. SCHEMA .. ',"session":"' .. session .. '","t":' .. t .. ',"date":"' ..
+        os.date("%Y-%m-%d %H:%M:%S") .. '","map":"' .. map .. '","client":' .. enc(client) ..
+        ',"server":' .. svRaw .. ',"recentEvents":' .. recent .. ',"files":{"writes":' .. writes ..
+        ',"bytes":' .. bytes .. ',"ext":"' .. ext .. '"}}')
+
+    if sampleN % CFG.historyEvery == 0 then write("history", historyJson()) end
+    if eventsDirty and sampleN % 2 == 0 then write("events", eventsJson()) eventsDirty = false end
+    if heatDirty and sampleN % 5 == 0 then writeWorld() end
+    if sampleN % CFG.archiveEvery == 0 then archive() end
+end)
+
+hook.add("removed", "dbg_final", function()
+    write("history", historyJson())
+    write("events", eventsJson())
+    archive()
+end)
+
+-- Small overlay: status plus mark labels in the world
+hook.add("drawhud", "dbg_hud", function()
+    if not showHud then return end
+    local x, y = CFG.hudX, CFG.hudY
+    render.setColor(Color(10, 12, 18, 200))
+    render.drawRect(x - 8, y - 6, 330, 92)
+    render.setFont(hudFont)
+    render.setColor(Color(120, 200, 255))
+    render.drawSimpleText(x, y, "SF DEBUG  " .. session)
+    render.setColor(Color(230, 230, 235))
+    render.drawSimpleText(x, y + 18, string.format("fps %d (min %d)  cl cpu %d%%", math.floor(fps), math.floor(fpsMin), math.floor(cpuAverage() / cpuMax() * 100)))
+    render.drawSimpleText(x, y + 36, string.format("sv tick %d/%d  players %d  ents %d", math.floor(svNums[1] + 0.5), math.floor(1 / game.getTickInterval() + 0.5), math.floor(svNums[3]), math.floor(svNums[4])))
+    if canWrite then
+        render.setColor(Color(120, 230, 140))
+        render.drawSimpleText(x, y + 54, string.format("files %d writes  %d KB  %s", writes, math.floor(bytes / 1024), lastFile))
+    else
+        render.setColor(Color(255, 110, 90))
+        render.drawSimpleText(x, y + 54, "WRITE FAILED: " .. string.sub(writeErr or "?", 1, 34))
+    end
+    local here = marksHere()
+    local eye = me:getPos()
+    render.setColor(Color(255, 210, 90))
+    for label, m in pairs(here) do
+        local p = Vector(m.pos[1], m.pos[2], m.pos[3])
+        if p:getDistance(eye) < CFG.markDrawDist then
+            local s = p:toScreen()
+            if s.visible then render.drawSimpleText(s.x, s.y, "+ " .. label, 1, 1) end
+        end
+    end
+end)

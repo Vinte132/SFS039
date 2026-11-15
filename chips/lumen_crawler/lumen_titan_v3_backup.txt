@@ -1,0 +1,1546 @@
+--@name Lumen Titan - Walking Mobile Base
+--@author v
+--@shared
+
+--[[
+    LUMEN TITAN
+    The Lumen Crawler grown into an SD-6 class walker: a low, wide pearl shell
+    (9.3 x 6.0 x 3.9 m) on six arched legs that rise above it, a big front lens with
+    two small lenses under it, dark viewports and an armoured underbody.
+    Inside is a real cabin built from props (5.4 x 3.6 m floor, 1.75 m headroom).
+
+    CABIN (front to back)
+      1. COMMAND COCKPIT   two seats (left = pilot), console, wall screens
+      2. CREW LOUNGE       bench seating for 6 along both walls, holo-table, warm ambient light
+      3. UTILITY           equipment rack, power unit, workbench, sliding bulkhead door
+      Rear hatch: opens into a ramp when the Titan is parked (unmanned on level ground).
+
+    BOARDING
+      Walk up the rear ramp and sit in the LEFT cockpit seat (the owner only).
+      Anyone can take the right cockpit seat or one of the 6 bench seats and ride along.
+      !mech      sit in the pilot seat from anywhere (needs admin on most servers)
+      !mech recall   bring the Titan to where you look
+      Sit before it moves: standing players are not carried.
+
+    CONTROLS (pilot)
+      Mouse        orbit camera / aim the eye     W A S D   move (relative to camera)
+      Shift        sprint                          Ctrl      crouch / sneak
+      Space        hold to charge, release to leap R         wall-climb on / off
+      Mouse2+Space pounce: leap where you aim and grab the wall or ceiling you hit
+      F            eye floodlight                  G         camera: orbit / eye / cockpit
+      Mouse1       scan pulse (marks players and NPCs)        Mouse2  zoom
+
+    HOW IT WORKS
+      * The owner's client runs the movement and streams snapshots (as the Crawler).
+      * The server moves one anchor prop and every cabin prop to the body pose at
+        about 33 Hz, interpolated between snapshots. All clients then see the cabin
+        through normal entity interpolation, and draw the hologram shell and legs
+        on the anchor, so shell, cabin and seats stay together for everyone.
+      * Props are spawned at the server's prop rate (about 4 per second, 36 props).
+]]
+
+local OWNER, CHIP = owner(), chip()
+local CFG = {
+    standH = 150,         -- body centre height above the surface
+    crouchH = 122,
+    restH = 100,          -- unmanned / parked: belly near the ground, ramp reaches the floor
+    walkSpeed = 300,
+    sprintSpeed = 620,
+    crouchSpeed = 140,
+    accel = 1300,
+    airAccel = 300,
+    gravity = 600,
+    jumpMin = 380,
+    jumpMax = 820,
+    pounceK = 1.3,        -- aimed pounce (Mouse2 + Space): launch speed x this, along the camera
+    stepWalk = 85,        -- how far a foot may lag behind before it steps
+    stepSprint = 135,
+    camDist = 860,
+    camZoom = 400,
+    camHeight = 170,
+    eyeR = 40, eyeG = 150, eyeB = 255,
+    sounds = true,
+    lights = true,        -- cabin lights (dynamic lights near the Titan)
+    hatchSpeed = 110,     -- degrees per second
+    doorRange = 80,       -- a player this close opens the sliding bulkhead
+    serverHz = 33,        -- cabin prop updates per second while moving
+}
+
+local msqrt, mabs, mmin, mmax, msin, mcos, matan2, mexp, mpi, mfloor = math.sqrt, math.abs, math.min, math.max, math.sin, math.cos, math.atan2, math.exp, math.pi, math.floor
+local mclamp, mrand = math.clamp, math.rand
+local DEG = 180 / mpi
+local curtime = timer.curtime
+
+-- ============================================================================
+-- shared: helpers, the snapshot, the cabin size
+-- ============================================================================
+local function norm(x, y, z)
+    local l = msqrt(x * x + y * y + z * z)
+    if l < 1e-9 then return 0, 0, 1 end
+    return x / l, y / l, z / l
+end
+local function cross(ax, ay, az, bx, by, bz) return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx end
+-- Source euler angles from a forward and an up direction (up need not be exactly orthogonal)
+local function basisAngle(fx, fy, fz, ux, uy, uz, ang)
+    local d = fx * ux + fy * uy + fz * uz
+    ux, uy, uz = norm(ux - fx * d, uy - fy * d, uz - fz * d)
+    local lx, ly, lz = uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx
+    local xy = msqrt(fx * fx + fy * fy)
+    if xy > 0.001 then
+        ang.p, ang.y, ang.r = matan2(-fz, xy) * DEG, matan2(fy, fx) * DEG, matan2(lz, uz) * DEG
+    else
+        ang.p, ang.y, ang.r = matan2(-fz, xy) * DEG, matan2(-lx, ly) * DEG, 0
+    end
+    return ang
+end
+local function smoothK(rate, dt) return 1 - mexp(-rate * dt) end
+
+-- cabin box in the body frame (x forward, y left, z up; origin = body centre)
+local CAB = { floor = -42, ceil = 50, x0 = -145, x1 = 145, y = 96 }
+-- models the cabin uses: client traces ignore the owner's props with these models
+local MECHMDL = {}
+for _, m in ipairs({ "models/hunter/plates/plate4x6.mdl", "models/hunter/plates/plate3x6.mdl", "models/hunter/plates/plate2x6.mdl",
+    "models/hunter/plates/plate2x4.mdl", "models/hunter/plates/plate2x2.mdl", "models/hunter/plates/plate1x2.mdl",
+    "models/hunter/plates/plate05x2.mdl", "models/hunter/plates/plate025x6.mdl", "models/hunter/blocks/cube025x025x025.mdl",
+    "models/nova/airboat_seat.mdl", "models/props_combine/combine_intmonitor001.mdl", "models/props_lab/monitor01a.mdl",
+    "models/props_interiors/furniture_couch01a.mdl", "models/props_interiors/furniture_couch02a.mdl", "models/props_lab/reciever_cart.mdl",
+    "models/props_lab/powerbox01a.mdl", "models/props_c17/furnituretable001a.mdl", "models/props_lab/partsbin01.mdl" }) do MECHMDL[m] = true end
+
+local function q16(v) return mclamp(mfloor(v * 32000 + 0.5), -32767, 32767) end
+local function writeState(S)
+    net.writeFloat(S.t)
+    net.writeFloat(S.px) net.writeFloat(S.py) net.writeFloat(S.pz)
+    net.writeInt(q16(S.ux), 16) net.writeInt(q16(S.uy), 16) net.writeInt(q16(S.uz), 16)
+    net.writeInt(q16(S.fx), 16) net.writeInt(q16(S.fy), 16) net.writeInt(q16(S.fz), 16)
+    net.writeInt(mclamp(mfloor(S.vx), -32767, 32767), 16)
+    net.writeInt(mclamp(mfloor(S.vy), -32767, 32767), 16)
+    net.writeInt(mclamp(mfloor(S.vz), -32767, 32767), 16)
+    net.writeInt(mclamp(mfloor(S.lookY * 100), -32767, 32767), 16)
+    net.writeInt(mclamp(mfloor(S.lookP * 100), -32767, 32767), 16)
+    net.writeUInt(mclamp(mfloor(S.charge * 255), 0, 255), 8)
+    net.writeBool(S.air) net.writeBool(S.crouch) net.writeBool(S.sprint) net.writeBool(S.drive)
+    net.writeBool(S.light) net.writeBool(S.climb)
+end
+local function readState()
+    local S = {}
+    S.t = net.readFloat()
+    S.px, S.py, S.pz = net.readFloat(), net.readFloat(), net.readFloat()
+    S.ux, S.uy, S.uz = net.readInt(16) / 32000, net.readInt(16) / 32000, net.readInt(16) / 32000
+    S.fx, S.fy, S.fz = net.readInt(16) / 32000, net.readInt(16) / 32000, net.readInt(16) / 32000
+    S.vx, S.vy, S.vz = net.readInt(16), net.readInt(16), net.readInt(16)
+    S.lookY, S.lookP = net.readInt(16) / 100, net.readInt(16) / 100
+    S.charge = net.readUInt(8) / 255
+    S.air, S.crouch, S.sprint, S.drive = net.readBool(), net.readBool(), net.readBool(), net.readBool()
+    S.light, S.climb = net.readBool(), net.readBool()
+    return S
+end
+
+-- ============================================================================
+-- SERVER: cabin props, seats, boarding, hatch and door, following the body
+-- ============================================================================
+if SERVER then
+    local FL, CE = CAB.floor, CAB.ceil
+    local function A(fx, fy, fz, ux, uy, uz) return basisAngle(fx, fy, fz, ux, uy, uz, Angle(0, 0, 0)) end
+    local UP = { 0, 0, 1 }
+    local function face(fx, fy) return A(fx, fy, 0, 0, 0, 1) end              -- furniture facing (fx, fy)
+    local function seatFace(fx, fy) return A(fy, -fx, 0, 0, 0, 1) end         -- seats: the rider looks along local +y
+    local P = "models/hunter/plates/"
+    local C_WALL, C_FLOOR, C_TRIM = Color(226, 230, 236), Color(150, 156, 166), Color(255, 196, 128)
+    -- every cabin prop: model, local position, local angle, look; kind marks the special ones
+    local SPEC = {
+        { m = "models/hunter/blocks/cube025x025x025.mdl", p = { 0, 0, 0 }, a = face(1, 0), kind = "anchor", hide = true, nocol = true },
+        -- floor 285 x 190, ceiling, side walls leaning 15 degrees inward to follow the shell
+        { m = P .. "plate4x6.mdl", p = { 0, 0, FL - 1.75 }, a = A(0, 1, 0, 0, 0, 1), mat = "phoenix_storms/pack2/train_floor", col = C_FLOOR },
+        { m = P .. "plate3x6.mdl", p = { 0, 0, CE + 1.75 }, a = A(0, 1, 0, 0, 0, 1), mat = "phoenix_storms/pack2/interior_top", col = C_WALL },
+        { m = P .. "plate2x6.mdl", p = { 0, 82.5, 4 }, a = A(0, -0.2588, 0.9659, 0, -0.9659, -0.2588), mat = "phoenix_storms/pack2/interior_sides", col = C_WALL },
+        { m = P .. "plate2x6.mdl", p = { 0, -82.5, 4 }, a = A(0, 0.2588, 0.9659, 0, 0.9659, -0.2588), mat = "phoenix_storms/pack2/interior_sides", col = C_WALL },
+        { m = P .. "plate2x4.mdl", p = { 144.5, 0, 4 }, a = A(0, 0, 1, -1, 0, 0), mat = "phoenix_storms/pack2/panel", col = C_WALL },
+        { m = P .. "plate1x2.mdl", p = { -144.5, 71.5, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "phoenix_storms/pack2/panel", col = C_WALL },
+        { m = P .. "plate1x2.mdl", p = { -144.5, -71.5, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "phoenix_storms/pack2/panel", col = C_WALL },
+        { m = P .. "plate2x2.mdl", kind = "hatch", mat = "phoenix_storms/pack2/train_floor", col = Color(205, 210, 218) },
+        -- bulkheads: cockpit arch posts, utility wall with a sliding door
+        { m = P .. "plate05x2.mdl", p = { 80, 78, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "models/shiny", col = Color(190, 196, 206) },
+        { m = P .. "plate05x2.mdl", p = { 80, -78, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "models/shiny", col = Color(190, 196, 206) },
+        { m = P .. "plate2x2.mdl", p = { -60, 71.7, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "phoenix_storms/pack2/panel", col = C_WALL },
+        { m = P .. "plate2x2.mdl", p = { -60, -71.7, 4 }, a = A(0, 1, 0, 1, 0, 0), mat = "phoenix_storms/pack2/panel", col = C_WALL },
+        { m = P .. "plate1x2.mdl", kind = "door", mat = "phoenix_storms/pack2/metalbox2", col = Color(170, 178, 190) },
+        -- ambient light strips under the ceiling edges
+        { m = P .. "plate025x6.mdl", p = { 0, 58, CE - 2 }, a = A(0, 1, 0, 0, 0, 1), mat = "models/debug/debugwhite", col = C_TRIM, nocol = true },
+        { m = P .. "plate025x6.mdl", p = { 0, -58, CE - 2 }, a = A(0, 1, 0, 0, 0, 1), mat = "models/debug/debugwhite", col = C_TRIM, nocol = true },
+        -- 1. command cockpit: pilot (left) and co-pilot seats, console, wall screens
+        { m = "models/nova/airboat_seat.mdl", p = { 108, 30, FL + 0.8 }, a = seatFace(1, 0), kind = "pilot", seat = true },
+        { m = "models/nova/airboat_seat.mdl", p = { 108, -30, FL + 0.8 }, a = seatFace(1, 0), seat = true },
+        { m = "models/props_combine/combine_intmonitor001.mdl", p = { 132, 0, FL }, a = face(-1, 0) },
+        { m = "models/props_lab/monitor01a.mdl", p = { 126, 70, 8 }, a = face(-0.5, -0.87) },
+        { m = "models/props_lab/monitor01a.mdl", p = { 126, -70, 8 }, a = face(-0.5, 0.87) },
+        -- 2. crew lounge: a long and a short bench on each wall facing the holo-table, 6 seats
+        { m = "models/props_interiors/furniture_couch01a.mdl", p = { 40, 61, FL + 21.6 }, a = face(0, -1) },
+        { m = "models/props_interiors/furniture_couch02a.mdl", p = { -23, 61, FL + 21.8 }, a = face(0, -1) },
+        { m = "models/props_interiors/furniture_couch01a.mdl", p = { 40, -61, FL + 21.6 }, a = face(0, 1) },
+        { m = "models/props_interiors/furniture_couch02a.mdl", p = { -23, -61, FL + 21.8 }, a = face(0, 1) },
+        { m = "models/nova/airboat_seat.mdl", p = { 22, 57, FL + 8 }, a = seatFace(0, -1), seat = true, hide = true },
+        { m = "models/nova/airboat_seat.mdl", p = { 58, 57, FL + 8 }, a = seatFace(0, -1), seat = true, hide = true },
+        { m = "models/nova/airboat_seat.mdl", p = { -23, 57, FL + 8 }, a = seatFace(0, -1), seat = true, hide = true },
+        { m = "models/nova/airboat_seat.mdl", p = { 22, -57, FL + 8 }, a = seatFace(0, 1), seat = true, hide = true },
+        { m = "models/nova/airboat_seat.mdl", p = { 58, -57, FL + 8 }, a = seatFace(0, 1), seat = true, hide = true },
+        { m = "models/nova/airboat_seat.mdl", p = { -23, -57, FL + 8 }, a = seatFace(0, 1), seat = true, hide = true },
+        -- 3. utility: equipment rack and power unit on the left, workbench with monitor and parts bin on the right
+        { m = "models/props_lab/reciever_cart.mdl", p = { -120, 59, FL + 35.5 }, a = face(0, -1) },
+        { m = "models/props_lab/powerbox01a.mdl", p = { -84, 66, FL + 25.5 }, a = face(0, -1) },
+        { m = "models/props_c17/furnituretable001a.mdl", p = { -100, -55, FL + 18.2 }, a = face(0, 1) },
+        { m = "models/props_lab/monitor01a.mdl", p = { -104, -60, FL + 37 + 13.1 }, a = face(0, 1) },
+        { m = "models/props_lab/partsbin01.mdl", p = { -86, -52, FL + 37 + 13.4 }, a = face(0, 1) },
+    }
+    -- moving parts: a wide hatch hinged at the floor's rear edge, the door sliding behind the left panel
+    local HATCH = { a = 0, target = 0, item = nil }
+    local HATCH_OPEN = 90 + math.asin(mmin(1, (CFG.restH + FL) / 95.4)) * DEG   -- far edge touches the ground when parked
+    local DOOR = { y = 0, target = 0, item = nil }
+    local function hatchLocal(it)
+        local a = HATCH.a / DEG
+        local dx, dz = -msin(a), mcos(a)
+        -- plate2x2: local x (95.4) across, local y (95.4) away from the hinge; the centre is half way along
+        it.lp = Vector(-145.5 + dx * 47.7, 0, FL + dz * 47.7)
+        it.la = A(0, 1, 0, mcos(a), 0, msin(a))
+    end
+    local function doorLocal(it)
+        it.lp = Vector(-63, DOOR.y, 4)
+        it.la = A(0, 1, 0, 1, 0, 0)
+    end
+    for _, it in ipairs(SPEC) do
+        if it.p then it.lp = Vector(it.p[1], it.p[2], it.p[3]) it.la = it.a end
+        if it.kind == "hatch" then HATCH.item = it hatchLocal(it) end
+        if it.kind == "door" then DOOR.item = it doorLocal(it) end
+    end
+
+    -- ---- clients that can receive net --------------------------------------------
+    local ready, readyList = {}, {}
+    local function rebuildReady()
+        readyList = {}
+        for p in pairs(ready) do if isValid(p) then readyList[#readyList + 1] = p else ready[p] = nil end end
+    end
+    local others, othersT = {}, 0
+    local function getOthers()
+        local t = curtime()
+        if t > othersT then
+            othersT = t + 2
+            others = {}
+            for _, p in ipairs(readyList) do if p ~= OWNER and isValid(p) then others[#others + 1] = p end end
+        end
+        return others
+    end
+
+    -- ---- body pose: snapshots in, interpolated pose out ------------------------
+    local SNAPS, last = {}, nil
+    local POSEV, POSEA = Vector(0, 0, 0), Angle(0, 0, 0)
+    local function poseAt(t)
+        local n = #SNAPS
+        if n == 0 then return false end
+        local a, b = SNAPS[1], nil
+        for i = 1, n - 1 do
+            if SNAPS[i].ta <= t and SNAPS[i + 1].ta >= t then a, b = SNAPS[i], SNAPS[i + 1] break end
+        end
+        local S, px, py, pz, ux, uy, uz, fx, fy, fz
+        if b then
+            local k = mclamp((t - a.ta) / mmax(b.ta - a.ta, 1e-3), 0, 1)
+            local A1, B1 = a.S, b.S
+            px, py, pz = A1.px + (B1.px - A1.px) * k, A1.py + (B1.py - A1.py) * k, A1.pz + (B1.pz - A1.pz) * k
+            ux, uy, uz = norm(A1.ux + (B1.ux - A1.ux) * k, A1.uy + (B1.uy - A1.uy) * k, A1.uz + (B1.uz - A1.uz) * k)
+            fx, fy, fz = norm(A1.fx + (B1.fx - A1.fx) * k, A1.fy + (B1.fy - A1.fy) * k, A1.fz + (B1.fz - A1.fz) * k)
+        else
+            local s = SNAPS[n]
+            if t < SNAPS[1].ta then s = SNAPS[1] end
+            S = s.S
+            local e = mclamp(t - s.ta, 0, 0.15)                                    -- short extrapolation
+            px, py, pz = S.px + S.vx * e, S.py + S.vy * e, S.pz + S.vz * e
+            ux, uy, uz, fx, fy, fz = S.ux, S.uy, S.uz, S.fx, S.fy, S.fz
+        end
+        POSEV.x, POSEV.y, POSEV.z = px, py, pz
+        basisAngle(fx, fy, fz, ux, uy, uz, POSEA)
+        return true
+    end
+
+    -- ---- props ----------------------------------------------------------------
+    local BUILT, ANCHOR, PILOT = {}, nil, nil
+    local buildI, buildFails, skipped = 1, 0, {}
+    local function sendProps(target)
+        if not ANCHOR or #target == 0 then return end
+        net.start("mech_props")
+        net.writeEntity(ANCHOR)
+        net.writeEntity(PILOT or ANCHOR)
+        net.writeUInt(#BUILT, 8)
+        for _, it in ipairs(BUILT) do net.writeEntity(it.e) end
+        net.send(target)
+    end
+    local function place(it)
+        local e = it.e
+        if not (e and isValid(e)) then return end
+        local wp, wa = localToWorld(it.lp, it.la, POSEV, POSEA)
+        e:setPos(wp)
+        e:setAngles(wa)
+    end
+    local function spawnOne(it)
+        local wp, wa = localToWorld(it.lp, it.la, POSEV, POSEA)
+        local ok, e
+        if it.seat then ok, e = pcall(prop.createSeat, wp, wa, it.m, true)
+        else ok, e = pcall(prop.create, wp, wa, it.m, true) end
+        if not ok or not e then return false, e end
+        if it.mat then pcall(e.setMaterial, e, it.mat) end
+        if it.col then pcall(e.setColor, e, it.col) end
+        if it.hide then
+            pcall(e.setColor, e, Color(255, 255, 255, 0))
+            pcall(e.setRenderMode, e, RENDERMODE.TRANSALPHA)
+            pcall(e.setDrawShadow, e, false)
+        end
+        if it.nocol then pcall(e.setNocollideAll, e, true) end
+        it.e = e
+        BUILT[#BUILT + 1] = it
+        if it.kind == "anchor" then ANCHOR = e end
+        if it.kind == "pilot" then PILOT = e end
+        return true
+    end
+    local function buildTick()
+        if buildI > #SPEC then return end
+        if #SNAPS == 0 then timer.simple(0.3, buildTick) return end          -- wait for the first pose
+        poseAt(curtime())
+        local n = 0
+        while buildI <= #SPEC and n < 2 and prop.canSpawn() do
+            local it = SPEC[buildI]
+            local ok, err = spawnOne(it)
+            if ok then buildI, buildFails = buildI + 1, 0
+            else
+                buildFails = buildFails + 1
+                if buildFails >= 3 then
+                    skipped[#skipped + 1] = it.m .. " (" .. tostring(err) .. ")"
+                    buildI, buildFails = buildI + 1, 0
+                end
+                break
+            end
+            n = n + 1
+        end
+        if buildI > #SPEC then
+            if #skipped > 0 then print("[Lumen Titan] could not spawn " .. #skipped .. " cabin props: " .. table.concat(skipped, "; ")) end
+            timer.simple(0.3, function() rebuildReady() sendProps(readyList) end)
+        else
+            if n > 0 and buildI % 6 == 0 then timer.simple(0.3, function() rebuildReady() sendProps(readyList) end) end
+            timer.simple(0.26, buildTick)
+        end
+    end
+    timer.simple(0.5, buildTick)
+
+    -- ---- boarding ---------------------------------------------------------------
+    local driving = false
+    local function setDriving(on)
+        driving = on
+        rebuildReady()
+        if #readyList > 0 then net.start("mech_drive") net.writeBool(on) net.send(readyList) end
+    end
+    hook.add("ClientInitialized", "mech_init", function(ply)
+        ready[ply] = true
+        rebuildReady()
+        othersT = 0
+        timer.simple(0.4, function()
+            if not isValid(ply) then return end
+            sendProps({ ply })
+            net.start("mech_drive") net.writeBool(driving) net.send(ply)
+            if last and ply ~= OWNER then net.start("mech_st") writeState(last) net.send(ply) end
+        end)
+    end)
+    hook.add("PlayerEnteredVehicle", "mech_enter", function(ply, veh)
+        if not PILOT or veh ~= PILOT then return end
+        if ply ~= OWNER then pcall(veh.ejectDriver, veh) return end
+        pcall(enableHud, ply, true)
+        setDriving(true)
+    end)
+    hook.add("PlayerLeaveVehicle", "mech_leave", function(ply, veh)
+        if PILOT and veh == PILOT and ply == OWNER then setDriving(false) end
+    end)
+    hook.add("PlayerSay", "mech_chat", function(ply, text)
+        if ply ~= OWNER then return end
+        local cmd = string.lower(string.trim(text))
+        if cmd == "!mech" then
+            if PILOT and isValid(PILOT) and not driving then
+                local ok, err = pcall(OWNER.enterVehicle, OWNER, PILOT)
+                if not ok then
+                    local msg = tostring(err)
+                    local cut = string.find(msg, "Permission ", 1, true)        -- plain find: no pattern limits
+                    if cut then msg = string.sub(msg, cut) end
+                    print("[Lumen Titan] !mech is blocked on this server (" .. msg .. "). Walk up the rear ramp and sit in the left cockpit seat.")
+                end
+            elseif not PILOT then
+                print("[Lumen Titan] the cabin is still being built (" .. #BUILT .. "/" .. #SPEC .. " props).")
+            end
+            return ""
+        elseif cmd == "!mech recall" or cmd == "!mechhere" then
+            local eye = OWNER:getShootPos()
+            local tr = trace.line(eye, eye + OWNER:getAimVector() * 4000, { OWNER }, MASK.SOLID)
+            if tr.Hit then
+                net.start("mech_recall") net.writeVector(tr.HitPos) net.writeVector(tr.HitNormal) net.send(OWNER)
+            end
+            return ""
+        end
+    end)
+
+    -- ---- snapshots in, relayed out --------------------------------------------
+    net.receive("mech_st", function(_, ply)
+        if ply ~= OWNER then return end
+        local S = readState()
+        last = S
+        SNAPS[#SNAPS + 1] = { ta = curtime(), S = S }
+        if #SNAPS > 8 then table.remove(SNAPS, 1) end
+        local t = getOthers()
+        if #t > 0 then net.start("mech_st") writeState(S) net.send(t, true) end
+    end)
+
+    -- ---- follow: move the cabin with the body; hatch and door ------------------
+    local FOLLOW = { next = 0, lp = Vector(0, 0, 0), la = Angle(0, 0, 0), have = false, doorT = 0, parkT = nil }
+    local function moved()
+        local lp, la = FOLLOW.lp, FOLLOW.la
+        local d = (POSEV.x - lp.x) ^ 2 + (POSEV.y - lp.y) ^ 2 + (POSEV.z - lp.z) ^ 2
+        local da = mabs(POSEA.p - la.p) + mabs(POSEA.y - la.y) + mabs(POSEA.r - la.r)
+        if not FOLLOW.have or d > 0.0025 or da > 0.01 then
+            lp.x, lp.y, lp.z, la.p, la.y, la.r, FOLLOW.have = POSEV.x, POSEV.y, POSEV.z, POSEA.p, POSEA.y, POSEA.r, true
+            return true
+        end
+        return false
+    end
+    hook.add("think", "mech_follow", function()
+        local t = curtime()
+        if t < FOLLOW.next or not ANCHOR then return end
+        local dt = t - (FOLLOW.lastT or t)
+        FOLLOW.lastT = t
+        FOLLOW.next = t + 1 / CFG.serverHz
+        if not poseAt(t - 0.08) then return end
+        -- parked: unmanned, on level ground and still for a second -> hatch opens into a ramp
+        local S = last
+        local still = S and not S.drive and not S.air and S.uz > 0.85 and (S.vx * S.vx + S.vy * S.vy + S.vz * S.vz) < 100
+        if still then FOLLOW.parkT = FOLLOW.parkT or t else FOLLOW.parkT = nil end
+        HATCH.target = (FOLLOW.parkT and t - FOLLOW.parkT > 1) and HATCH_OPEN or 0
+        -- the sliding door opens for anyone near it
+        if t > FOLLOW.doorT and DOOR.item and DOOR.item.e and isValid(DOOR.item.e) then
+            FOLLOW.doorT = t + 0.25
+            local dp = DOOR.item.e:getPos()
+            local open = false
+            for _, p in ipairs(find.allPlayers()) do
+                if isValid(p) and p:getPos():getDistanceSqr(dp) < (CFG.doorRange + 40) ^ 2 then open = true break end
+            end
+            DOOR.target = open and 46 or 0
+        end
+        local anim = false
+        if HATCH.a ~= HATCH.target then
+            local step = CFG.hatchSpeed * dt
+            HATCH.a = HATCH.a < HATCH.target and mmin(HATCH.target, HATCH.a + step) or mmax(HATCH.target, HATCH.a - step)
+            hatchLocal(HATCH.item)
+            if HATCH.a == HATCH.target and CFG.sounds and HATCH.item.e and isValid(HATCH.item.e) then
+                pcall(HATCH.item.e.emitSound, HATCH.item.e, "physics/metal/metal_box_impact_hard2.wav", 75, 70, 0.8)
+            end
+            anim = true
+        end
+        if DOOR.y ~= DOOR.target then
+            local was = DOOR.y
+            DOOR.y = DOOR.y < DOOR.target and mmin(DOOR.target, DOOR.y + 60 * dt) or mmax(DOOR.target, DOOR.y - 60 * dt)
+            if was == 0 or was == 46 then
+                if CFG.sounds and DOOR.item.e and isValid(DOOR.item.e) then pcall(DOOR.item.e.emitSound, DOOR.item.e, "plats/hall_elev_door.wav", 65, 120, 0.6) end
+            end
+            doorLocal(DOOR.item)
+            anim = true
+        end
+        if moved() then
+            for _, it in ipairs(BUILT) do place(it) end
+        elseif anim then
+            if HATCH.item.e then place(HATCH.item) end
+            if DOOR.item.e then place(DOOR.item) end
+        end
+    end)
+    return
+end
+
+-- ============================================================================
+-- CLIENT
+-- ============================================================================
+local ME = player()
+local IS_OWNER = (ME == OWNER)
+local ANCHOR, PILOTSEAT = nil, nil
+local MPROPS = {}
+local DRIVE = false                 -- the owner is in the pilot seat (everyone knows)
+
+-- ---- the state everyone renders from ------------------------------------------
+local ST = { t = 0, px = 0, py = 0, pz = 0, ux = 0, uy = 0, uz = 1, fx = 1, fy = 0, fz = 0, vx = 0, vy = 0, vz = 0,
+             lookY = 0, lookP = 0, charge = 0, air = false, crouch = false, sprint = false, drive = false, light = false,
+             climb = true, h = CFG.restH }
+MECH = ST                            -- global: lets tools inspect it
+
+-- ---- traces (the Titan's own props never count as ground) -------------------
+local FILTER, filterT = {}, -1
+local function filt()
+    local t = curtime()
+    if t > filterT then
+        filterT = t + 1.5
+        FILTER = find.allPlayers()
+        FILTER[#FILTER + 1] = CHIP
+        for _, e in ipairs(MPROPS) do if isValid(e) then FILTER[#FILTER + 1] = e end end
+    end
+    return FILTER
+end
+local TA, TB = Vector(0, 0, 0), Vector(0, 0, 0)
+local function ray(ax, ay, az, bx, by, bz)
+    TA.x, TA.y, TA.z, TB.x, TB.y, TB.z = ax, ay, az, bx, by, bz
+    for _ = 1, 3 do
+        local tr = trace.line(TA, TB, filt(), MASK.SOLID)
+        if not tr.Hit or tr.StartSolid then return false end
+        local e = tr.Entity
+        -- a cabin prop the server has not listed yet: learn it and trace again
+        if e and isValid(e) and MECHMDL[e:getModel()] and e:getOwner() == OWNER then
+            FILTER[#FILTER + 1] = e
+        else
+            local p, n = tr.HitPos, tr.HitNormal
+            return true, p.x, p.y, p.z, n.x, n.y, n.z
+        end
+    end
+    return false
+end
+
+-- start on the ground under the chip
+do
+    local c = CHIP:getPos()
+    local hit, hx, hy, hz, nx, ny, nz = ray(c.x, c.y, c.z + 20, c.x, c.y, c.z - 600)
+    if hit then
+        ST.px, ST.py, ST.pz, ST.ux, ST.uy, ST.uz = hx + nx * CFG.restH, hy + ny * CFG.restH, hz + nz * CFG.restH, nx, ny, nz
+    else
+        ST.px, ST.py, ST.pz = c.x, c.y, c.z + CFG.restH
+    end
+    local a = CHIP:getAngles().y / DEG
+    ST.fx, ST.fy, ST.fz = mcos(a), msin(a), 0
+end
+
+-- ============================================================================
+-- MODEL: hologram shell, eye, pods, legs, holo-table
+-- ============================================================================
+local MDL = {
+    S = "models/holograms/hq_sphere.mdl", C = "models/holograms/hq_cylinder.mdl", T = "models/holograms/hq_torus.mdl",
+    R = "models/holograms/hq_rcube.mdl", K = "models/holograms/hq_cone.mdl", B = "models/holograms/cube.mdl",
+    t = "models/holograms/hq_torus_thin.mdl",
+}
+local MAT_W, MAT_S = "models/debug/debugwhite", "models/shiny"
+local PAL = {
+    white  = { Color(238, 240, 244), MAT_W },
+    pearl  = { Color(216, 220, 227), MAT_W },
+    chrome = { Color(198, 202, 210), MAT_S },
+    gun    = { Color(72, 76, 84), MAT_S },
+    dark   = { Color(22, 24, 28), MAT_W },
+    brass  = { Color(204, 156, 84), MAT_S },
+    glass  = { Color(150, 205, 255, 60), MAT_W },
+    visor  = { Color(18, 34, 52), MAT_S },
+    holo   = { Color(90, 180, 255, 70), MAT_W, true },
+    blue   = { Color(CFG.eyeR, CFG.eyeG, CFG.eyeB), MAT_W, true },
+    blueHi = { Color(130, 205, 255), MAT_W, true },
+    core   = { Color(228, 246, 255), MAT_W, true },
+    root   = { Color(255, 255, 255, 0), MAT_W },
+}
+-- SD-6 shell in game units (body frame, origin = body centre). Every part stays outside the cabin box
+-- (checked with holocheck.py), except the main egg, which encloses the whole cabin.
+local KX, KY, KZ = 1, 1, 1              -- shell parts are written in game units
+local KE = 4.9                          -- eye and pods: the Crawler's eye, scaled round
+local LS = 6.2                          -- legs (long, so the knees arch above the hull)
+local BODY = {
+    -- pearl shell: one low, wide egg around the cabin
+    { "S", 0, 0, 0, 0, 0, 0, 488, 316, 206, "white" },
+    -- armoured underbody, all below the cabin floor; wider than the shell, so it shows as a dark skirt
+    { "S", -10, 0, -72, 0, 0, 0, 400, 236, 50, "gun" },
+    { "R", 202, 0, -62, 0, 0, 0, 90, 120, 40, "gun" },
+    -- panel seams: thin rings on the shell; their holes clear the cabin
+    { "t", 85, 0, 0, 90, 0, 0, 196, 300, 6, "dark" },
+    { "t", -95, 0, 0, 90, 0, 0, 192, 294, 6, "dark" },
+    -- top spine with cooling vents
+    { "S", 10, 0, 99, 0, 0, 0, 300, 110, 22, "pearl" },
+    { "C", -18, 0, 111, 0, 0, 90, 14, 10, 70, "chrome" },
+    { "C", 18, 0, 111, 0, 0, 90, 14, 10, 70, "chrome" },
+    -- narrow cockpit viewports and the lounge window bands
+    { "S", 150, 52, 72, 0, 10, 0, 110, 46, 22, "visor" },
+    { "S", 150, -52, 72, 0, -10, 0, 110, 46, 22, "visor" },
+    { "S", 10, 149, 34, 0, 0, 0, 200, 20, 26, "visor" },
+    { "S", 10, -149, 34, 0, 0, 0, 200, 20, 26, "visor" },
+    -- side armour skirts with blue light lines
+    { "S", -10, 132, -36, 0, 0, 0, 320, 44, 64, "pearl" },
+    { "S", -10, -132, -36, 0, 0, 0, 320, 44, 64, "pearl" },
+    { "C", -10, 156, -36, 90, 0, 0, 6, 6, 240, "blue" },
+    { "C", -10, -156, -36, 90, 0, 0, 6, 6, 240, "blue" },
+    -- leg mounts along the underbody
+    { "R", 198, 100, -42, 0, 20, 0, 80, 56, 56, "gun" },
+    { "R", 198, -100, -42, 0, -20, 0, 80, 56, 56, "gun" },
+    { "R", 0, 142, -46, 0, 0, 0, 80, 56, 56, "gun" },
+    { "R", 0, -142, -46, 0, 0, 0, 80, 56, 56, "gun" },
+    { "R", -198, 100, -42, 0, -20, 0, 80, 56, 56, "gun" },
+    { "R", -198, -100, -42, 0, 20, 0, 80, 56, 56, "gun" },
+    -- rear module: twin exhausts and a blue tail light
+    { "S", -232, 0, 2, 0, 0, 0, 100, 190, 140, "pearl" },
+    { "C", -280, 48, 2, 90, 0, 0, 28, 28, 20, "chrome" },
+    { "C", -280, -48, 2, 90, 0, 0, 28, 28, 20, "chrome" },
+    { "C", -272, 0, 52, 90, 0, 0, 22, 22, 8, "blue" },
+    -- lens housing around the big front eye
+    { "T", 218, 0, -6, 90, 0, 0, 150, 150, 34, "white" },
+}
+-- stretch a shell part: positions per axis; round parts stay round; forward-pointing cylinders / rings
+-- map their local axes (x -> height, y -> width, z -> length or thickness)
+local function big(p)
+    local x, y, z, pa, sx, sy, sz = p[2], p[3], p[4], p[5], p[8], p[9], p[10]
+    local nx, ny, nz
+    if sx == sy and sy == sz then nx, ny, nz = sx * KY, sy * KY, sz * KY
+    elseif pa == 90 then nx, ny, nz = sx * KZ, sy * KY, sz * (sz > 4 and KX or KY)
+    else nx, ny, nz = sx * KX, sy * KY, sz * KZ end
+    return { p[1], x * KX, y * KY, z * KZ, p[5], p[6], p[7], nx, ny, nz, p[11], p[12] }
+end
+local EYE_PIVOT = { 226, 0, -6 }
+local EYE = {
+    { "C", 1, 0, 0, 90, 0, 0, 22, 22, 4, "white" },
+    { "T", 3, 0, 0, 90, 0, 0, 24.5, 24.5, 4.6, "white" },
+    { "C", 3.2, 0, 0, 90, 0, 0, 19, 19, 3.2, "dark" },
+    { "T", 4.6, 0, 0, 90, 0, 0, 18, 18, 2.2, "chrome" },
+    { "T", 5.1, 0, 0, 90, 0, 0, 14, 14, 1.8, "gun" },
+    { "T", 5.5, 0, 0, 90, 0, 0, 11.4, 11.4, 1.4, "chrome" },
+    { "C", 5.2, 0, 0, 90, 0, 0, 11.6, 11.6, 1, "blue", "iris" },
+    { "T", 5.7, 0, 0, 90, 0, 0, 8.6, 8.6, 0.8, "blueHi", "ring" },
+    { "S", 5.9, 0, 0, 0, 0, 0, 2, 5, 5, "core", "core" },
+    { "S", 4.9, 0, 0, 0, 0, 0, 5, 16, 16, "glass" },
+    { "S", 1, 8.6, 8.6, 0, 0, 0, 2.2, 2.2, 2.2, "brass" },
+    { "S", 1, -8.6, 8.6, 0, 0, 0, 2.2, 2.2, 2.2, "brass" },
+}
+-- sensor pods: x, y, z (original units), yaw, pitch (down +), scale
+local PODS = {
+    { 212, 46, -46, 20, 16, 1 }, { 212, -46, -46, -20, 16, 1 },
+    { 178, 92, 34, 50, -4, 0.7 }, { 178, -92, 34, -50, -4, 0.7 },
+}
+-- legs: original dimensions (parts) and Titan dimensions (IK)
+local LT = {
+    front = { a = 34, b = 44, c = 32, k = 1.2, pole = 0.7, scythe = true },
+    mid   = { a = 28, b = 36, c = 20, k = 1.05, pole = 1.0 },
+    rear  = { a = 30, b = 38, c = 20, k = 1.1, pole = 1.0 },
+}
+local LTB = {}
+for name, t in pairs(LT) do LTB[name] = { a = t.a * LS, b = t.b * LS, c = t.c * LS, k = t.k * LS, pole = t.pole, scythe = t.scythe, src = t } end
+local LEGS = {
+    { hip = { 192, 96, -40 },    rest = { 340, 270 },   t = LTB.front, g = 1, side = 1 },
+    { hip = { 192, -96, -40 },   rest = { 340, -270 },  t = LTB.front, g = 2, side = -1 },
+    { hip = { 0, 142, -46 },     rest = { 20, 300 },    t = LTB.mid,   g = 2, side = 1 },
+    { hip = { 0, -142, -46 },    rest = { 20, -300 },   t = LTB.mid,   g = 1, side = -1 },
+    { hip = { -192, 96, -40 },   rest = { -330, 270 },  t = LTB.rear,  g = 1, side = 1 },
+    { hip = { -192, -96, -40 },  rest = { -330, -270 }, t = LTB.rear,  g = 2, side = -1 },
+}
+local function femurParts(t)
+    local a, k = t.a, t.k
+    return {
+        { "C", a * 0.5, 0, -0.6, 90, 0, 0, 2.6 * k, 2.6 * k, a, "chrome" },
+        { "S", a * 0.5, 0, 2.2 * k, 0, 0, 0, a * 0.96, 4.2 * k, 6.4 * k, "white" },
+        { "S", a * 0.46, 0, 4.6 * k, -3, 0, 0, a * 0.6, 3 * k, 2.6 * k, "pearl" },
+        { "C", a * 0.45, 0, -3 * k, 90, 0, 0, 1.4 * k, 1.4 * k, a * 0.7, "chrome" },
+        { "C", a * 0.22, 0, -3 * k, 90, 0, 0, 2.4 * k, 2.4 * k, a * 0.26, "gun" },
+        { "S", a, 0, 0, 0, 0, 0, 5.6 * k, 5.6 * k, 5.6 * k, "chrome" },
+        { "T", a, 0, 0, 0, 0, 90, 7.2 * k, 7.2 * k, 2.4 * k, "gun" },
+    }
+end
+local function tibiaParts(t)
+    local b, k = t.b, t.k
+    return {
+        { "S", b * 0.47, 0, 1.4 * k, 0, 0, 0, b * 1.0, 3.8 * k, 6.6 * k, "white" },
+        { "S", b * 0.38, 0, 3.9 * k, -3, 0, 0, b * 0.58, 2.8 * k, 2.4 * k, "pearl" },
+        { "C", b * 0.5, 0, -2 * k, 90, 0, 0, 2 * k, 2 * k, b * 0.92, "gun" },
+        { "S", b * 0.1, 2.3 * k, 0.4, 0, 0, 0, 1.6, 1.6, 1.6, "brass" },
+        { "S", b, 0, 0, 0, 0, 0, 3.6 * k, 3.6 * k, 3.6 * k, "chrome" },
+    }
+end
+local function clawParts(t)
+    local c, k = t.c, t.k
+    if t.scythe then
+        return {
+            { "S", c * 0.34, 0, 1.2, -6, 0, 0, c * 0.78, 2.8 * k, 5.4 * k, "white" },
+            { "R", c * 0.3, 0, -1.4, 0, 0, 0, c * 0.5, 2 * k, 2.2 * k, "gun" },
+            { "K", c * 0.8, 0, 0.5, 100, 0, 0, 3 * k, 2.2 * k, c * 0.52, "chrome" },
+        }
+    end
+    return {
+        { "S", c * 0.3, 0, 0.8, 0, 0, 0, c * 0.7, 2.8 * k, 4.2 * k, "white" },
+        { "K", c * 0.76, 0, 0.2, 90, 0, 0, 2.8 * k, 2.4 * k, c * 0.6, "chrome" },
+    }
+end
+local COXA = { { "R", 3, 0, 0, 0, 0, 0, 8, 7, 6.4, "gun" } }
+-- holo-table in the lounge (body local; non-solid projection)
+local HT = { 15, 0, CAB.floor }
+local HOLOTABLE = {
+    { "C", HT[1], HT[2], HT[3] + 15, 0, 0, 0, 26, 26, 30, "gun" },
+    { "C", HT[1], HT[2], HT[3] + 31, 0, 0, 0, 72, 72, 3, "dark" },
+    { "C", HT[1], HT[2], HT[3] + 33, 0, 0, 0, 64, 64, 1, "blue" },
+    { "S", HT[1], HT[2], HT[3] + 64, 0, 0, 0, 34, 34, 34, "holo", "globe" },
+    { "T", HT[1], HT[2], HT[3] + 64, 70, 0, 0, 42, 42, 1.6, "blueHi", "globe" },
+    { "S", HT[1], HT[2], HT[3] + 64, 0, 0, 0, 6, 6, 6, "core" },
+}
+
+-- ---- hologram building (spread over frames, within the spawn rate) ----------
+local H = { built = false, queue = {}, body = nil, eye = nil, iris = {}, legs = {}, lenses = {}, globe = {}, n = 0 }
+MECHH = H
+local ZA = Angle(0, 0, 0)
+local function scaled(spec, s)
+    return { spec[1], spec[2] * s, spec[3] * s, spec[4] * s, spec[5], spec[6], spec[7], spec[8] * s, spec[9] * s, spec[10] * s, spec[11], spec[12] }
+end
+local function newHolo(spec, parent)
+    local pal = PAL[spec[11]]
+    local ok, h = pcall(hologram.create, parent and parent:getPos() or CHIP:getPos(), ZA, MDL[spec[1]])
+    if not ok or not h then return nil end
+    H.n = H.n + 1
+    h:setSize(Vector(spec[8], spec[9], spec[10]))
+    h:setColor(pal[1])
+    h:setMaterial(pal[2])
+    if pal[3] then h:suppressEngineLighting(true) end
+    if pal[1].a < 255 then pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA) end
+    if parent then
+        h:setParent(parent)
+        h:setLocalPos(Vector(spec[2], spec[3], spec[4]))
+        h:setLocalAngles(Angle(spec[5], spec[6], spec[7]))
+    end
+    return h
+end
+local ROOT = { "B", 0, 0, 0, 0, 0, 0, 0.2, 0.2, 0.2, "root" }
+local function queueBuild()
+    local Q = H.queue
+    Q[#Q + 1] = function() H.body = newHolo(ROOT) end
+    for _, p in ipairs(BODY) do Q[#Q + 1] = function() newHolo(big(p), H.body) end end
+    Q[#Q + 1] = function()
+        H.eye = newHolo({ "B", EYE_PIVOT[1], EYE_PIVOT[2], EYE_PIVOT[3], 0, 0, 0, 0.2, 0.2, 0.2, "root" }, H.body)
+    end
+    for _, p in ipairs(EYE) do
+        Q[#Q + 1] = function()
+            local h = newHolo(scaled(p, KE), H.eye)
+            if h and p[12] then H.iris[#H.iris + 1] = { h = h, kind = p[12] } end
+        end
+    end
+    for _, pd in ipairs(PODS) do
+        local x, y, z, yw, pt, s = pd[1] * KX, pd[2] * KY, pd[3] * KZ, pd[4], pd[5], pd[6] * KE
+        local a = Angle(pt + 90, yw, 0)
+        local dx, dy, dz = mcos(pt / DEG) * mcos(yw / DEG), mcos(pt / DEG) * msin(yw / DEG), -msin(pt / DEG)
+        Q[#Q + 1] = function()
+            newHolo({ "C", x, y, z, a.p, a.y, 0, 6.6 * s, 6.6 * s, 7 * s, "pearl" }, H.body)
+            newHolo({ "T", x + dx * 3.4 * s, y + dy * 3.4 * s, z + dz * 3.4 * s, a.p, a.y, 0, 7 * s, 7 * s, 1.8 * s, "chrome" }, H.body)
+            local l = newHolo({ "C", x + dx * 3.6 * s, y + dy * 3.6 * s, z + dz * 3.6 * s, a.p, a.y, 0, 4.4 * s, 4.4 * s, 0.6 * s, "blue" }, H.body)
+            if l then H.lenses[#H.lenses + 1] = l end
+        end
+    end
+    for i, L in ipairs(LEGS) do
+        local yaw = matan2(L.hip[2], L.hip[1] * 0.3) * DEG
+        local k = L.t.k
+        Q[#Q + 1] = function()
+            newHolo({ "S", L.hip[1], L.hip[2], L.hip[3], 0, 0, 0, 8.2 * k, 8.2 * k, 8.2 * k, "chrome" }, H.body)
+            newHolo({ "T", L.hip[1] - mcos(yaw / DEG) * 1.5 * LS, L.hip[2] - msin(yaw / DEG) * 1.5 * LS, L.hip[3], 90, yaw, 0, 10.5 * k, 10.5 * k, 3 * k, "gun" }, H.body)
+            if L.t == LTB.front then                                              -- blue hip lamp under the scythes
+                local l = newHolo({ "C", L.hip[1] + 2 * LS, L.hip[2] * 0.9, L.hip[3] - 4.6 * LS, 150, yaw, 0, 3.4 * LS, 3.4 * LS, LS, "blue" }, H.body)
+                if l then H.lenses[#H.lenses + 1] = l end
+            end
+        end
+        local leg = { coxa = nil, fem = nil, tib = nil, claw = nil }
+        H.legs[i] = leg
+        Q[#Q + 1] = function()
+            leg.coxa = newHolo(ROOT) leg.fem = newHolo(ROOT) leg.tib = newHolo(ROOT) leg.claw = newHolo(ROOT)
+        end
+        local src = L.t.src
+        Q[#Q + 1] = function() for _, p in ipairs(COXA) do newHolo(scaled(p, LS), leg.coxa) end end
+        Q[#Q + 1] = function() for _, p in ipairs(femurParts(src)) do newHolo(scaled(p, LS), leg.fem) end end
+        Q[#Q + 1] = function() for _, p in ipairs(tibiaParts(src)) do newHolo(scaled(p, LS), leg.tib) end end
+        Q[#Q + 1] = function() for _, p in ipairs(clawParts(src)) do newHolo(scaled(p, LS), leg.claw) end end
+    end
+    Q[#Q + 1] = function()
+        for _, p in ipairs(HOLOTABLE) do
+            local h = newHolo(p, H.body)
+            if h and p[12] == "globe" then H.globe[#H.globe + 1] = { h = h, p = p } end
+        end
+    end
+    Q[#Q + 1] = function() H.built = true end
+end
+queueBuild()
+local BUILD = { stallT = nil, told = false }
+local function buildStep()
+    local Q = H.queue
+    local n = 0
+    while Q[1] and n < 6 and hologram.canSpawn() and hologram.hologramsLeft() > 8 do
+        table.remove(Q, 1)()
+        n = n + 1
+    end
+    -- the hologram limit is shared by all of the owner's chips: say so once if the build cannot finish
+    if n == 0 and Q[1] and hologram.hologramsLeft() <= 8 then
+        BUILD.stallT = BUILD.stallT or curtime()
+        if not BUILD.told and IS_OWNER and curtime() - BUILD.stallT > 3 then
+            BUILD.told = true
+            print("[Lumen Titan] build stopped at " .. H.n .. " holograms: your other chips use the rest of the hologram limit. Remove some of them; the Titan finishes on its own.")
+        end
+    else
+        BUILD.stallT = nil
+    end
+end
+
+-- ============================================================================
+-- MOVEMENT (owner's client is the authority; everyone else follows the server's props)
+-- ============================================================================
+local CAM = { yaw = 0, pitch = 15, lastMouse = -10, mode = 1, zoom = 0, x = 0, y = 0, z = 0, init = false }
+local INP = { fw = 0, rt = 0, sprint = false, crouch = false, jump = false, aim = false }
+local function camForward()
+    local p, y = CAM.pitch / DEG, CAM.yaw / DEG
+    return mcos(p) * mcos(y), mcos(p) * msin(y), -msin(p)
+end
+local function climbable(nz, climb) return climb or nz > 0.62 end
+-- move (nx,ny,nz) toward (px,py,pz) smoothly, but never faster than `maxRate` u/s (rounds corners instead of popping)
+local function settle(nx, ny, nz, px, py, pz, rate, maxRate, dt)
+    local k = smoothK(rate, dt)
+    local cx, cy, cz = (px - nx) * k, (py - ny) * k, (pz - nz) * k
+    local cl = msqrt(cx * cx + cy * cy + cz * cz)
+    local lim = maxRate * dt
+    if cl > lim then cx, cy, cz = cx / cl * lim, cy / cl * lim, cz / cl * lim end
+    return nx + cx, ny + cy, nz + cz
+end
+local EV = { land = 0, jump = 0 }
+local REACH = 262                    -- the body reaches this far ahead of its centre (half its length + margin)
+local function simStep(dt, I)
+    local S = ST
+    local ux, uy, uz = S.ux, S.uy, S.uz
+    local cx, cy, cz = camForward()
+    local d = cx * ux + cy * uy + cz * uz
+    local wx, wy, wz = cx - ux * d, cy - uy * d, cz - uz * d
+    local wl = msqrt(wx * wx + wy * wy + wz * wz)
+    if wl < 0.25 then wx, wy, wz, wl = S.fx, S.fy, S.fz, 1 end
+    wx, wy, wz = wx / wl, wy / wl, wz / wl
+    local rx, ry, rz = cross(wx, wy, wz, ux, uy, uz)
+    local mx, my, mz = wx * I.fw + rx * I.rt, wy * I.fw + ry * I.rt, wz * I.fw + rz * I.rt
+    local ml = msqrt(mx * mx + my * my + mz * mz)
+    if ml > 1 then mx, my, mz, ml = mx / ml, my / ml, mz / ml, 1 end
+    local hT = (not S.drive) and CFG.restH or (I.crouch and CFG.crouchH or CFG.standH)
+    hT = hT - S.charge * 40
+    S.h = S.h + (hT - S.h) * smoothK(4, dt)
+    local hh = S.h
+    if not S.air then
+        if not climbable(uz, S.climb) then S.air = true end
+    end
+    if not S.air then
+        local speed = I.crouch and CFG.crouchSpeed or (I.sprint and CFG.sprintSpeed or CFG.walkSpeed)
+        if S.charge > 0 then speed = speed * 0.3 end
+        local tx, ty, tz = mx * speed, my * speed, mz * speed
+        local ex, ey, ez = tx - S.vx, ty - S.vy, tz - S.vz
+        local el = msqrt(ex * ex + ey * ey + ez * ez)
+        local acc = CFG.accel * dt * ((ml < 0.1) and 1.3 or 1)
+        if el <= acc then S.vx, S.vy, S.vz = tx, ty, tz
+        else S.vx, S.vy, S.vz = S.vx + ex / el * acc, S.vy + ey / el * acc, S.vz + ez / el * acc end
+        local vn = S.vx * ux + S.vy * uy + S.vz * uz
+        S.vx, S.vy, S.vz = S.vx - ux * vn, S.vy - uy * vn, S.vz - uz * vn
+        if ml > 0.1 then
+            local k = smoothK(4, dt)
+            S.fx, S.fy, S.fz = S.fx + (wx - S.fx) * k, S.fy + (wy - S.fy) * k, S.fz + (wz - S.fz) * k
+        end
+        local tux, tuy, tuz = ux, uy, uz
+        local nx, ny, nz = S.px + S.vx * dt, S.py + S.vy * dt, S.pz + S.vz * dt
+        local sp = msqrt(S.vx * S.vx + S.vy * S.vy + S.vz * S.vz)
+        if sp > 1 then
+            local dx, dy, dz = S.vx / sp, S.vy / sp, S.vz / sp
+            local reach = REACH + sp * dt
+            local hit, _, _, _, hnx, hny, hnz = ray(S.px, S.py, S.pz, S.px + dx * reach, S.py + dy * reach, S.pz + dz * reach)
+            if hit then
+                if climbable(hnz, S.climb) and (hnx * ux + hny * uy + hnz * uz) < 0.92 then
+                    tux, tuy, tuz = hnx, hny, hnz
+                elseif not climbable(hnz, S.climb) then
+                    local into = S.vx * hnx + S.vy * hny + S.vz * hnz
+                    if into < 0 then S.vx, S.vy, S.vz = S.vx - hnx * into, S.vy - hny * into, S.vz - hnz * into end
+                    nx, ny, nz = S.px + S.vx * dt, S.py + S.vy * dt, S.pz + S.vz * dt
+                end
+            end
+        end
+        local hit, hx, hy, hz, snx, sny, snz = ray(nx + tux * 55, ny + tuy * 55, nz + tuz * 55, nx - tux * hh * 1.9, ny - tuy * hh * 1.9, nz - tuz * hh * 1.9)
+        if hit and climbable(snz, S.climb) then
+            tux, tuy, tuz = snx, sny, snz
+            S.px, S.py, S.pz = settle(nx, ny, nz, hx + snx * hh, hy + sny * hh, hz + snz * hh, 10, 520 + sp * 0.6, dt)
+        else
+            local bx, by, bz
+            if sp > 1 then bx, by, bz = -S.vx / sp, -S.vy / sp, -S.vz / sp else bx, by, bz = -S.fx, -S.fy, -S.fz end
+            local sx, sy, sz = nx - ux * hh * 1.3, ny - uy * hh * 1.3, nz - uz * hh * 1.3
+            local hit2, h2x, h2y, h2z, n2x, n2y, n2z = ray(sx, sy, sz, sx + bx * (hh + 100), sy + by * (hh + 100), sz + bz * (hh + 100))
+            if hit2 and S.climb then
+                tux, tuy, tuz = n2x, n2y, n2z
+                S.px, S.py, S.pz = settle(nx, ny, nz, h2x + n2x * hh, h2y + n2y * hh, h2z + n2z * hh, 7, 450 + sp * 0.5, dt)
+            else
+                S.air = true
+                S.px, S.py, S.pz = nx, ny, nz
+            end
+        end
+        local k = smoothK(5, dt)
+        S.ux, S.uy, S.uz = norm(ux + (tux - ux) * k, uy + (tuy - uy) * k, uz + (tuz - uz) * k)
+        if I.jump and S.drive then S.charge = mmin(1, S.charge + dt / 0.9)
+        elseif S.charge > 0 then
+            local j = CFG.jumpMin + (CFG.jumpMax - CFG.jumpMin) * S.charge
+            if I.aim then
+                local px, py, pz = camForward()
+                if px * ux + py * uy + pz * uz < 0.05 then
+                    local dn = px * ux + py * uy + pz * uz - 0.05
+                    px, py, pz = norm(px - ux * dn, py - uy * dn, pz - uz * dn)
+                end
+                j = j * CFG.pounceK
+                -- lob it so gravity brings it down on the aimed point instead of under it
+                local lob = 0
+                local hit3, hx3, hy3, hz3 = ray(S.px, S.py, S.pz, S.px + px * 3000, S.py + py * 3000, S.pz + pz * 3000)
+                if hit3 then
+                    local dd = msqrt((hx3 - S.px) ^ 2 + (hy3 - S.py) ^ 2 + (hz3 - S.pz) ^ 2)
+                    lob = CFG.gravity * (dd / j) * 0.5
+                end
+                S.vx, S.vy, S.vz = px * j + ux * 80, py * j + uy * 80, pz * j + uz * 80 + lob
+                S.fx, S.fy, S.fz = px, py, pz
+            else
+                S.vx, S.vy, S.vz = S.vx + S.ux * j + mx * 200, S.vy + S.uy * j + my * 200, S.vz + S.uz * j + mz * 200
+            end
+            S.air, S.charge = true, 0
+            EV.jump = curtime()
+        end
+    else
+        S.charge = 0
+        S.vz = S.vz - CFG.gravity * dt
+        S.vx, S.vy = S.vx + mx * CFG.airAccel * dt, S.vy + my * CFG.airAccel * dt
+        local sp = msqrt(S.vx * S.vx + S.vy * S.vy + S.vz * S.vz)
+        local nx, ny, nz = S.px + S.vx * dt, S.py + S.vy * dt, S.pz + S.vz * dt
+        local hit, hx, hy, hz, hnx, hny, hnz = false
+        if sp > 0.5 then
+            local dx, dy, dz = S.vx / sp, S.vy / sp, S.vz / sp
+            hit, hx, hy, hz, hnx, hny, hnz = ray(S.px, S.py, S.pz, nx + dx * hh * 0.9, ny + dy * hh * 0.9, nz + dz * hh * 0.9)
+        end
+        if hit and climbable(hnz, S.climb) then
+            local into = -(S.vx * hnx + S.vy * hny + S.vz * hnz)
+            S.px, S.py, S.pz = hx + hnx * hh, hy + hny * hh, hz + hnz * hh
+            S.vx, S.vy, S.vz = S.vx + hnx * into, S.vy + hny * into, S.vz + hnz * into
+            S.air = false
+            S.landN = { hnx, hny, hnz }
+            EV.land = curtime()
+        elseif hit then
+            local into = S.vx * hnx + S.vy * hny + S.vz * hnz
+            S.vx, S.vy, S.vz = S.vx - hnx * into * 1.2, S.vy - hny * into * 1.2, S.vz - hnz * into * 1.2
+        else
+            S.px, S.py, S.pz = nx, ny, nz
+        end
+        local k = smoothK(S.landN and 18 or 2, dt)
+        local tx, ty, tz = 0, 0, 1
+        if S.landN then tx, ty, tz = S.landN[1], S.landN[2], S.landN[3] end
+        S.ux, S.uy, S.uz = norm(S.ux + (tx - S.ux) * k, S.uy + (ty - S.uy) * k, S.uz + (tz - S.uz) * k)
+    end
+    if S.landN and not S.air then
+        local k = smoothK(14, dt)
+        S.ux, S.uy, S.uz = norm(S.ux + (S.landN[1] - S.ux) * k, S.uy + (S.landN[2] - S.uy) * k, S.uz + (S.landN[3] - S.uz) * k)
+        if S.ux * S.landN[1] + S.uy * S.landN[2] + S.uz * S.landN[3] > 0.995 then S.landN = nil end
+    end
+    local fd = S.fx * S.ux + S.fy * S.uy + S.fz * S.uz
+    local fx, fy, fz = S.fx - S.ux * fd, S.fy - S.uy * fd, S.fz - S.uz * fd
+    if fx * fx + fy * fy + fz * fz < 1e-4 then fx, fy, fz = cross(S.ux, S.uy, S.uz, 0, 1, 0) end
+    S.fx, S.fy, S.fz = norm(fx, fy, fz)
+end
+
+-- ---- remote: snapshots only drive the animation (the pose comes from the anchor) --
+local SNAP = { list = {}, clock = nil }
+local function lerpN(a, b, t) return a + (b - a) * t end
+local function applySnap(S)
+    for k, v in pairs(S) do if k ~= "t" then ST[k] = v end end
+end
+local function remoteUpdate(dt)
+    local L = SNAP.list
+    if #L == 0 then return end
+    local newest = L[#L]
+    local target = newest.t - 0.1
+    if not SNAP.clock or mabs(SNAP.clock - target) > 0.6 then SNAP.clock = target end
+    SNAP.clock = SNAP.clock + dt + (target - SNAP.clock) * mmin(1, dt * 2)
+    local c = SNAP.clock
+    while #L > 2 and L[2].t <= c do table.remove(L, 1) end
+    local a, b = L[1], L[2]
+    if not b or c >= b.t then
+        local s = b or a
+        local e = mclamp(c - s.t, 0, 0.2)
+        applySnap(s)
+        ST.px, ST.py, ST.pz = s.px + s.vx * e, s.py + s.vy * e, s.pz + s.vz * e
+        return
+    end
+    local t = mclamp((c - a.t) / mmax(b.t - a.t, 1e-3), 0, 1)
+    applySnap(t < 0.5 and a or b)
+    ST.px, ST.py, ST.pz = lerpN(a.px, b.px, t), lerpN(a.py, b.py, t), lerpN(a.pz, b.pz, t)
+    ST.ux, ST.uy, ST.uz = norm(lerpN(a.ux, b.ux, t), lerpN(a.uy, b.uy, t), lerpN(a.uz, b.uz, t))
+    ST.fx, ST.fy, ST.fz = norm(lerpN(a.fx, b.fx, t), lerpN(a.fy, b.fy, t), lerpN(a.fz, b.fz, t))
+    ST.vx, ST.vy, ST.vz = lerpN(a.vx, b.vx, t), lerpN(a.vy, b.vy, t), lerpN(a.vz, b.vz, t)
+    ST.lookY, ST.lookP, ST.charge = lerpN(a.lookY, b.lookY, t), lerpN(a.lookP, b.lookP, t), lerpN(a.charge, b.charge, t)
+end
+net.receive("mech_st", function()
+    local S = readState()
+    if IS_OWNER then return end
+    local L = SNAP.list
+    if L[#L] and S.t <= L[#L].t then return end
+    L[#L + 1] = S
+    if #L > 12 then table.remove(L, 1) end
+end)
+net.receive("mech_props", function()
+    local okA, a = pcall(net.readEntity)
+    local okP, p = pcall(net.readEntity)
+    local n = net.readUInt(8)
+    local list = {}
+    for i = 1, n do
+        local ok, e = pcall(net.readEntity)
+        if ok and e and isValid(e) then list[#list + 1] = e end
+    end
+    if okA and a and isValid(a) then ANCHOR = a end
+    if okP and p and isValid(p) then PILOTSEAT = p end
+    MPROPS = list
+    filterT = -1
+end)
+net.receive("mech_drive", function() DRIVE = net.readBool() end)
+net.receive("mech_recall", function()
+    local p, n = net.readVector(), net.readVector()
+    ST.px, ST.py, ST.pz = p.x + n.x * ST.h, p.y + n.y * ST.h, p.z + n.z * ST.h
+    ST.ux, ST.uy, ST.uz = n.x, n.y, n.z
+    ST.vx, ST.vy, ST.vz, ST.air = 0, 0, 0, false
+end)
+
+-- owner: send snapshots (20 Hz while anything moves, 2 Hz at rest)
+local SEND = { t = 0, lastMove = -10 }
+local function sendSnap(t)
+    local moving = ST.drive or ST.air or (ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz) > 1
+    if moving then SEND.lastMove = t end
+    local every = (t - SEND.lastMove < 0.5) and (1 / 20) or 0.5
+    if t - SEND.t < every then return end
+    if net.getBytesLeft() < 400 then return end
+    SEND.t = t
+    ST.t = t
+    net.start("mech_st") writeState(ST) net.send(nil, true)
+end
+
+-- ============================================================================
+-- BEHAVIOUR (owner decides). The Titan does not turn in place on its own:
+-- people may be walking around in the cabin.
+-- ============================================================================
+local BEH = { nextFidget = 6, wander = 0 }
+local function nearestPerson(px, py, pz, range)
+    local best, bd = nil, range * range
+    for _, p in ipairs(find.allPlayers()) do
+        if isValid(p) and not (DRIVE and p == OWNER) then
+            local e = p:getEyePos()
+            local d = (e.x - px) ^ 2 + (e.y - py) ^ 2 + (e.z - pz) ^ 2
+            if d < bd then best, bd = e, d end
+        end
+    end
+    return best
+end
+local function ownerBehaviour(t, dt)
+    if ST.drive then return end
+    local e = nearestPerson(ST.px, ST.py, ST.pz, 1400)
+    local fx, fy, fz, ux, uy, uz = ST.fx, ST.fy, ST.fz, ST.ux, ST.uy, ST.uz
+    local lx, ly, lz = cross(ux, uy, uz, fx, fy, fz)
+    if e then
+        local dx, dy, dz = norm(e.x - ST.px, e.y - ST.py, e.z - ST.pz)
+        ST.lookY = matan2(dx * lx + dy * ly + dz * lz, dx * fx + dy * fy + dz * fz) * DEG
+        ST.lookP = -math.asin(mclamp(dx * ux + dy * uy + dz * uz, -1, 1)) * DEG
+    else
+        BEH.wander = BEH.wander + dt
+        ST.lookY = msin(BEH.wander * 0.31) * 26 + msin(BEH.wander * 0.83) * 8
+        ST.lookP = msin(BEH.wander * 0.47) * 8 + 4
+    end
+end
+
+-- ============================================================================
+-- POSE + LEGS (every client)
+-- ============================================================================
+local POSE = { x = 0, y = 0, z = 0, fx = 1, fy = 0, fz = 0, ux = 0, uy = 0, uz = 1, lx = 0, ly = 1, lz = 0,
+               power = 0.3, eyeY = 0, eyeP = 0, anchored = false, ang = Angle(0, 0, 0) }
+local GAIT = { fidgetLeg = nil, fidgetT = 0 }
+local FEET = {}
+for i, L in ipairs(LEGS) do FEET[i] = { x = 0, y = 0, z = 0, step = false, t0 = 0, dur = 0.4, fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0, init = false } end
+local STEPS = { "npc/strider/strider_step1.wav", "npc/strider/strider_step2.wav", "npc/strider/strider_step3.wav",
+                "npc/strider/strider_step4.wav", "npc/strider/strider_step5.wav", "npc/strider/strider_step6.wav" }
+local SND = { t = 0, n = 0 }
+local VIEW = { x = 0, y = 0, z = 0, d2 = 0 }
+local function playAt(h, snd, lvl, pitch, vol)
+    if not CFG.sounds or not h then return end
+    local t = curtime()
+    if t > SND.t then SND.t, SND.n = t + 0.1, 0 end
+    if SND.n >= 2 then return end
+    SND.n = SND.n + 1
+    pcall(h.emitSound, h, snd, lvl, pitch, vol)
+end
+local function toW(x, y, z)
+    local P = POSE
+    return P.x + P.fx * x + P.lx * y + P.ux * z, P.y + P.fy * x + P.ly * y + P.uy * z, P.z + P.fz * x + P.lz * y + P.uz * z
+end
+local function updatePose(t, dt)
+    local P = POSE
+    local S = ST
+    P.power = P.power + (((S.drive or DRIVE) and 1 or 0.32) - P.power) * smoothK(2.2, dt)
+    -- the server's anchor prop is the body: shell, legs and cabin all hang on it
+    if ANCHOR and isValid(ANCHOR) then
+        local p, a = ANCHOR:getPos(), ANCHOR:getAngles()
+        local f, u = a:getForward(), a:getUp()
+        P.x, P.y, P.z = p.x, p.y, p.z
+        P.fx, P.fy, P.fz = f.x, f.y, f.z
+        P.ux, P.uy, P.uz = u.x, u.y, u.z
+        P.ang.p, P.ang.y, P.ang.r = a.p, a.y, a.r
+        P.anchored = true
+    else
+        P.x, P.y, P.z = S.px, S.py, S.pz
+        local fd = S.fx * S.ux + S.fy * S.uy + S.fz * S.uz
+        P.fx, P.fy, P.fz = norm(S.fx - S.ux * fd, S.fy - S.uy * fd, S.fz - S.uz * fd)
+        P.ux, P.uy, P.uz = S.ux, S.uy, S.uz
+        basisAngle(P.fx, P.fy, P.fz, P.ux, P.uy, P.uz, P.ang)
+        P.anchored = false
+    end
+    P.lx, P.ly, P.lz = cross(P.ux, P.uy, P.uz, P.fx, P.fy, P.fz)
+    local ke = smoothK(6, dt)
+    P.eyeY = P.eyeY + (mclamp(S.lookY, -28, 28) - P.eyeY) * ke
+    P.eyeP = P.eyeP + (mclamp(S.lookP, -20, 22) - P.eyeP) * ke
+end
+local function snapFoot(i, ix, iy, iz)
+    local P = POSE
+    local hit, hx, hy, hz = ray(ix + P.ux * 140, iy + P.uy * 140, iz + P.uz * 140, ix - P.ux * 180, iy - P.uy * 180, iz - P.uz * 180)
+    if hit then return hx, hy, hz end
+    return ix, iy, iz
+end
+local LEGV = { pos = Vector(0, 0, 0), ang = Angle(0, 0, 0) }
+local function setFrame(h, x, y, z, fx, fy, fz, ux, uy, uz)
+    if not h then return end
+    local V, A = LEGV.pos, LEGV.ang
+    V.x, V.y, V.z = x, y, z
+    h:setPos(V)
+    h:setAngles(basisAngle(fx, fy, fz, ux, uy, uz, A))
+end
+local function updateLegs(t, dt, full)
+    local P, S = POSE, ST
+    local sp = msqrt(S.vx * S.vx + S.vy * S.vy + S.vz * S.vz)
+    local thresh = S.sprint and CFG.stepSprint or CFG.stepWalk
+    local dur = mclamp(0.5 - sp * 0.0004, 0.24, 0.5)
+    local lead = mclamp(0.16 + sp * 0.0002, 0.16, 0.26)
+    local spread = S.crouch and 1.1 or 1
+    local stepping = { false, false }
+    for i = 1, #LEGS do if FEET[i].step then stepping[LEGS[i].g] = true end end
+    local h = S.h
+    for i, L in ipairs(LEGS) do
+        local F = FEET[i]
+        local T = L.t
+        local hx, hy, hz = toW(L.hip[1], L.hip[2], L.hip[3])
+        local rx, ry = L.rest[1] * spread, L.rest[2] * spread
+        local ix, iy, iz = toW(rx, ry, -h)
+        ix, iy, iz = ix + S.vx * lead, iy + S.vy * lead, iz + S.vz * lead
+        if not F.init then F.x, F.y, F.z = snapFoot(i, ix, iy, iz) F.init = true end
+        if S.air then
+            local tx, ty, tz = toW(L.rest[1] * 0.6, L.rest[2] * 0.62, -h * 0.45)
+            local k = smoothK(7, dt)
+            F.x, F.y, F.z = F.x + (tx - F.x) * k, F.y + (ty - F.y) * k, F.z + (tz - F.z) * k
+            F.step, F.air = false, true
+        elseif F.air then
+            F.air = false
+            F.step, F.t0, F.dur = true, t + (i % 3) * 0.04, 0.16
+            F.fx, F.fy, F.fz = F.x, F.y, F.z
+            F.tx, F.ty, F.tz = snapFoot(i, ix, iy, iz)
+        else
+            local dx, dy, dz = F.x - ix, F.y - iy, F.z - iz
+            local d2 = dx * dx + dy * dy + dz * dz
+            local other = stepping[3 - L.g]
+            local fidget = (GAIT.fidgetLeg == i)
+            if not F.step and not fidget and ((d2 > thresh * thresh and not other) or d2 > (thresh * 2.4) ^ 2 or (sp < 5 and d2 > 600 and not other and not stepping[L.g])) then
+                F.step, F.t0, F.dur = true, t, dur
+                F.fx, F.fy, F.fz = F.x, F.y, F.z
+                F.tx, F.ty, F.tz = snapFoot(i, ix + S.vx * dur * 0.5, iy + S.vy * dur * 0.5, iz + S.vz * dur * 0.5)
+                stepping[L.g] = true
+            end
+            if F.step then
+                local u = mclamp((t - F.t0) / F.dur, 0, 1)
+                local e = u * u * (3 - 2 * u)
+                local liftH = (6 + mmin(sp, 600) * 0.025) * T.k * msin(mpi * u)
+                F.x = F.fx + (F.tx - F.fx) * e + P.ux * liftH
+                F.y = F.fy + (F.ty - F.fy) * e + P.uy * liftH
+                F.z = F.fz + (F.tz - F.fz) * e + P.uz * liftH
+                if u >= 1 then
+                    F.step = false
+                    F.x, F.y, F.z = F.tx, F.ty, F.tz
+                    if full and VIEW.d2 < 2600 * 2600 then
+                        playAt(H.legs[i] and H.legs[i].claw, STEPS[1 + (i % 6)], 80, 95 + mrand(-8, 8), 0.45)
+                    end
+                end
+            end
+            if fidget then
+                local ft = (t - GAIT.fidgetT) / 2
+                if ft >= 1 then GAIT.fidgetLeg = nil
+                else
+                    local raise = msin(mpi * mclamp(ft * 1.15, 0, 1))
+                    local tap = mmax(0, msin(ft * mpi * 6)) * (ft > 0.35 and 1 or 0)
+                    local ax, ay, az = toW(L.rest[1] * 0.8, L.rest[2] * 0.75, -h + 120 * raise - tap * 46 * raise)
+                    local k = smoothK(8, dt)
+                    F.x, F.y, F.z = F.x + (ax - F.x) * k, F.y + (ay - F.y) * k, F.z + (az - F.z) * k
+                end
+            end
+        end
+        -- ---- IK: hip -> knee -> ankle (2 bones), then the claw down to the foot ----
+        local leg = H.legs[i]
+        if leg and leg.claw and full then
+            local fx, fy, fz = F.x, F.y, F.z
+            local inx, iny, inz = hx - fx, hy - fy, hz - fz
+            local idn = inx * P.ux + iny * P.uy + inz * P.uz
+            inx, iny, inz = norm(inx - P.ux * idn, iny - P.uy * idn, inz - P.uz * idn)
+            local c = T.c
+            local ax, ay, az = fx + P.ux * c * 0.86 - inx * c * 0.42, fy + P.uy * c * 0.86 - iny * c * 0.42, fz + P.uz * c * 0.86 - inz * c * 0.42
+            local dx, dy, dz = ax - hx, ay - hy, az - hz
+            local dist = msqrt(dx * dx + dy * dy + dz * dz)
+            local dnx, dny, dnz = dx / dist, dy / dist, dz / dist
+            local a, b = T.a, T.b
+            dist = mclamp(dist, mabs(a - b) + 1, a + b - 0.5)
+            local ox, oy, oz = -inx, -iny, -inz
+            local px, py, pz = P.ux + ox * T.pole, P.uy + oy * T.pole, P.uz + oz * T.pole
+            local pd = px * dnx + py * dny + pz * dnz
+            px, py, pz = norm(px - dnx * pd, py - dny * pd, pz - dnz * pd)
+            local x = (a * a - b * b + dist * dist) / (2 * dist)
+            local kh = msqrt(mmax(a * a - x * x, 0))
+            local kx, ky, kz = hx + dnx * x + px * kh, hy + dny * x + py * kh, hz + dnz * x + pz * kh
+            local ex, ey, ez = hx + dnx * dist, hy + dny * dist, hz + dnz * dist
+            local tdx, tdy, tdz = norm(ex - kx, ey - ky, ez - kz)
+            local tex, tey, tez = kx + tdx * b, ky + tdy * b, kz + tdz * b
+            local fdx, fdy, fdz = norm(kx - hx, ky - hy, kz - hz)
+            local sx, sy, sz = cross(dnx, dny, dnz, px, py, pz)
+            local dU = dx * P.ux + dy * P.uy + dz * P.uz
+            local cdx, cdy, cdz = norm(dx - P.ux * dU, dy - P.uy * dU, dz - P.uz * dU)
+            setFrame(leg.coxa, hx, hy, hz, cdx, cdy, cdz, P.ux, P.uy, P.uz)
+            local u1x, u1y, u1z = cross(sx, sy, sz, fdx, fdy, fdz)
+            setFrame(leg.fem, hx, hy, hz, fdx, fdy, fdz, u1x, u1y, u1z)
+            local u2x, u2y, u2z = cross(sx, sy, sz, tdx, tdy, tdz)
+            setFrame(leg.tib, kx, ky, kz, tdx, tdy, tdz, u2x, u2y, u2z)
+            local cx, cy, cz = norm(fx - tex, fy - tey, fz - tez)
+            local u3x, u3y, u3z = cross(sx, sy, sz, cx, cy, cz)
+            setFrame(leg.claw, tex, tey, tez, cx, cy, cz, u3x, u3y, u3z)
+        end
+    end
+end
+
+-- ============================================================================
+-- EYE, LIGHTS, BODY, CABIN LIGHTS
+-- ============================================================================
+local BV, EA, GA = Vector(0, 0, 0), Angle(0, 0, 0), Angle(0, 0, 0)
+local GLOW = { t = 0, lt = nil, flood = nil, cabin = {} }
+local CABIN_LIGHTS = {                                        -- body local position, size, brightness, colour
+    { 115, 0, 30, 170, 1.4, Color(90, 170, 255) },            -- cockpit: blue consoles
+    { 15, 0, 38, 250, 2.2, Color(255, 186, 120) },            -- lounge: warm
+    { -100, 0, 32, 180, 1.6, Color(200, 225, 255) },          -- utility: cool white
+}
+local function eyeWorld()
+    local P = POSE
+    local ey, ep = P.eyeY / DEG, P.eyeP / DEG
+    local lx, ly, lz = mcos(ep) * mcos(ey), mcos(ep) * msin(ey), -msin(ep)
+    local dx, dy, dz = P.fx * lx + P.lx * ly + P.ux * lz, P.fy * lx + P.ly * ly + P.uy * lz, P.fz * lx + P.lz * ly + P.uz * lz
+    local cx, cy, cz = toW(EYE_PIVOT[1], EYE_PIVOT[2], EYE_PIVOT[3])
+    return cx + dx * 6 * KE, cy + dy * 6 * KE, cz + dz * 6 * KE, dx, dy, dz
+end
+local function updateBody(t, full)
+    local P = POSE
+    if H.body then
+        BV.x, BV.y, BV.z = P.x, P.y, P.z
+        H.body:setPos(BV)
+        H.body:setAngles(P.ang)
+    end
+    if H.eye and full then
+        EA.p, EA.y, EA.r = P.eyeP, P.eyeY, 0
+        H.eye:setLocalAngles(EA)
+    end
+    if full and #H.globe > 0 and VIEW.d2 < 1500 * 1500 then             -- the holo-table globe turns
+        GA.p, GA.y, GA.r = 0, (t * 40) % 360, 0
+        H.globe[1].h:setLocalAngles(GA)
+        if H.globe[2] then GA.p, GA.y = 70, (t * -65) % 360 H.globe[2].h:setLocalAngles(GA) end
+    end
+    if t > GLOW.t then
+        GLOW.t = t + 0.1
+        local pw = P.power * (0.86 + 0.14 * msin(t * 3.1))
+        local scan = (t - (HUDS and HUDS.scanT or -10)) < 1 and 1.25 or 1
+        for _, it in ipairs(H.iris) do
+            local base = PAL[it.kind == "iris" and "blue" or (it.kind == "ring" and "blueHi" or "core")][1]
+            local k = mmin(1, (0.35 + 0.65 * pw) * scan)
+            pcall(it.h.setColor, it.h, Color(base.r * k, base.g * k, base.b * k))
+        end
+        local lk = 0.4 + 0.6 * P.power
+        for _, l in ipairs(H.lenses) do pcall(l.setColor, l, Color(CFG.eyeR * lk, CFG.eyeG * lk, CFG.eyeB * lk)) end
+    end
+    if VIEW.d2 < 4000 * 4000 then
+        local ex, ey, ez, dx, dy, dz = eyeWorld()
+        if not GLOW.lt then
+            local ok, l = pcall(light.create, Vector(ex, ey, ez), 420, 1, Color(CFG.eyeR, CFG.eyeG, CFG.eyeB))
+            if ok then GLOW.lt = l end
+        end
+        if GLOW.lt then
+            pcall(GLOW.lt.setPos, GLOW.lt, Vector(ex + dx * 40, ey + dy * 40, ez + dz * 40))
+            pcall(GLOW.lt.setBrightness, GLOW.lt, 0.5 + 1.5 * P.power)
+            pcall(GLOW.lt.draw, GLOW.lt)
+        end
+        if ST.light then
+            if not GLOW.flood then
+                local ok, l = pcall(light.create, Vector(ex, ey, ez), 900, 3, Color(170, 215, 255))
+                if ok then GLOW.flood = l end
+            end
+            if GLOW.flood then
+                local hit, hx, hy, hz = ray(ex, ey, ez, ex + dx * 1500, ey + dy * 1500, ez + dz * 1500)
+                if not hit then hx, hy, hz = ex + dx * 1500, ey + dy * 1500, ez + dz * 1500 end
+                pcall(GLOW.flood.setPos, GLOW.flood, Vector(hx - dx * 60, hy - dy * 60, hz - dz * 60))
+                pcall(GLOW.flood.draw, GLOW.flood)
+            end
+        end
+    end
+    -- cabin lights for people near or inside
+    if CFG.lights and VIEW.d2 < 1200 * 1200 then
+        for i, c in ipairs(CABIN_LIGHTS) do
+            local l = GLOW.cabin[i]
+            local x, y, z = toW(c[1], c[2], c[3])
+            if not l then
+                local ok, nl = pcall(light.create, Vector(x, y, z), c[4], c[5], c[6])
+                if ok then GLOW.cabin[i] = nl l = nl end
+            end
+            if l then
+                pcall(l.setPos, l, Vector(x, y, z))
+                pcall(l.setBrightness, l, c[5] * (0.45 + 0.55 * P.power))
+                pcall(l.draw, l)
+            end
+        end
+    end
+end
+
+-- ============================================================================
+-- PILOT INPUT, CAMERA, HUD
+-- ============================================================================
+HUDS = { scanT = -10, marks = {}, boardT = -10, fontA = nil, fontB = nil, fontC = nil, cabin = 0, standing = 0, cabT = 0 }
+pcall(function()
+    HUDS.fontA = render.createFont("Roboto", 30, 300, true)
+    HUDS.fontB = render.createFont("Roboto", 15, 600, true)
+    HUDS.fontC = render.createFont("Roboto", 13, 500, true)
+end)
+local function iAmDriving() return IS_OWNER and DRIVE end
+hook.add("mousemoved", "mech_mouse", function(x, y)
+    if not iAmDriving() then return end
+    CAM.lastMouse = curtime()
+    CAM.yaw = (CAM.yaw - x * 0.022 * 1.1) % 360
+    CAM.pitch = mclamp(CAM.pitch + y * 0.022 * 1.1, -80, 85)
+end)
+local function readInput()
+    INP.fw, INP.rt, INP.sprint, INP.crouch, INP.jump, INP.aim = 0, 0, false, false, false, false
+    if not iAmDriving() or ME:isTyping() then return end
+    if input.isKeyDown(KEY.W) then INP.fw = INP.fw + 1 end
+    if input.isKeyDown(KEY.S) then INP.fw = INP.fw - 1 end
+    if input.isKeyDown(KEY.D) then INP.rt = INP.rt + 1 end
+    if input.isKeyDown(KEY.A) then INP.rt = INP.rt - 1 end
+    INP.sprint = input.isKeyDown(KEY.LSHIFT)
+    INP.crouch = input.isKeyDown(KEY.LCONTROL)
+    INP.jump = input.isKeyDown(KEY.SPACE)
+    INP.aim = input.isMouseDown(MOUSE.RIGHT)
+    if curtime() - CAM.lastMouse > 0.5 then
+        local a = ME:getAimVector()
+        CAM.yaw = matan2(a.y, a.x) * DEG
+        CAM.pitch = -math.asin(mclamp(a.z, -1, 1)) * DEG
+    end
+end
+-- who is in the cabin (the pilot sees it on the HUD)
+local function countCabin()
+    local n, standing = 0, 0
+    for _, p in ipairs(find.allPlayers()) do
+        if isValid(p) and p ~= OWNER then
+            local q = p:getPos()
+            local dx, dy, dz = q.x - POSE.x, q.y - POSE.y, q.z - POSE.z
+            local bx = dx * POSE.fx + dy * POSE.fy + dz * POSE.fz
+            local by = dx * POSE.lx + dy * POSE.ly + dz * POSE.lz
+            local bz = dx * POSE.ux + dy * POSE.uy + dz * POSE.uz
+            if mabs(bx) < CAB.x1 and mabs(by) < CAB.y and bz > CAB.floor - 12 and bz < CAB.ceil then
+                n = n + 1
+                if not p:inVehicle() then standing = standing + 1 end
+            end
+        end
+    end
+    HUDS.cabin, HUDS.standing = n, standing
+end
+local function scanPulse()
+    HUDS.scanT = curtime()
+    HUDS.marks = {}
+    for _, e in ipairs(find.inSphere(Vector(ST.px, ST.py, ST.pz), 4000)) do
+        if isValid(e) and e ~= OWNER and (e:isPlayer() or e:isNPC()) then HUDS.marks[#HUDS.marks + 1] = e end
+    end
+    playAt(H.body, "npc/scanner/scanner_blip1.wav", 75, 80, 0.7)
+end
+hook.add("inputPressed", "mech_keys", function(key)
+    if not iAmDriving() or ME:isTyping() then return end
+    if key == KEY.R then ST.climb = not ST.climb
+    elseif key == KEY.F then ST.light = not ST.light
+    elseif key == KEY.G then CAM.mode = CAM.mode % 3 + 1
+    elseif key == MOUSE.LEFT or key == MOUSE.MOUSE1 then scanPulse() end
+end)
+-- orbit camera (collides with the world), the eye camera, or the cockpit seat's own view
+local CV = { origin = Vector(0, 0, 0), angles = Angle(0, 0, 0), drawviewer = false }
+hook.add("calcview", "mech_cam", function(pos, ang, fov)
+    if not iAmDriving() then CAM.init = false return end
+    if CAM.mode == 3 then return end
+    local P = POSE
+    local dt = timer.frametime()
+    local cfx, cfy, cfz = camForward()
+    if CAM.mode == 2 then
+        local ex, ey, ez = eyeWorld()
+        CV.origin.x, CV.origin.y, CV.origin.z = ex + P.ux * 10, ey + P.uy * 10, ez + P.uz * 10
+    else
+        local zoomT = input.isMouseDown(MOUSE.RIGHT) and 1 or 0
+        CAM.zoom = CAM.zoom + (zoomT - CAM.zoom) * smoothK(10, dt)
+        local dist = CFG.camDist + (CFG.camZoom - CFG.camDist) * CAM.zoom
+        local px, py, pz = P.x + P.ux * CFG.camHeight, P.y + P.uy * CFG.camHeight, P.z + P.uz * CFG.camHeight
+        if not CAM.init then CAM.x, CAM.y, CAM.z, CAM.init = px, py, pz, true end
+        local k = smoothK(14, dt)
+        CAM.x, CAM.y, CAM.z = CAM.x + (px - CAM.x) * k, CAM.y + (py - CAM.y) * k, CAM.z + (pz - CAM.z) * k
+        local tx, ty, tz = CAM.x - cfx * dist, CAM.y - cfy * dist, CAM.z - cfz * dist
+        local hit, hx, hy, hz = ray(CAM.x, CAM.y, CAM.z, tx, ty, tz)
+        if hit then tx, ty, tz = hx + cfx * 10, hy + cfy * 10, hz + cfz * 10 end
+        CV.origin.x, CV.origin.y, CV.origin.z = tx, ty, tz
+    end
+    CV.angles.p, CV.angles.y, CV.angles.r = CAM.pitch, CAM.yaw, 0
+    CV.fov = fov
+    return CV
+end)
+-- glow sprites around the eye and pods (3D hooks run only with a HUD: the pilot sees them)
+local SPRITE = nil
+pcall(function() SPRITE = material.load("sprites/light_glow02_add") end)
+local GV = Vector(0, 0, 0)
+hook.add("PostDrawTranslucentRenderables", "mech_glow", function(depth, sky, sky3d)
+    if depth or sky or sky3d or not SPRITE or not H.eye then return end
+    local ex, ey, ez, dx, dy, dz = eyeWorld()
+    local pw = POSE.power
+    render.setMaterial(SPRITE)
+    GV.x, GV.y, GV.z = ex + dx * 6, ey + dy * 6, ez + dz * 6
+    render.draw3DSprite(GV, 140 * pw + 30, 140 * pw + 30, Color(CFG.eyeR, CFG.eyeG, CFG.eyeB, 200))
+    render.draw3DSprite(GV, 40, 40, Color(220, 240, 255, 255 * pw))
+    for _, pd in ipairs(PODS) do
+        GV.x, GV.y, GV.z = toW(pd[1] * KX + 4 * KE * pd[6], pd[2] * KY * 1.03, pd[3] * KZ)
+        render.draw3DSprite(GV, 40 * pd[6] * (0.5 + pw), 40 * pd[6] * (0.5 + pw), Color(CFG.eyeR, CFG.eyeG, CFG.eyeB, 150))
+    end
+end)
+
+local function arcPoly(cx, cy, r, w, a0, a1, steps)
+    for i = 0, steps - 1 do
+        local t0, t1 = a0 + (a1 - a0) * i / steps, a0 + (a1 - a0) * (i + 1) / steps
+        render.drawPoly({
+            { x = cx + mcos(t0) * (r + w), y = cy + msin(t0) * (r + w) }, { x = cx + mcos(t1) * (r + w), y = cy + msin(t1) * (r + w) },
+            { x = cx + mcos(t1) * r, y = cy + msin(t1) * r }, { x = cx + mcos(t0) * r, y = cy + msin(t0) * r },
+        })
+    end
+end
+hook.add("drawhud", "mech_hud", function()
+    if not iAmDriving() then return end
+    local sw, sh = render.getResolution()
+    local t = curtime()
+    local cx, cy = sw * 0.5, sh * 0.5
+    local B = { CFG.eyeR, CFG.eyeG, CFG.eyeB }
+    if CAM.mode ~= 3 then
+        render.setRGBA(B[1], B[2], B[3], 200) render.drawCircle(cx, cy, 11)
+        render.setRGBA(230, 245, 255, 230) render.drawFilledCircle(cx, cy, 1.6)
+    end
+    if ST.charge > 0 then
+        local aim = input.isMouseDown(MOUSE.RIGHT)
+        if aim then render.setRGBA(255, 200, 120, 240) else render.setRGBA(140, 210, 255, 230) end
+        arcPoly(cx, cy, 15, 3, -mpi / 2, -mpi / 2 + ST.charge * mpi * 2, mmax(2, mfloor(ST.charge * 24)))
+    end
+    local st = t - HUDS.scanT
+    if st < 0.8 then
+        render.setRGBA(B[1], B[2], B[3], 220 * (1 - st / 0.8))
+        render.drawCircle(cx, cy, 20 + st * sh * 0.9)
+    end
+    if st < 7 then
+        local a = st < 6 and 1 or (7 - st)
+        render.setFont(HUDS.fontC)
+        for _, e in ipairs(HUDS.marks) do
+            if isValid(e) then
+                local p = e:getPos() + Vector(0, 0, 40)
+                local s = p:toScreen()
+                if s.visible then
+                    local d = msqrt((p.x - ST.px) ^ 2 + (p.y - ST.py) ^ 2 + (p.z - ST.pz) ^ 2)
+                    local r = mclamp(6000 / mmax(d, 1), 10, 34)
+                    render.setRGBA(B[1], B[2], B[3], 230 * a)
+                    for _, q in ipairs({ { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } }) do
+                        local x, y = s.x + q[1] * r, s.y + q[2] * r
+                        render.drawRect(q[1] < 0 and x or x - 7, y - (q[2] < 0 and 0 or 1), 7, 1.5)
+                        render.drawRect(x - (q[1] < 0 and 0 or 1), q[2] < 0 and y or y - 7, 1.5, 7)
+                    end
+                    render.setRGBA(220, 240, 255, 220 * a)
+                    local name = e:isPlayer() and e:getName() or "NPC"
+                    render.drawSimpleText(s.x, s.y + r + 4, string.format("%s  %dm", name, d * 0.01905), 1, 0)
+                end
+            end
+        end
+    end
+    local pw, ph = 520, 66
+    local px, py = cx - pw * 0.5, sh - ph - 28
+    render.setRGBA(8, 14, 22, 175) render.drawRoundedBox(10, px, py, pw, ph)
+    render.setRGBA(B[1], B[2], B[3], 160) render.drawRect(px + 14, py, pw - 28, 2)
+    local surf = ST.air and "AIRBORNE" or (ST.uz > 0.62 and "FLOOR" or (ST.uz < -0.62 and "CEILING" or "WALL"))
+    render.setFont(HUDS.fontA) render.setRGBA(230, 244, 255, 240)
+    render.drawSimpleText(px + 20, py + ph * 0.5, surf, 0, 1)
+    local sp = msqrt(ST.vx ^ 2 + ST.vy ^ 2 + ST.vz ^ 2)
+    local bx, bw = px + 200, 120
+    render.setRGBA(30, 44, 60, 255) render.drawRect(bx, py + 30, bw, 5)
+    render.setRGBA(B[1], B[2], B[3], 255) render.drawRect(bx, py + 30, bw * mclamp(sp / CFG.sprintSpeed, 0, 1), 5)
+    render.setFont(HUDS.fontC) render.setRGBA(170, 200, 230, 220)
+    render.drawSimpleText(bx, py + 18, string.format("%d u/s", sp), 0, 1)
+    render.drawSimpleText(bx, py + 48, ST.crouch and "SNEAK" or (ST.sprint and "SPRINT" or "WALK"), 0, 1)
+    local function tog(x, label, on)
+        render.setRGBA(on and B[1] or 50, on and B[2] or 64, on and B[3] or 80, 255)
+        render.drawRoundedBox(4, x, py + 14, 40, 18)
+        render.setRGBA(on and 10 or 160, on and 20 or 180, on and 30 or 200, 255)
+        render.setFont(HUDS.fontB) render.drawSimpleText(x + 20, py + 23, label, 1, 1)
+    end
+    tog(px + 340, "R", ST.climb) tog(px + 392, "F", ST.light)
+    render.setFont(HUDS.fontC) render.setRGBA(150, 180, 210, 200)
+    render.drawSimpleText(px + 360, py + 46, "CLIMB", 1, 1) render.drawSimpleText(px + 412, py + 46, "LIGHT", 1, 1)
+    -- cabin: passengers, and a warning for anyone standing
+    render.setFont(HUDS.fontB)
+    if HUDS.standing > 0 then render.setRGBA(255, 190, 110, 240) else render.setRGBA(170, 200, 230, 220) end
+    render.drawSimpleText(px + 470, py + 23, "CABIN " .. HUDS.cabin, 1, 1)
+    if HUDS.standing > 0 then
+        render.setFont(HUDS.fontC)
+        render.drawSimpleText(px + 470, py + 46, HUDS.standing .. " STANDING", 1, 1)
+    end
+    local bt = t - HUDS.boardT
+    if bt < 8 then
+        local a = bt < 6 and 1 or (8 - bt) / 2
+        render.setFont(HUDS.fontC) render.setRGBA(200, 225, 250, 210 * a)
+        render.drawSimpleText(cx, py - 22, "WASD move  -  SHIFT sprint  -  CTRL sneak  -  SPACE hold to leap  -  MOUSE2+SPACE pounce  -  R climb  -  F light  -  G camera  -  MOUSE1 scan  -  E exit", 1, 1)
+    end
+    render.setFont(HUDS.fontB) render.setRGBA(B[1], B[2], B[3], 220)
+    render.drawSimpleText(24, 24, "LUMEN TITAN", 0, 1)
+    render.setFont(HUDS.fontC) render.setRGBA(160, 190, 220, 200)
+    render.drawSimpleText(24, 42, string.format("power %d%%", POSE.power * 100), 0, 1)
+end)
+
+-- ============================================================================
+-- MAIN LOOP
+-- ============================================================================
+local LOOP = { frame = 0, wasDrive = false }
+hook.add("think", "mech_think", function()
+    local t = curtime()
+    local dt = mclamp(timer.frametime(), 0.001, 0.05)
+    if not H.built then buildStep() end
+    local okE, eye = pcall(ME.getEyePos, ME)
+    if okE and eye then VIEW.d2 = (eye.x - POSE.x) ^ 2 + (eye.y - POSE.y) ^ 2 + (eye.z - POSE.z) ^ 2 end
+    if DRIVE ~= LOOP.wasDrive then
+        LOOP.wasDrive = DRIVE
+        if DRIVE then HUDS.boardT = t playAt(H.body, "npc/scanner/scanner_blip1.wav", 75, 60, 0.7) end
+    end
+    if IS_OWNER then
+        ST.drive = DRIVE
+        readInput()
+        ST.crouch, ST.sprint = INP.crouch, INP.sprint and (INP.fw ~= 0 or INP.rt ~= 0)
+        if ST.drive then
+            local cfx, cfy, cfz = camForward()
+            local lx, ly, lz = cross(ST.ux, ST.uy, ST.uz, ST.fx, ST.fy, ST.fz)
+            ST.lookY = matan2(cfx * lx + cfy * ly + cfz * lz, cfx * ST.fx + cfy * ST.fy + cfz * ST.fz) * DEG
+            ST.lookP = -math.asin(mclamp(cfx * ST.ux + cfy * ST.uy + cfz * ST.uz, -1, 1)) * DEG
+            if t > HUDS.cabT then HUDS.cabT = t + 0.5 countCabin() end
+        else
+            ownerBehaviour(t, dt)
+        end
+        if ST.drive or VIEW.d2 < 4000 * 4000 then simStep(dt, INP) end
+        sendSnap(t)
+    else
+        remoteUpdate(dt)
+    end
+    if not (ST.drive or DRIVE) and not ST.air and t > BEH.nextFidget then
+        BEH.nextFidget = t + mrand(6, 12)
+        if mrand(0, 1) < 0.6 then GAIT.fidgetLeg, GAIT.fidgetT = (mrand(0, 1) < 0.5) and 1 or 2, t end
+    end
+    LOOP.frame = LOOP.frame + 1
+    local every = (VIEW.d2 < 4000 * 4000) and 1 or ((VIEW.d2 < 9000 * 9000) and 3 or 10)
+    local full = (LOOP.frame % every == 0)
+    updatePose(t, dt)
+    updateLegs(t, dt, full)
+    if full then updateBody(t, true) end
+end)

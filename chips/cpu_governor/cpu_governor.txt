@@ -1,0 +1,132 @@
+--@name CPU Governor
+--@author vericry
+--@shared
+
+-- Keeps every chip that carries the "governor link" snippet at CFG.target of its CPU quota.
+-- Each interval it reads every linked chip's real CPU average (Entity:getQuotaAverage) and
+-- hands it a per-tick CPU budget through hook.runRemote; the linked chip stops working for the
+-- tick once cpuUsed() reaches that budget. Runs the same loop on the server and on each client.
+--
+-- Chips that share this chip's owner also share one quota in StarfallEx (the sum of a player's
+-- chips must stay under one chip's quota or the heaviest one is killed), so those chips split
+-- CFG.target of that single quota between them. Chips of other owners each get CFG.target of their own.
+
+local CFG = {
+    target = 0.80,        -- fraction of quota to hold every linked chip at
+    interval = 10,        -- control period in think calls (server: ticks, client: frames)
+    gain = 0.7,           -- 0..1, share of the remaining error corrected each period
+    scanEvery = 1.0,      -- seconds between searches for new/removed linked chips
+    danger = 0.92,        -- above this fraction of quota a chip's budget is cut immediately
+    minBudget = 0.02,     -- lowest budget handed out, as a fraction of quota
+    busyAt = 0.9,         -- a chip using at least this share of its budget counts as busy (wants more)
+    headroom = 0.15,      -- light chips get their usage +15% ...
+    headroomMin = 0.02,   -- ... + 2% of quota, so they can grow before counting as busy
+    bufferN = 100,        -- sf_timebuffersize(_cl) on the server, used to undo the moving-average lag
+    trustOthers = false,  -- also govern chips owned by other players that accept us
+    reportEvery = 1.0,    -- seconds between status prints (0 = off; server realm only)
+}
+
+local me = chip()
+local myOwner = owner()
+local links = {}          -- [Entity] = {budget, lastAvg, sameOwner, u}
+local thinks = 0
+local decay = (1 - 1 / CFG.bufferN) ^ CFG.interval   -- moving-average weight left after one period
+
+-- Ask every chip in this realm whether it carries the governor link; keep the ones that answer.
+local function scan()
+    local ok, results = pcall(hook.runRemote, nil, "cpugov_ping")
+    if not ok then return end
+    local seen = {}
+    for _, r in ipairs(results) do
+        local ent, entOwner = r[2], r[3]   -- each link reports its own owner(); getOwner() depends on prop protection
+        if r[1] == "cpugov_ack" and isValid(ent) and ent ~= me then
+            local same = entOwner == myOwner
+            if same or CFG.trustOthers then
+                seen[ent] = true
+                if not links[ent] then
+                    local max = ent:getQuotaMax()
+                    links[ent] = { budget = max * CFG.minBudget, lastAvg = ent:getQuotaAverage(), sameOwner = same, u = 0 }
+                end
+            end
+        end
+    end
+    for ent in pairs(links) do
+        if not seen[ent] or not isValid(ent) or not ent:hasInstance() then links[ent] = nil end
+    end
+end
+
+-- CPU target for each link: CFG.target of its own quota. Same-owner chips split what is left of the
+-- owner's single quota (after this chip and any ungoverned chips): chips not using their budget get
+-- their usage plus headroom, the busy ones share the rest equally.
+local function targets()
+    local out, busy = {}, {}
+    local sameAvg, light = 0, 0
+    for ent, l in pairs(links) do
+        local cap = CFG.target * ent:getQuotaMax()
+        out[ent] = cap
+        if l.sameOwner then
+            sameAvg = sameAvg + l.lastAvg
+            if l.u < CFG.busyAt * l.budget then
+                out[ent] = math.min(cap, l.u * (1 + CFG.headroom) + CFG.headroomMin * cpuMax())
+                light = light + out[ent]
+            else
+                busy[#busy + 1] = ent
+            end
+        end
+    end
+    if sameAvg > 0 or #busy > 0 then
+        local ungoverned = math.max(0, cpuTotalAverage() - sameAvg)
+        local avail = math.max(0, CFG.target * cpuMax() - ungoverned)
+        if light > avail then   -- even the light chips don't fit: scale everyone down
+            for ent, l in pairs(links) do
+                if l.sameOwner then out[ent] = out[ent] * avail / light end
+            end
+            light = avail
+        end
+        local share = (avail - light) / math.max(1, #busy)
+        for _, ent in ipairs(busy) do out[ent] = math.min(out[ent], share) end
+    end
+    return out
+end
+
+-- One control step: measure each chip's real usage over the last period, move its budget toward the target.
+local function control()
+    local tgt = targets()
+    for ent, l in pairs(links) do
+        if isValid(ent) and ent:hasInstance() then
+            local max = ent:getQuotaMax()
+            local avg = ent:getQuotaAverage()
+            -- undo the moving average: mean per-tick usage during the last period
+            local u = (avg - decay * l.lastAvg) / (1 - decay)
+            l.lastAvg, l.u = avg, u
+            local t = tgt[ent]
+            local b = l.budget + CFG.gain * (t - u)
+            if avg > CFG.danger * max then b = math.min(b, l.budget * 0.5) end
+            l.budget = math.clamp(b, CFG.minBudget * max, t)
+            -- a chip can legitimately vanish between the check and the call
+            pcall(hook.runRemote, ent, "cpugov_budget", l.budget, l.budget / max)
+        else
+            links[ent] = nil
+        end
+    end
+end
+
+hook.add("think", "cpugov", function()
+    thinks = thinks + 1
+    if thinks % CFG.interval == 0 then control() end
+end)
+
+timer.create("cpugov_scan", CFG.scanEvery, 0, scan)
+scan()
+
+if SERVER and CFG.reportEvery > 0 then
+    timer.create("cpugov_report", CFG.reportEvery, 0, function()
+        local parts = {}
+        for ent, l in pairs(links) do
+            parts[#parts + 1] = string.format("%d:%.1f%%", ent:entIndex(), 100 * ent:getQuotaAverage() / ent:getQuotaMax())
+        end
+        table.sort(parts)
+        print(string.format("[gov] t=%.1f links=%d total=%.1f%% %s", timer.curtime(), #parts,
+            100 * cpuTotalAverage() / cpuMax(), table.concat(parts, " ")))
+    end)
+end

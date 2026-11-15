@@ -1,0 +1,38 @@
+{
+ "setAngles": {
+  "change": 0.947,
+  "same": 0.635
+ },
+ "setColor": {
+  "change": 2.704,
+  "same": 2.348
+ },
+ "setLocalAngles": {
+  "change": 0.807,
+  "same": 0.486
+ },
+ "setLocalPos": {
+  "change": 1.376,
+  "same": 1.014
+ },
+ "setMaterial": {
+  "change": 3.548,
+  "same": 1.731
+ },
+ "setNoDraw": {
+  "change": 0.583,
+  "same": 0.838
+ },
+ "setPos": {
+  "change": 1.077,
+  "same": 0.704
+ },
+ "setScale": {
+  "change": 1.273,
+  "same": 0.765
+ },
+ "setSkin": {
+  "change": 0.564,
+  "same": 0.645
+ }
+}

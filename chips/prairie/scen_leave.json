@@ -1,0 +1,34 @@
+{
+ "duration": 9,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "track": {
+  "n": "CL and CL.VISITORS and #CL.VISITORS or -1"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 1.0,
+   "hud": true,
+   "player": 2
+  },
+  {
+   "t": 5.0,
+   "chat": "  !Leave ",
+   "player": 2
+  }
+ ],
+ "probes": {
+  "vis": "#CL.VISITORS",
+  "p2hud": "tostring(players[2].hud)",
+  "mid": "track.n[9]"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.n[9] == 1",
+   "#CL.VISITORS == 0",
+   "players[2].hud == false"
+  ]
+ }
+}

@@ -1,0 +1,126 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 10:22</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> resize to fit like in the sd6 image you can restructure the mech to still have nice look thaty shape doesn&#x27;t look odd if you want</p>
+<p>The user answered my last question: resize to match the SD-6 sheet, and restructure the mech if that keeps</p>
+<p>it looking right. The Titan at that point had a 238 x 143 x 86 cabin inside a stretched Crawler shell, with</p>
+<p>two side couches and an engineering bay where the rack had to be a power box because nothing taller fit. The</p>
+<p>sheet shows something else: a low, wide oval hull about 1.6 times longer than wide, a big lens on the nose with</p>
+<p>two small ones under it, a dark armoured underbody, legs that arch above the hull, and a cabin roomy enough for</p>
+<p>bench seating around a holo-table. The old shell was a stretched sphere stack, and stretching it was what had</p>
+<p>pushed parts into the room the first time.</p>
+<h2>2. Plan</h2>
+<p>I rebuilt the shell in game units around the room instead of scaling old parts. Cabin first: 285 x 190 floor</p>
+<p>(plate4x6), 92 headroom, walls leaning 15 degrees. The egg that encloses it is 488 x 316 x 206 (9.3 x 6.0 x</p>
+<p>3.9 m), worst prop corner 0.977 of its surface. Every other shell part must stay out of the cabin box;</p>
+<p>holocheck.py now knows thin tori (hole 0.95 of the radius), so seam rings can circle the hull. Budget: about</p>
+<p>190 client holograms of 200 (body 27 parts, legs 130), 36 props. The scenarios must pass with the new numbers:</p>
+<p>36 props, hatch at 127.4 degrees so a 95.4 ramp meets the ground at rest height 100, door at 46.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 10:22:45</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: pz=100, anch=true, built=True, props=416, holos=189</li>
+<li>not simulated: Light:setBrightness, Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, render.draw3DSprite (3D, not rasterized), Light:setPos, light.create</li>
+</ul>
+<p>Before this run holocheck.py had caught five more parts on the first pass, the chin block and four leg mounts touching the cabin&#x27;s bottom corners, and the front and rear walls poked 1.8% past the egg at their top corners. I moved the mounts and hips out to x=192 and grew the egg to 488 x 316 x 206. The idle run built 189 holograms and 36 props and settled at 100.</p>
+<h3>Run 2 · run · 10:22:45</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: hatch=127.443, n=36, door=46</li>
+<li>not simulated: light.create, Light:setPos, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setBrightness</li>
+</ul>
+<h3>Run 3 · run · 10:22:55</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_sd6.md -o /tmp/sfsim/sd6</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: up=[-0.999999, 0, 0.00137991], pos=[550.015, 0, 288.024], maxx=560.418</li>
+<li>not simulated: Light:setPos, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, light.create, Entity:emitSound (audio), Entity:setNocollideAll (value stored only), Light:draw</li>
+<li>frames: /tmp/sfsim/sd6/sheet.png</li>
+</ul>
+<p>The preview draws spheres as flat discs, so it could not judge the silhouette. Numbers could: standing, the hull top is at 253, and the knees were at 192 to 241, under it. The sheet&#x27;s legs arch above the hull.</p>
+<h3>Run 4 · run · 10:23:20</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_legs.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: foot3=[23.8169, 413.513, 89.44], knee1=[262.96, 190.614, 241.375], foot5=[-359.268, 346.318, 89.44], foot1=[386.933, 355.91, 143.104], knee5=[-265.572, 206.1, 192.424], knee3=[10.1327, 257.512, 192.009]</li>
+<li>not simulated: Light:setBrightness, light.create, Entity:setDrawShadow (value stored only), render.draw3DSprite (3D, not rasterized), Entity:emitSound (audio), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<p>With legs at 6.2x and the feet pulled in to 270-300 sideways, the knees rose to 267-307, above the hull, and the stance narrowed from 10.6 m to about 8 m. Parking, the door, the !mech text and the wall climb still passed, and the real server spawned all 36 props with no errors at 2.6% peak.</p>
+<h3>Run 5 · run · 10:23:39</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_legs.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.5% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: foot3=[26.5402, 351.668, 106.64], knee1=[240.842, 153.422, 306.815], foot5=[-362.362, 310.805, 106.64], foot1=[393.988, 333.473, 170.624], knee5=[-254.67, 175.018, 266.239], knee3=[7.16328, 198.59, 267.916]</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), Light:draw, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setPos, Light:setBrightness, Entity:emitSound (audio)</li>
+</ul>
+<h3>Run 6 · run · 10:23:55</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Viewer: peak 2.2% of quota</li>
+<li>probes: pz=100, holos=189, props=416, built=True, anch=true</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), Light:setPos, Entity:emitSound (audio), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setBrightness, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 7 · run · 10:23:56</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_sd6.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: door=46, n=36, hatch=127.443</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), Light:setBrightness, light.create, Light:setPos, Entity:emitSound (audio), Light:draw</li>
+</ul>
+<h3>Run 8 · run · 10:23:57</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_sd6.md -o /tmp/sfsim/sd6</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.6% of quota</li>
+<li>CPU client:Owner: peak 1.3% of quota</li>
+<li>CPU client:Viewer: peak 2% of quota</li>
+<li>probes: up=[-0.999999, 0, 0.00137991], pos=[550.015, 0, 288.024], maxx=560.418</li>
+<li>not simulated: Light:setBrightness, render.draw3DSprite (3D, not rasterized), Entity:emitSound (audio), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:draw, Entity:setDrawShadow (value stored only)</li>
+<li>frames: /tmp/sfsim/sd6/sheet.png</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I replaced lumen_titan.txt and kept the previous build as lumen_titan_v2_backup.txt. The cabin is now 285 x</p>
+<p>190 with 92 of headroom: a cockpit with two seats, console and screens; a lounge with long and short benches</p>
+<p>on both walls, six seats, and a pedestal holo-table; a utility bay with a rack, power unit and workbench behind</p>
+<p>a sliding door; and a 95-wide rear ramp. Outside it is one low pearl egg with seam rings, a spine with vents,</p>
+<p>dark viewports and window bands, blue-lined skirts, a dark underbody, six leg mounts, a tail module and a lens</p>
+<p>housing round the eye, on longer legs whose knees clear the hull. I could not judge the silhouette in sfsim,</p>
+<p>so I asked the user for one outside screenshot and one from the lounge.</p>
+<p>Terminal insight: I design a vehicle with a room from the room outward, writing the shell in game units;</p>
+<p>scaling an old shell around a new room made every part a negotiation.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 79872 bytes · sha256 43d021cc277fd0ea</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 8 · last result: PASS</li>
+<li>closed: 2026-11-14 10:24</li>
+</ul>

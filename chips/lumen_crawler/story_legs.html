@@ -1,0 +1,121 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 11:22</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> looks like the legs and positionng is off, leg in the enterace and solid props not aligning with blueprint</p>
+<p>The map-light tint worked: the next screenshot showed the hull grey under a night sky, its seams and vents</p>
+<p>crisp. The complaint had moved to placement: the legs and positioning looked off, a leg stood in the</p>
+<p>entrance, and the solid props did not line up with the blueprint. The picture was taken from above and behind.</p>
+<p>The rear door opened in the flat rear face, the ramp hung white and blank from it, and the rear legs rose from</p>
+<p>hips at x=-160, ten units from that face, their thighs framing the opening. My first reading of the picture</p>
+<p>had the camera at the side and the ramp misplaced, and I spent a test proving the server wrong before I read</p>
+<p>it again.</p>
+<h2>2. Plan</h2>
+<p>Two measurements narrowed it. sfsim, given a new chip_ang key, placed the ramp at the rear for a chip turned</p>
+<p>90 degrees, and the real server, turned 90 degrees, put all 39 props within 0.001 units of the layout. So</p>
+<p>the props are where the layout says, and the layout put the rear legs in the doorway. Plan: rear hips forward</p>
+<p>to x=-120 on the flanks with feet out to the side, mid legs a little forward; the ramp and door get hull</p>
+<p>colours, dark rails and light edges instead of a white block; and !mech status reports the door and ramp</p>
+<p>props in the hull&#x27;s frame, so a real client mismatch would show up as numbers. Failure: any scenario broken,</p>
+<p>or knees and feet that no longer reach.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 11:22:09</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.2% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:Viewer: peak 9.7% of quota</li>
+<li>probes: mh=12, holos=159, built=True, pz=107, tris=18756, mesh=True</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), Entity:setNocollideAll (value stored only), Entity:emitSound (audio), Entity:setDrawShadow (value stored only), Entity:setMeshMaterial (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<p>The alignment report printed the door prop at (-53, -80, -4) and the open ramp at (-210, 0, -79) in the hull&#x27;s frame, which is the layout to the unit; my own expected text had the ramp wrong and I corrected it. A check of the moved hips against the cabin&#x27;s inner hull then found three hip spheres reaching a few units into the cabin&#x27;s lower walls, so I pushed every hip and mount outward until all six sat outside it.</p>
+<h3>Run 2 · run · 11:22:10</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.3% of quota</li>
+<li>CPU client:Viewer: peak 10.5% of quota</li>
+<li>probes: hatch=125.206, door=-32, n=39</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), Entity:setRenderBounds (value stored only), Light:setPos, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), light.create</li>
+</ul>
+<h3>Run 3 · run · 11:22:10</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 1.2% of quota</li>
+<li>CPU client:Owner: peak 4.9% of quota</li>
+<li>CPU client:Viewer: peak 11% of quota</li>
+<li>probes: maxx=525.372, pos=[515.007, 0, 330.933], up=[-1, 0, 0.000599705]</li>
+<li>not simulated: Light:draw, Entity:setMesh (value stored only), Entity:setMeshMaterial (value stored only), Entity:setRenderBounds (value stored only), mesh.createFromTable (mesh not rasterized), Light:setBrightness</li>
+</ul>
+<h3>Run 4 · run · 11:22:11</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_legs.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 4.9% of quota</li>
+<li>CPU client:Viewer: peak 11.2% of quota</li>
+<li>probes: knee3=[49.5731, 257.817, 302.379], foot3=[65.7985, 416.825, 116.96], foot1=[454.102, 365.142, 187.136], knee1=[279.224, 187.428, 352.533], knee5=[-195.366, 239.492, 300.084], foot5=[-304.054, 385.859, 116.96]</li>
+<li>not simulated: Light:setPos, mesh.createFromTable (mesh not rasterized), Light:setBrightness, render.computeLighting, render.draw3DSprite (3D, not rasterized), light.create</li>
+</ul>
+<h3>Run 5 · run · 11:22:51</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:Viewer: peak 10.5% of quota</li>
+<li>probes: built=True, tris=18756, mesh=True, holos=159, mh=12, pz=107</li>
+<li>not simulated: Light:draw, Entity:emitSound (audio), Light:setPos, Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 6 · run · 11:22:52</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:Viewer: peak 10.3% of quota</li>
+<li>probes: door=-32, hatch=125.206, n=39</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), Light:setPos, Entity:emitSound (audio), mesh.createFromTable (mesh not rasterized), Light:setBrightness, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 7 · run · 11:22:52</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 1% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:Viewer: peak 10.7% of quota</li>
+<li>probes: pos=[515.007, 0, 330.933], maxx=525.372, up=[-1, 0, 0.000599705]</li>
+<li>not simulated: Light:setBrightness, light.create, render.computeLighting, Entity:setDrawShadow (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable (mesh not rasterized)</li>
+</ul>
+<h3>Run 8 · run · 11:22:53</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_legs.json --story story_legs.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.4% of quota</li>
+<li>CPU client:Owner: peak 5.4% of quota</li>
+<li>CPU client:Viewer: peak 10.6% of quota</li>
+<li>probes: foot1=[456.393, 362.805, 187.136], knee3=[49.5731, 257.817, 302.379], foot3=[65.7985, 416.825, 116.96], knee5=[-195.312, 250.416, 300.786], knee1=[276.915, 193.028, 355.908], foot5=[-304.272, 395.696, 116.96]</li>
+<li>not simulated: Light:setBrightness, render.computeLighting, mesh.createFromTable (mesh not rasterized), light.create, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Entity:setMesh (value stored only)</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I replaced lumen_titan.txt and kept the previous build as lumen_titan_v8_backup.txt. The rear legs now rise</p>
+<p>from the flanks at x=-120 and plant their feet 350 out to the side, so the ramp and door are clear; the mid</p>
+<p>legs moved forward; the ramp has hull colour, dark rails and a light at its edge; the door has a light strip.</p>
+<p>I am not certain what &quot;not aligning with blueprint&quot; meant beyond that, so I asked for the !mech status line</p>
+<p>and a screenshot of the spot that looks wrong.</p>
+<p>Terminal insight: I read a screenshot twice before I test a theory about it; a camera behind the subject</p>
+<p>looks like a camera beside it when the subject is an egg.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 110098 bytes · sha256 7e21cda32cb2cecb</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 8 · last result: PASS</li>
+<li>closed: 2026-11-14 11:23</li>
+</ul>

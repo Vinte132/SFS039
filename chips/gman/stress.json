@@ -1,0 +1,131 @@
+{
+ "duration": 12,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -600,
+    400,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "entities": [
+  {
+   "class": "npc_citizen",
+   "model": "models/humans/group01/male_02.mdl",
+   "pos": [
+    900,
+    100,
+    0
+   ]
+  },
+  {
+   "class": "npc_citizen",
+   "model": "models/humans/group01/male_04.mdl",
+   "pos": [
+    1400,
+    -900,
+    0
+   ]
+  },
+  {
+   "class": "npc_citizen",
+   "model": "models/humans/group01/female_01.mdl",
+   "pos": [
+    -1200,
+    1500,
+    0
+   ]
+  },
+  {
+   "class": "npc_combine_s",
+   "model": "models/combine_soldier.mdl",
+   "pos": [
+    2500,
+    2200,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 1.0,
+   "key": "K",
+   "dur": 1.5
+  },
+  {
+   "t": 5.0,
+   "move": {
+    "pos": [
+     -100,
+     0,
+     0
+    ],
+    "ang": [
+     5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "t": 5.2,
+   "key": "MOUSE2",
+   "dur": 3.0
+  },
+  {
+   "t": 8.8,
+   "key": "MOUSE1",
+   "dur": 1.3
+  },
+  {
+   "t": 10.6,
+   "key": "MOUSE1",
+   "dur": 1.3
+  }
+ ],
+ "track": {
+  "q": "CL.QUAL and CL.QUAL.q or 0",
+  "k": "CL.QUAL and CL.QUAL.k or 0",
+  "beam": "CL.ST and (CL.ST.beam and 1 or 0) or 0"
+ },
+ "track_every": 0.25,
+ "capture": false,
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     200,
+     -400,
+     0
+    ],
+    "max": [
+     260,
+     400,
+     300
+    ]
+   }
+  ]
+ }
+}

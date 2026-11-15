@@ -1,0 +1,211 @@
+[
+ {
+  "name": "hud_net",
+  "plain_us": 2664,
+  "linked_us": 3121,
+  "cut_pct": -17.154654654654642,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 494,
+   "client:Owner": 2168,
+   "client:Player2": 2
+  },
+  "linked": {
+   "server": 761,
+   "client:Owner": 2358,
+   "client:Player2": 2
+  }
+ },
+ {
+  "name": "screen_menu",
+  "plain_us": 9586,
+  "linked_us": 5174,
+  "cut_pct": 46.025453786772374,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 19,
+   "client:Owner": 5086,
+   "client:Player2": 4481
+  },
+  "linked": {
+   "server": 37,
+   "client:Owner": 2596,
+   "client:Player2": 2541
+  }
+ },
+ {
+  "name": "holo_arm",
+  "plain_us": 0,
+  "linked_us": 0,
+  "cut_pct": 0,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 0,
+   "client:Owner": 0,
+   "client:Player2": 0
+  },
+  "linked": {
+   "server": 0,
+   "client:Owner": 0,
+   "client:Player2": 0
+  }
+ },
+ {
+  "name": "t_rig",
+  "plain_us": 25,
+  "linked_us": 25,
+  "cut_pct": 0.0,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 25,
+   "client:Owner": 0,
+   "client:Player2": 0
+  },
+  "linked": {
+   "server": 25,
+   "client:Owner": 0,
+   "client:Player2": 0
+  }
+ },
+ {
+  "name": "sfdebug",
+  "plain_us": 12549,
+  "linked_us": 9125,
+  "cut_pct": 27.285042632879108,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 1190,
+   "client:Owner": 11359,
+   "client:Player2": 0
+  },
+  "linked": {
+   "server": 1477,
+   "client:Owner": 7648,
+   "client:Player2": 0
+  }
+ },
+ {
+  "name": "space_sphere",
+  "plain_us": 23902,
+  "linked_us": 27633,
+  "cut_pct": -15.609572420717921,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 384,
+   "client:Owner": 22847,
+   "client:Guest": 671
+  },
+  "linked": {
+   "server": 515,
+   "client:Owner": 26354,
+   "client:Guest": 764
+  }
+ },
+ {
+  "name": "gman",
+  "plain_us": 43523,
+  "linked_us": 45555,
+  "cut_pct": -4.668795809112414,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 1170,
+   "client:Owner": 26125,
+   "client:Player2": 16228
+  },
+  "linked": {
+   "server": 1425,
+   "client:Owner": 26438,
+   "client:Player2": 17692
+  }
+ },
+ {
+  "name": "pocket_portal",
+  "plain_us": 381444,
+  "linked_us": 419522,
+  "cut_pct": -9.982592464424656,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 1095,
+   "client:Owner": 359865,
+   "client:Player2": 20484
+  },
+  "linked": {
+   "server": 1429,
+   "client:Owner": 373457,
+   "client:Player2": 44636
+  }
+ },
+ {
+  "name": "syn_heavy_hud",
+  "plain_us": 70889,
+  "linked_us": 24964,
+  "cut_pct": 64.78438121570342,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 0,
+   "client:Owner": 70812,
+   "client:Player2": 77
+  },
+  "linked": {
+   "server": 0,
+   "client:Owner": 24911,
+   "client:Player2": 53
+  }
+ },
+ {
+  "name": "syn_heavy_screen",
+  "plain_us": 124640,
+  "linked_us": 22497,
+  "cut_pct": 81.95041720154043,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 0,
+   "client:Owner": 62840,
+   "client:Player2": 61800
+  },
+  "linked": {
+   "server": 0,
+   "client:Owner": 11290,
+   "client:Player2": 11207
+  }
+ },
+ {
+  "name": "syn_idle_rig",
+  "plain_us": 22149,
+  "linked_us": 41222,
+  "cut_pct": -86.11223983024064,
+  "same": true,
+  "err_plain": 0,
+  "err_linked": 0,
+  "plain": {
+   "server": 22149,
+   "client:Owner": 0,
+   "client:Player2": 0
+  },
+  "linked": {
+   "server": 41222,
+   "client:Owner": 0,
+   "client:Player2": 0
+  }
+ }
+]

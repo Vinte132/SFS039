@@ -1,0 +1,522 @@
+--@name Chip Optimizer
+--@author v
+
+--[[
+    CHIP OPTIMIZER (include library)
+    Lowers the CPU use of the chip that links it, without changing what that chip does.
+
+    LINK IT: put these two lines at the TOP of any chip, before its own code:
+        -- @include libs/optimizer.txt        (remove the space after the two dashes)
+        require("libs/optimizer.txt")
+    Options (all optional):  require("libs/optimizer.txt", { hudHz = 30, report = true })
+
+    WHAT IT DOES (each part is exact; anything it cannot keep exact, it leaves alone)
+      * Screens ("render" hook): the picture is drawn into a render target and blitted every frame.
+        It is redrawn CFG.screenHz times a second, at once when the cursor on the screen moves,
+        and after any input event.
+      * HUDs ("drawhud" hook): the draw calls are recorded and replayed. The hook runs again
+        CFG.hudHz times a second, when the screen size changes, after input, and every frame the
+        camera moves if the hook placed anything with toScreen / eye position.
+        timer.frametime() inside a cached hook returns the time since its last real run, so
+        dt-based animation keeps its speed.
+      * Holograms: setPos / setAngles / setScale / setColor / setMaterial ... calls that repeat the
+        value already set are skipped. World-space calls on a parented or moving hologram always run.
+      * owner(), chip(), player() and repeated render.createFont(...) return cached results.
+    A hook that does something a replay cannot repeat (render targets, render views, pixel reads,
+    net messages, creating holograms) is detected on its first run and is never cached.
+    3D render hooks are never touched.
+]]
+
+local CFG = {
+    hudHz = 20,             -- real HUD redraws per second (the rest are replays)
+    screenHz = 20,          -- real screen redraws per second (the rest are blits)
+    camEps = 0.01,          -- camera move (units / degrees) that forces a HUD redraw for toScreen users
+    cacheHud = true,
+    cacheScreens = true,
+    dedupeHolos = true,
+    cacheConstants = true,
+    cacheFonts = true,
+    report = false,         -- print savings every 10 s (owner only)
+    minHookUs = 30,         -- a hook cheaper than this per run is not worth caching: it runs directly
+}
+local user = ...
+if type(user) == "table" then for k, v in pairs(user) do CFG[k] = v end end
+
+-- StarfallEx's type() returns "Vector", "Color", ... for its objects, so test those through getmetatable
+local function isObj(v) return getmetatable(v) ~= nil and type(getmetatable(v)) == "string" end
+
+local STATS = { hudRuns = 0, hudReplays = 0, scrRuns = 0, scrBlits = 0, holoSkipped = 0, holoPassed = 0,
+                fontHits = 0, uncached = {} }
+CHIPOPT = { cfg = CFG, stats = STATS }
+
+-- ---- constants -------------------------------------------------------------------------
+if CFG.cacheConstants then
+    local o, c = owner(), chip()
+    local realPlayer = player
+    local p = realPlayer()
+    owner = function() return o end
+    chip = function() return c end
+    player = function(...) if select("#", ...) > 0 then return realPlayer(...) end return p end
+end
+
+-- ---- holograms: skip setters that repeat the value already set -----------------------------
+if CFG.dedupeHolos then
+    local HM = getMethods("Hologram")
+    if HM then
+        local last = setmetatable({}, { __mode = "k" })      -- holo -> { [setter] = {values} }
+        local unsafe = setmetatable({}, { __mode = "k" })    -- holo -> true: parented or moving
+        local function slot(h)
+            local t = last[h]
+            if not t then t = {} last[h] = t end
+            return t
+        end
+        -- setters taking a Vector / Angle / Color (compared by their numbers, never by reference)
+        local function wrapN(name, n, world)
+            local orig = HM[name]
+            if not orig then return end
+            HM[name] = function(h, v, ...)
+                local tv = type(v)
+                if (tv == "Vector" or tv == "Angle" or tv == "Color") and select("#", ...) == 0 and not (world and unsafe[h]) then
+                    local k = slot(h)[name]
+                    if k and k[1] == v[1] and k[2] == v[2] and k[3] == v[3] and (n == 3 or k[4] == v[4]) then
+                        STATS.holoSkipped = STATS.holoSkipped + 1
+                        return
+                    end
+                    orig(h, v)
+                    local t = slot(h)
+                    local a4 = n == 4 and v[4] or nil           -- never read [4] of a Vector/Angle (SF swizzle error)
+                    if k then k[1], k[2], k[3], k[4] = v[1], v[2], v[3], a4
+                    else t[name] = { v[1], v[2], v[3], a4 } end
+                    STATS.holoPassed = STATS.holoPassed + 1
+                    return
+                end
+                return orig(h, v, ...)
+            end
+        end
+        -- setters taking one plain value
+        local function wrap1(name)
+            local orig = HM[name]
+            if not orig then return end
+            HM[name] = function(h, v, ...)
+                local tv = type(v)
+                if select("#", ...) == 0 and (tv == "string" or tv == "number" or tv == "boolean") then
+                    local t = slot(h)
+                    if t[name] == v then STATS.holoSkipped = STATS.holoSkipped + 1 return end
+                    orig(h, v)
+                    t[name] = v
+                    STATS.holoPassed = STATS.holoPassed + 1
+                    return
+                end
+                return orig(h, v, ...)
+            end
+        end
+        -- anything that can move a hologram outside our setters makes its world position unknowable
+        local function wrapUnsafe(name)
+            local orig = HM[name]
+            if not orig then return end
+            HM[name] = function(h, ...)
+                unsafe[h] = true
+                local t = last[h]
+                if t then t.setPos, t.setAngles = nil, nil end
+                return orig(h, ...)
+            end
+        end
+        wrapN("setPos", 3, true) wrapN("setAngles", 3, true)
+        wrapN("setLocalPos", 3, false) wrapN("setLocalAngles", 3, false)
+        wrapN("setScale", 3, false) wrapN("setColor", 4, false)
+        wrap1("setMaterial") wrap1("setSkin") wrap1("setNoDraw")
+        for _, n in ipairs({ "setParent", "setVel", "setAngVel", "setMoveType", "setLocalVelocity" }) do wrapUnsafe(n) end
+    end
+end
+
+-- ---- client: HUD replay and screen render targets ------------------------------------------
+if CLIENT then
+    local R = render
+    local orig = {}
+    for k, f in pairs(R) do if type(f) == "function" then orig[k] = f end end
+
+    -- render calls that a replay repeats exactly
+    local RECORD = {}
+    for _, n in ipairs({ "drawCircle", "drawFilledCircle", "drawLine", "drawPoly", "drawRect", "drawRectFast",
+        "drawRectOutline", "drawRectRotated", "drawRectRotatedFast", "drawRoundedBox", "drawRoundedBoxEx",
+        "drawSimpleText", "drawSimpleTextOutlined", "drawText", "drawTexturedRect", "drawTexturedRectFast",
+        "drawTexturedRectRotated", "drawTexturedRectRotatedFast", "drawTexturedRectUV", "drawTexturedRectUVFast",
+        "drawTexturedTriangleUV", "drawTriangle", "setColor", "setRGBA", "setFont", "setMaterial",
+        "setRenderTargetTexture", "setFilterMag", "setFilterMin", "setTint", "setBlend", "setColorModulation",
+        "pushMatrix", "popMatrix", "enableScissorRect", "disableScissorRect", "overrideBlend", "enableClipping",
+        "pushCustomClipPlane", "popCustomClipPlane", "resetStencil", "setStencilEnable", "setStencilCompareFunction",
+        "setStencilFailOperation", "setStencilPassOperation", "setStencilZFailOperation", "setStencilReferenceValue",
+        "setStencilTestMask", "setStencilWriteMask", "clearStencil" }) do RECORD[n] = true end
+    -- render calls a replay cannot repeat: the hook that uses one is never cached
+    local UNSAFE = {}
+    for _, n in ipairs({ "selectRenderTarget", "renderView", "capturePixels", "captureImage", "drawPixelsRGB",
+        "drawPixelsRGBA", "drawPixelsSubrectRGB", "drawPixelsSubrectRGBA", "setTextureFromScreen",
+        "updateScreenEffectTexture", "readPixel", "readPixelRGBA", "createRenderTarget", "destroyRenderTarget",
+        "destroyTexture", "drawBlurEffect", "setViewPort", "pushViewMatrix", "popViewMatrix", "setBackgroundColor",
+        "clear", "clearRGBA", "clearDepth", "screenShake", "setChipOverlay", "parseMarkup" }) do UNSAFE[n] = true end
+    -- reads that mean "this picture depends on where the camera is"
+    local CAMERA = { getEyePos = true, getEyeVector = true, getViewSetup = true, getAngles = true }
+
+    local rec, watching, tainted, usedCam, usedCursor = nil, false, false, false, false
+
+    -- copy arguments so later changes to the caller's objects cannot alter a replay
+    local function copyArg(v, depth)
+        local mt = getmetatable(v)
+        if mt == nil and type(v) ~= "table" then return v end
+        if mt == "Vector" or mt == "Angle" or mt == "Color" or mt == "VMatrix" then return v:clone() end
+        if type(mt) == "string" then return v end                -- Material, Entity, ...: keep the object
+        if (depth or 0) > 3 then return v end
+        local t = {}
+        for k, x in pairs(v) do t[k] = copyArg(x, (depth or 0) + 1) end
+        return t
+    end
+
+    -- area the recorded draws cover (false = unknown, e.g. a matrix was pushed)
+    local bb, capOnly = nil, false
+    local function ext(x0, y0, x1, y1)
+        if bb == false then return end
+        if x0 > x1 then x0, x1 = x1, x0 end
+        if y0 > y1 then y0, y1 = y1, y0 end
+        if not bb then bb = { x0, y0, x1, y1 } return end
+        if x0 < bb[1] then bb[1] = x0 end
+        if y0 < bb[2] then bb[2] = y0 end
+        if x1 > bb[3] then bb[3] = x1 end
+        if y1 > bb[4] then bb[4] = y1 end
+    end
+    local curFont, glyph = "default", {}
+    local function textBox(x, y, text, xa, ya)
+        local g = glyph[curFont]
+        if not g then
+            local gw, gh = orig.getTextSize("W")
+            g = { gw, gh }
+            glyph[curFont] = g
+        end
+        text = tostring(text)
+        local lines, longest = 1, 0
+        for line in (text .. "\n"):gmatch("(.-)\n") do
+            if #line > longest then longest = #line end
+            lines = lines + 1
+        end
+        local w, h = longest * g[1], (lines - 1) * g[2]  -- upper bound: no glyph is wider than W
+        xa, ya = xa or 0, ya or 3
+        local x0 = x - ((xa == 1) and w / 2 or (xa == 2) and w or 0)
+        local y0 = y - ((ya == 1) and h / 2 or (ya == 4) and h or 0)
+        ext(x0, y0, x0 + w, y0 + h)
+    end
+    local AREA = {
+        drawRect = function(x, y, w, h) ext(x, y, x + w, y + h) end,
+        drawRectOutline = function(x, y, w, h, t) t = t or 1 ext(x - t, y - t, x + w + t, y + h + t) end,
+        drawTexturedRect = function(x, y, w, h) ext(x, y, x + w, y + h) end,
+        drawTexturedRectUV = function(x, y, w, h) ext(x, y, x + w, y + h) end,
+        drawRoundedBox = function(r, x, y, w, h) ext(x, y, x + w, y + h) end,
+        drawRoundedBoxEx = function(r, x, y, w, h) ext(x, y, x + w, y + h) end,
+        drawLine = function(x0, y0, x1, y1) ext(x0, y0, x1, y1) end,
+        drawCircle = function(x, y, r) ext(x - r, y - r, x + r, y + r) end,
+        drawFilledCircle = function(x, y, r) ext(x - r, y - r, x + r, y + r) end,
+        drawRectRotated = function(x, y, w, h) local r = math.sqrt(w * w + h * h) / 2 ext(x - r, y - r, x + r, y + r) end,
+        drawTexturedRectRotated = function(x, y, w, h) local r = math.sqrt(w * w + h * h) / 2 ext(x - r, y - r, x + r, y + r) end,
+        drawTriangle = function(a, b, c, d, e, f) ext(math.min(a, c, e), math.min(b, d, f), math.max(a, c, e), math.max(b, d, f)) end,
+        drawSimpleText = function(x, y, text, xa, ya) textBox(x, y, text, xa, ya) end,
+        drawText = function(x, y, text, xa) textBox(x, y, text, xa, 3) end,
+        drawPoly = function(v)
+            if type(v) ~= "table" then bb = false return end
+            for _, p in ipairs(v) do ext(p.x, p.y, p.x, p.y) end
+        end,
+    }
+    AREA.drawRectFast, AREA.drawTexturedRectFast, AREA.drawTexturedRectUVFast = AREA.drawRect, AREA.drawTexturedRect, AREA.drawTexturedRectUV
+    AREA.drawRectRotatedFast, AREA.drawTexturedRectRotatedFast = AREA.drawRectRotated, AREA.drawTexturedRectRotated
+    -- calls that make the area unknowable or the blend non-standard
+    local NOAREA = { pushMatrix = true, overrideBlend = true, drawSimpleTextOutlined = true, drawTexturedTriangleUV = true,
+        pushCustomClipPlane = true, setStencilEnable = true, setBlend = true,
+        enableScissorRect = true, enableClipping = true }        -- scissor rects ignore the matrix: never cache them
+    -- inside a HUD render target, getResolution keeps answering with the screen size
+    local hudRes = nil
+    R.getResolution = function(...) if hudRes then return hudRes[1], hudRes[2] end return orig.getResolution(...) end
+
+    local setRGBA = orig.setRGBA
+    for name in pairs(RECORD) do
+        local f = orig[name]
+        if f then
+            local isDraw = name:sub(1, 4) == "draw"
+            local area = AREA[name]
+            local copies = (name == "drawPoly" or name == "setTint" or name == "pushMatrix" or name == "pushCustomClipPlane")
+            R[name] = function(...)
+                if not rec then return f(...) end
+                local n, c = select("#", ...), ...
+                if name == "setFont" then curFont = c end
+                if setRGBA and name == "setColor" and getmetatable(c) == "Color" then
+                    rec[#rec + 1] = { setRGBA, { c[1], c[2], c[3], c[4] }, 4 }   -- numbers: later edits to c can't leak in
+                elseif copies then
+                    local args = { ... }                     -- table / object arguments: copy (caller may edit them)
+                    for i = 1, n do args[i] = copyArg(args[i]) end
+                    rec[#rec + 1] = { f, args, n }
+                else
+                    rec[#rec + 1] = { f, { ... }, n }        -- numbers and strings only
+                end
+                if capOnly then
+                    if bb ~= false then
+                        if area then
+                            if not pcall(area, ...) then return f(...) end   -- bad arguments: let the real call raise its error
+                        elseif NOAREA[name] or isDraw then bb = false end
+                    end
+                    if isDraw then return end               -- captured, drawn later into the render target
+                    return f(...)
+                end
+                local r1, r2 = f(...)                       -- the real call validates the arguments first
+                if bb ~= false then
+                    if area then area(...) elseif NOAREA[name] or isDraw then bb = false end
+                end
+                return r1, r2
+            end
+        end
+    end
+    for name in pairs(UNSAFE) do
+        local f = orig[name]
+        if f then R[name] = function(...) if watching then tainted = true end return f(...) end end
+    end
+    for name in pairs(CAMERA) do
+        local f = orig[name]
+        if f then R[name] = function(...) if watching then usedCam = true end return f(...) end end
+    end
+    do
+        local f = orig.cursorPos
+        if f then R.cursorPos = function(...) if watching then usedCursor = true end return f(...) end end
+    end
+    local VM = getMethods("Vector")
+    if VM and VM.toScreen then
+        local ts = VM.toScreen
+        VM.toScreen = function(...) if watching then usedCam = true end return ts(...) end
+    end
+    -- side effects a replay would drop
+    local function taint(lib, name)
+        local f = lib and lib[name]
+        if type(f) == "function" then lib[name] = function(...) if watching then tainted = true end return f(...) end end
+    end
+    taint(net, "start") taint(hologram, "create") taint(_G, "print") taint(sound, "create") taint(bass, "loadURL")
+    -- dt-based code keeps its speed: inside a real run, frametime = time since that hook's last real run
+    local realFrametime, dtOverride = timer.frametime, nil
+    timer.frametime = function() if dtOverride then return dtOverride end return realFrametime() end
+
+    -- any input may change what the chip shows: refresh every cache
+    local epoch = 0
+    for _, h in ipairs({ "inputPressed", "inputReleased", "mouseWheeled" }) do
+        hook.add(h, "chipopt_dirty", function() epoch = epoch + 1 end)
+    end
+    -- a net message usually carries new state to show: refresh every cache after it is handled
+    local realReceive = net.receive
+    net.receive = function(name, fn)
+        if type(fn) ~= "function" then return realReceive(name, fn) end
+        return realReceive(name, function(...)
+            local a, b, c = fn(...)
+            epoch = epoch + 1
+            return a, b, c
+        end)
+    end
+
+    local ME = player()
+    local WHITE = Color(255, 255, 255, 255)
+    local function unpackN(a, n) return unpack(a, 1, n) end
+
+    -- drawhud: capture the draw calls (not drawn), replay them once into a render target at 1:1 over the
+    -- area they cover, blit that every frame. Premultiplied alpha keeps translucent pixels exact.
+    local PREMUL = { true, BLEND.SRC_ALPHA, BLEND.ONE_MINUS_SRC_ALPHA, BLENDFUNC.ADD, BLEND.ONE, BLEND.ONE_MINUS_SRC_ALPHA, BLENDFUNC.ADD }
+    local BLIT = { true, BLEND.ONE, BLEND.ONE_MINUS_SRC_ALPHA, BLENDFUNC.ADD }
+    local CLEAR = Color(0, 0, 0, 0)
+    local rtCount = 0
+    local function newRT()
+        rtCount = rtCount + 1
+        local name = "chipopt_" .. rtCount
+        if pcall(orig.createRenderTarget, name) then return name end
+    end
+    -- cost watcher: after 4 real runs, a hook averaging under CFG.minHookUs is left uncached
+    local function costly(meter, t0)
+        meter.n = meter.n + 1
+        meter.sum = meter.sum + (cpuUsed() - t0)
+        if meter.n == 4 and meter.sum / 4 * 1e6 < CFG.minHookUs then return false end
+        return true
+    end
+    local function play(list)
+        for i = 1, #list do local c = list[i] c[1](unpackN(c[2], c[3])) end
+    end
+
+    local function hudCache(id, fn)
+        local rt, bx, by, tAt, ep, ea, w, h, seen, dead, frames, cam, placed = nil, 0, 0, -1, nil, nil, 0, 0, -1, false, 0, false, false
+        local meter = { n = 0, sum = 0 }
+        local M = Matrix()
+        local function giveUp(why, list)
+            dead = true
+            STATS.uncached["drawhud:" .. id] = why
+            if rt then pcall(orig.destroyRenderTarget, rt) rt = nil end
+            if list then play(list) end            -- this frame was captured, not drawn: draw it now
+        end
+        return function(...)
+            if dead then return fn(...) end
+            local now = timer.realtime()
+            frames = frames + 1
+            local sw, sh = w, h
+            if frames % 30 == 0 or not rt then sw, sh = orig.getResolution() end
+            local stale = not rt or now - tAt >= 1 / CFG.hudHz or sw ~= w or sh ~= h or seen ~= epoch
+            local cp, ca
+            if not stale and cam then
+                cp, ca = ME:getEyePos(), ME:getEyeAngles()
+                local e = CFG.camEps
+                stale = math.abs(cp[1] - ep[1]) > e or math.abs(cp[2] - ep[2]) > e or math.abs(cp[3] - ep[3]) > e
+                    or math.abs(ca[1] - ea[1]) > e or math.abs(ca[2] - ea[2]) > e or math.abs(ca[3] - ea[3]) > e
+            end
+            if stale and rt and placed then
+                -- direct: draw straight into the render target at the last origin; the list is only insurance
+                rec, watching, tainted, usedCam, bb, capOnly = {}, true, false, false, nil, false
+                dtOverride = tAt >= 0 and (now - tAt) or nil
+                hudRes = { sw, sh }
+                local t0 = cpuUsed()
+                orig.selectRenderTarget(rt)
+                orig.clear(CLEAR)
+                orig.overrideBlend(unpack(PREMUL))
+                M:setTranslation(Vector(-bx, -by, 0))
+                orig.pushMatrix(M)
+                local ok, a, b = pcall(fn, ...)
+                orig.popMatrix()
+                orig.overrideBlend(false)
+                orig.selectRenderTarget()
+                hudRes, dtOverride = nil, nil
+                local list, bad, area = rec, tainted, bb
+                rec, watching = nil, false
+                if not ok then play(list) error(a, 0) end
+                if bad then giveUp("unsafe call", list) return a, b end
+                if area == false then giveUp("area unknown (matrix, scissor, outline text, custom blend...)", list) return a, b end
+                if area and (area[1] < bx or area[2] < by or area[3] > bx + 1022 or area[4] > by + 1022) then
+                    play(list)                                  -- something fell outside the target: draw this frame directly
+                    placed = false                              -- and place the target again on the next frame
+                    tAt = -1
+                    return a, b
+                end
+                tAt, w, h, seen, cam = now, sw, sh, epoch, usedCam
+                if not costly(meter, t0) then giveUp("too cheap to cache", list) return a, b end
+                if cam then
+                    cp, ca = cp or ME:getEyePos(), ca or ME:getEyeAngles()
+                    ep, ea = { cp[1], cp[2], cp[3] }, { ca[1], ca[2], ca[3] }
+                end
+                STATS.hudRuns = STATS.hudRuns + 1
+            elseif stale then
+                rec, watching, tainted, usedCam, bb, capOnly = {}, true, false, false, nil, true
+                dtOverride = tAt >= 0 and (now - tAt) or nil
+                local ok, a, b = pcall(fn, ...)
+                dtOverride = nil
+                local list, bad, area = rec, tainted, bb
+                rec, watching, capOnly = nil, false, false
+                if not ok then play(list) error(a, 0) end
+                if bad then giveUp("unsafe call", list) return a, b end
+                if area == false then giveUp("area unknown (matrix, outline text, custom blend...)", list) return a, b end
+                if area == nil then return a, b end              -- drew nothing this time
+                local x0, y0 = math.floor(area[1]) - 2, math.floor(area[2]) - 2
+                if area[3] - x0 > 1022 or area[4] - y0 > 1022 then giveUp("area larger than 1024", list) return a, b end
+                if not rt then rt = newRT() if not rt then giveUp("no render target", list) return a, b end end
+                orig.selectRenderTarget(rt)
+                orig.clear(CLEAR)
+                orig.overrideBlend(unpack(PREMUL))
+                M:setTranslation(Vector(-x0, -y0, 0))
+                orig.pushMatrix(M)
+                play(list)
+                orig.popMatrix()
+                orig.overrideBlend(false)
+                orig.selectRenderTarget()
+                bx, by, tAt, w, h, seen, cam, placed = x0, y0, now, sw, sh, epoch, usedCam, true
+                if cam then
+                    cp, ca = cp or ME:getEyePos(), ca or ME:getEyeAngles()
+                    ep, ea = { cp[1], cp[2], cp[3] }, { ca[1], ca[2], ca[3] }
+                end
+                STATS.hudRuns = STATS.hudRuns + 1
+            else
+                STATS.hudReplays = STATS.hudReplays + 1
+            end
+            orig.overrideBlend(unpack(BLIT))
+            orig.setColor(WHITE)
+            orig.setRenderTargetTexture(rt)
+            orig.drawTexturedRect(bx, by, 1024, 1024)
+            orig.setRenderTargetTexture()
+            orig.overrideBlend(false)
+        end
+    end
+
+    -- render (screens): draw into a render target, blit it every frame
+    local BLACK = Color(0, 0, 0, 255)
+    local function screenCache(id, fn)
+        local rt, tAt, cx, cy, seen, dead, cur = nil, -1, nil, nil, -1, false, true
+        local meter = { n = 0, sum = 0 }
+        return function(...)
+            if dead then return fn(...) end
+            if not rt then
+                rt = newRT()
+                if not rt then dead = true STATS.uncached["render:" .. id] = "no render target" return fn(...) end
+            end
+            local now = timer.realtime()
+            local x, y
+            if cur then x, y = orig.cursorPos(ME) end
+            if now - tAt >= 1 / CFG.screenHz or x ~= cx or y ~= cy or seen ~= epoch then
+                local t0 = cpuUsed()
+                orig.selectRenderTarget(rt)
+                orig.clear(BLACK)
+                watching, tainted, usedCursor = true, false, false   -- watch for unsafe calls, no list
+                dtOverride = tAt >= 0 and (now - tAt) or nil
+                local ok, err = pcall(fn, ...)
+                dtOverride = nil
+                local bad = tainted
+                cur = usedCursor
+                watching = false
+                orig.selectRenderTarget()
+                if not ok then error(err, 0) end
+                if bad then dead = true STATS.uncached["render:" .. id] = true end   -- show this frame, then stop caching
+                if cur and x == nil then x, y = orig.cursorPos(ME) end
+                if not costly(meter, t0) then
+                    dead = true
+                    STATS.uncached["render:" .. id] = "too cheap to cache"
+                    orig.setColor(WHITE) orig.setRenderTargetTexture(rt) orig.drawTexturedRect(0, 0, 1024, 1024) orig.setRenderTargetTexture()
+                    pcall(orig.destroyRenderTarget, rt) rt = nil
+                    return
+                end
+                tAt, cx, cy, seen = now, x, y, epoch
+                STATS.scrRuns = STATS.scrRuns + 1
+            else
+                STATS.scrBlits = STATS.scrBlits + 1
+            end
+            orig.setColor(WHITE)
+            orig.setRenderTargetTexture(rt)
+            orig.drawTexturedRect(0, 0, 1024, 1024)
+            orig.setRenderTargetTexture()
+        end
+    end
+
+    local realAdd = hook.add
+    hook.add = function(hookname, name, fn)
+        if type(hookname) == "string" and type(fn) == "function" then
+            local l = string.lower(hookname)
+            if l == "drawhud" and CFG.cacheHud then return realAdd(hookname, name, hudCache(tostring(name), fn)) end
+            if l == "render" and CFG.cacheScreens then return realAdd(hookname, name, screenCache(tostring(name), fn)) end
+        end
+        return realAdd(hookname, name, fn)
+    end
+
+    if CFG.cacheFonts and orig.createFont then
+        local fonts = {}
+        R.createFont = function(...)
+            local n, a, parts = select("#", ...), { ... }, {}
+            for i = 1, n do parts[i] = tostring(a[i]) end
+            local key = n .. ":" .. table.concat(parts, "|")
+            local f = fonts[key]
+            if f then STATS.fontHits = STATS.fontHits + 1 return f end
+            f = orig.createFont(...)
+            fonts[key] = f
+            return f
+        end
+    end
+end
+
+if CFG.report and (SERVER or player() == owner()) then
+    timer.create("chipopt_report", 10, 0, function()
+        local s = STATS
+        print(string.format("[chipopt %s] hud %d runs / %d replays | screen %d runs / %d blits | holo %d skipped / %d sent",
+            SERVER and "sv" or "cl", s.hudRuns, s.hudReplays, s.scrRuns, s.scrBlits, s.holoSkipped, s.holoPassed))
+    end)
+end
+
+return CHIPOPT

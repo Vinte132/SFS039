@@ -1,0 +1,70 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Lumen Titan Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>lumen_titan.txt</code> · started 2026-11-14 10:12</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Adjust the size to fit room in the picture</p>
+<p>A screenshot came back from inside the Titan, taken in engineering and looking forward through the open</p>
+<p>bulkhead, with one line: adjust the size to fit the room. The props were all there: the console glowing blue,</p>
+<p>two monitors, the drawer units. But a pale oval hung under the ceiling, white curved walls pinched the cockpit</p>
+<p>opening, and the floor was a smooth dark dome instead of the train-floor plates. My fit check had tested every</p>
+<p>prop against the shell. It had never tested the shell against the room, and the stretch I gave the shell had</p>
+<p>pushed tilted parts inward.</p>
+<h2>2. Plan</h2>
+<p>sfsim draws holograms as boxes and sorts by centre, so it could not show this; numbers could. I wrote</p>
+<p>holocheck.py: it samples the real surface of each hologram shape (hq_torus has a hole 0.75 of its radius, read</p>
+<p>from the wire model&#x27;s bounds) and reports any point inside the cabin box. It found five parts, matching the</p>
+<p>picture: the belly egg covering the floor, the top armour dipping into the lounge, both cheek plates, and the</p>
+<p>rear egg whose surface crossed the lounge. Goal: zero intruders with the cabin unchanged, the props untouched,</p>
+<p>and the scenarios still passing. Proof of failure: any intruder left, or any scenario that breaks.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 10:12:24</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_idle.json --story story_titan_fit.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 1.9% of quota</li>
+<li>probes: holos=188, pz=96, anch=true, props=410, built=True</li>
+<li>not simulated: light.create, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setPos, render.draw3DSprite (3D, not rasterized)</li>
+</ul>
+<p>Before these runs, holocheck.py moved from five intruders to two front bolts in the box corner, behind the slanted wall, and then to zero after I lifted them onto the shell. I dropped the rear egg, laid the belly below the floor, flattened the top armour above the ceiling and moved the cheek plates ahead of the cockpit; the tail, exhausts and rear bolts followed onto the main egg. Idle still built all parts, now 188 holograms instead of 189.</p>
+<h3>Run 2 · run · 10:12:25</h3>
+<p><code>sfsim.py run lumen_titan.txt -s titan_park.json --story story_titan_fit.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 0.3% of quota</li>
+<li>CPU client:Owner: peak 1.1% of quota</li>
+<li>CPU client:Viewer: peak 2% of quota</li>
+<li>probes: door=40, n=32, hatch=126</li>
+<li>not simulated: render.draw3DSprite (3D, not rasterized), light.create, Light:setBrightness, Entity:emitSound (audio), Light:draw, Light:setPos</li>
+</ul>
+<h3>Run 3 · run · 10:12:25</h3>
+<p><code>sfsim.py run t_titan_drive.txt -s titan_drive.json --story story_titan_fit.md -o /tmp/sfsim/tdrive2</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0</li>
+<li>CPU server: peak 0.5% of quota</li>
+<li>CPU client:Owner: peak 1.2% of quota</li>
+<li>CPU client:Viewer: peak 1.8% of quota</li>
+<li>probes: up=[-0.999998, 0, 0.00192581], pos=[550.021, 0, 257.349], maxx=561.807</li>
+<li>not simulated: Light:draw, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Light:setPos, 3D render hooks (postdrawtranslucentrenderables): code runs and is checked, output not rasterized, Light:setBrightness</li>
+<li>frames: /tmp/sfsim/tdrive2/sheet.png</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I replaced lumen_titan.txt in the user&#x27;s starfall folder and kept the previous build as</p>
+<p>lumen_titan_v1_backup.txt in the work folder. The cabin and all 32 props are unchanged; only shell holograms</p>
+<p>moved, and none of the 27 shell parts now touches the cabin box. Parking, the door, the !mech message and the</p>
+<p>wall climb still pass. What I could not see is how the new belly and tail read from outside in real lighting.</p>
+<p>I asked the user to stand where the screenshot was taken and look forward again.</p>
+<p>Terminal insight: when two systems share a space, I check both directions; I tested props against the shell and</p>
+<p>never the shell against the room, and the user&#x27;s first screenshot found what my one-way check could not.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>lumen_titan.txt</code> · 78649 bytes · sha256 f9cbfed1233704f4</li>
+<li>install path: <code>garrysmod/data/starfall/lumen_titan.txt</code></li>
+<li>runs logged: 3 · last result: PASS</li>
+<li>closed: 2026-11-14 10:12</li>
+</ul>

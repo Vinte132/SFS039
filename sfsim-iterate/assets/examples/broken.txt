@@ -1,0 +1,7 @@
+--@name Broken on purpose (selftest)
+--@client
+-- GMod/E2 names that don't exist in StarfallEx: sfsim must flag them with hints
+hook.add("drawhud", "x", function()
+    local t = CurTime()
+    render.drawRectangle(0, 0, 10, 10)
+end)

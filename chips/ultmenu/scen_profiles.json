@@ -1,0 +1,105 @@
+{
+ "duration": 9,
+ "players": 1,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    500,
+    689
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    866,
+    710
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.55,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    1042,
+    651
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.5,
+   "cursor": [
+    866,
+    710
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.55,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.0,
+   "lua": "return 'radar after off: ' .. tostring(FAKEFS ~= nil)",
+   "realm": "owner"
+  },
+  {
+   "t": 3.5,
+   "cursor": [
+    973,
+    651
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.55,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.0,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   4.3
+  ]
+ },
+ "probes": {},
+ "expect": {
+  "max_errors": 0,
+  "print_absent": "[Ultimate Menu]",
+  "asserts": [
+   "string.find(CG.FAKEFS['ultimate_menu.json'] or '', '\"p1\"') ~= nil",
+   "string.find(CG.FAKEFS['ultimate_menu.json'] or '', '\"radar\":true') ~= nil",
+   "drawn('Profile 1 loaded')"
+  ]
+ },
+ "track_every": 0.25,
+ "asserts": null
+}

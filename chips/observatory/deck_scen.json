@@ -1,0 +1,82 @@
+{
+ "duration": 9,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "events": [
+  {
+   "t": 1.5,
+   "key": "END"
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    960,
+    394
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.3,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.0,
+   "cursor": [
+    659,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.3,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.0,
+   "cursor": [
+    1100,
+    600
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.5,
+   "cursor": [
+    730,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.8,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "capture": {
+  "times": [
+   4.5,
+   7.0
+  ]
+ },
+ "probes": {
+  "clHill": "CL.CFG.hillMode",
+  "svHill": "L.CFG.hillMode",
+  "clPal": "CL.CFG.palette",
+  "obs": "CL.CFG.obsSize",
+  "tris": "CG.ARCADE.tris",
+  "hillTop": "CG.ARCADE.hillTop"
+ },
+ "expect": {
+  "probes": {
+   "clHill": true,
+   "svHill": true,
+   "clPal": 13
+  }
+ },
+ "score": "(CG.ARCADE.hillTop or 0) > 0 and 1 or 0"
+}

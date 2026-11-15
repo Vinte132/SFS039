@@ -1,0 +1,8 @@
+--@name gov_t_wire
+--@server
+-- test rig: all load comes from wire input triggers
+wire.adjustInputs({ "A", "B", "C" }, { "normal", "normal", "vector" })
+local x = 0
+hook.add("input", "w", function(name, v)
+    for i = 1, 400 do x = math.sin(x + i) end
+end)

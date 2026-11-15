@@ -1,0 +1,26 @@
+{
+ "duration": 14,
+ "players": 2,
+ "cfg": {
+  "arcade": false
+ },
+ "probes": {
+  "ready": "CL.ARC.ready",
+  "items": "#CL.ARC.items",
+  "tris": "CL.ARC.tris",
+  "floor": "CL.ARC.floorTris",
+  "halo": "CL.ARC.halo ~= nil",
+  "sm": "CL.ARC.smOn"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.ARC.ready",
+   "#CL.ARC.items == 0",
+   "CL.ARC.floorTris > 0",
+   "CL.ARC.halo == nil",
+   "not CL.ARC.smOn"
+  ]
+ },
+ "cfg_table": "DEFAULTS"
+}

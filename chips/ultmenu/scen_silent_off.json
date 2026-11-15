@@ -1,0 +1,149 @@
+{
+ "duration": 10,
+ "players": 2,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -20,
+    40,
+    0
+   ]
+  },
+  {
+   "class": "npc_fastzombie",
+   "model": "models/zombie/fast.mdl",
+   "pos": [
+    400,
+    300,
+    0
+   ]
+  },
+  {
+   "class": "npc_headcrab",
+   "model": "models/headcrabclassic.mdl",
+   "pos": [
+    600,
+    -300,
+    0
+   ]
+  },
+  {
+   "class": "npc_combine_s",
+   "model": "models/combine_soldier.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.2,
+   "lua": "for _, e in ipairs(find.byClass('npc_*')) do e:setHealth(60) end return #find.byClass('npc_*')",
+   "realm": "server"
+  },
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 0.9,
+   "cursor": [
+    500,
+    621
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 0.95,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.3,
+   "cursor": [
+    1141,
+    384
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.35,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.7,
+   "cursor": [
+    859,
+    368
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.75,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.9,
+   "cursor": [
+    1072,
+    680
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.95,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.1,
+   "cursor": [
+    859,
+    628
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.15,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   9.0
+  ]
+ },
+ "track": {
+  "pool": "L.AZ and #L.AZ.slugs or 0",
+  "vol": "L.AZ and #L.AZ.volleys or 0",
+  "sil": "CFG and CFG.az and (CFG.az.silent and 1 or 0) or -1",
+  "lsil": "L.CFG and (L.CFG.az.silent and 1 or 0) or -1"
+ },
+ "track_every": 0.25,
+ "probes": {
+  "holos": "#holos",
+  "kills": "CL.X.az.kills",
+  "stations": "CL.X.az.stations"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.vol) >= 1"
+  ]
+ }
+}

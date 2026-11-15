@@ -1,0 +1,38 @@
+{
+  "duration": 6,
+  "players": 2,
+  "cfg": {"worldEvery": 3, "historyEvery": 2, "archiveEvery": 4},
+  "entities": [
+    {"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [120, 0, 20], "frozen": true, "mass": 40},
+    {"class": "prop_physics", "model": "models/props_c17/oildrum001.mdl", "pos": [3000, 0, 20], "frozen": true}
+  ],
+  "events": [
+    {"t": 1.0, "chat": "!dbg mark spawnA"},
+    {"t": 1.2, "chat": "!dbg mark red base"},
+    {"t": 1.5, "chat": "!dbg note bridge too narrow"},
+    {"t": 1.8, "chat": "!dbg unmark spawnA"},
+    {"t": 2.0, "chat": "hello everyone", "player": 2},
+    {"t": 2.2, "damage": {"target": "chip", "amount": 25}},
+    {"t": 2.5, "move": {"pos": [400, 200, 0], "ang": [0, 90, 0]}, "player": 2},
+    {"t": 3.0, "chat": "!dbg snap"},
+    {"t": 3.5, "chat": "!dbg bogus"}
+  ],
+  "expect": {
+    "max_errors": 0,
+    "max_cpu_pct": 50,
+    "print_contains": ["[dbg] marked 'spawnA'", "[dbg] marked 'red base'", "[dbg] world scan started"],
+    "asserts": [
+      "CL.writes > 5",
+      "#CL.history >= 4",
+      "CL.marksAll[CL.map]['red base'] ~= nil",
+      "CL.marksAll[CL.map]['spawnA'] == nil",
+      "CL.canWrite == true",
+      "CL.worldRaw ~= 'null'",
+      "CL.svRaw ~= 'null'"
+    ]
+  },
+  "probes": {
+    "writes": "CL.writes", "bytes": "CL.bytes", "lastFile": "CL.lastFile", "history": "#CL.history",
+    "events": "#CL.events", "svNums": "CL.svNums", "fps": "CL.fps", "ext": "CL.ext"
+  }
+}

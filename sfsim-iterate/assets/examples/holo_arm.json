@@ -1,0 +1,1 @@
+{"duration": 0.5, "players": 1, "score": "-dist(holo(4).pos, chip.pos + Vector(60,0,30))", "probes": {"tip": "holo(4).pos", "miss": "dist(holo(4).pos, chip.pos + Vector(60,0,30))"}}

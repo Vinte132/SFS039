@@ -1,0 +1,136 @@
+{
+ "duration": 9,
+ "players": 2,
+ "entities": [
+  {
+   "class": "sky_camera",
+   "model": "models/editor/axis_helper.mdl",
+   "pos": [
+    9000,
+    -7000,
+    3000
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.4,
+   "key": "INSERT"
+  },
+  {
+   "t": 0.9,
+   "cursor": [
+    1370,
+    570
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 0.95,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.4,
+   "cursor": [
+    1300,
+    300
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.5,
+   "wheel": -1
+  },
+  {
+   "t": 1.55,
+   "wheel": -1
+  },
+  {
+   "t": 1.6,
+   "wheel": -1
+  },
+  {
+   "t": 1.65,
+   "wheel": -1
+  },
+  {
+   "t": 1.7,
+   "wheel": -1
+  },
+  {
+   "t": 1.75,
+   "wheel": -1
+  },
+  {
+   "t": 1.8,
+   "wheel": -1
+  },
+  {
+   "t": 1.85,
+   "wheel": -1
+  },
+  {
+   "t": 2.6,
+   "lua": "return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 3.0,
+   "key": "HOME"
+  },
+  {
+   "t": 4.0,
+   "cursor": [
+    400,
+    700
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.0,
+   "key": "K"
+  },
+  {
+   "t": 6.5,
+   "key": "BACKSPACE"
+  }
+ ],
+ "capture": {
+  "times": [
+   2.5,
+   3.8,
+   4.6,
+   6.2,
+   8.5
+  ]
+ },
+ "track": {
+  "mapHT": "(CL.X and CL.X.mapHT or 0)",
+  "top": "CL.S.mapTop and 1 or 0",
+  "panx": "CL.mapPan and CL.mapPan.x or 0",
+  "mode": "CL.viewMode == 'map' and 1 or 0",
+  "mk": "CL.markerOk and 1 or 0"
+ },
+ "track_every": 0.5,
+ "probes": {
+  "bounds": "CL.X.wb and tostring(CL.X.wb.hi)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "print_absent": "[Ultimate Menu]",
+  "asserts": [
+   "maxv(track.mapHT) > 4000",
+   "track.top[8] == 1",
+   "maxv(track.mode) == 1",
+   "maxv(track.mk) == 1",
+   "last(track.top) == 0",
+   "abs(last(track.panx)) < 1"
+  ]
+ }
+}

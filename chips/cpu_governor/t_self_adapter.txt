@@ -1,0 +1,12 @@
+--@name gov_t_adapter
+--@include wire_governor_adapter.txt
+--@server
+require("wire_governor_adapter.txt")
+-- test rig: think + fast timer load, with the adapter
+local x = 0
+hook.add("think", "t", function()
+    for i = 1, 900 do x = math.sin(x + i) end
+end)
+timer.create("fast", 0.05, 0, function()
+    for i = 1, 900 do x = math.sin(x + i) end
+end)

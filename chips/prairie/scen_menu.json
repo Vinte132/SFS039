@@ -1,0 +1,100 @@
+{
+ "duration": 12,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    300,
+    -300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "END"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1056,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 6.0,
+   "cursor": [
+    960,
+    505
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 6.1,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 6.5,
+   "cursor": [
+    300,
+    300
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   3.0
+  ]
+ },
+ "track": {
+  "pt": "CG.LAND and CG.LAND.pathT or -1"
+ },
+ "track_every": 0.5,
+ "probes": {
+  "tab": "CL.UI.tab",
+  "path": "tostring(CL.CFG.pathOn)",
+  "srv": "tostring(L.CFG.pathOn)",
+  "pathT": "CG.LAND.pathT",
+  "ready": "tostring(CG.LAND.ready)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.UI.tab == 8",
+   "CL.CFG.pathOn == false",
+   "L.CFG.pathOn == false",
+   "CG.LAND.pathT == 0",
+   "track.pt[10] > 0",
+   "drawn('Dirt path toward the hill')"
+  ]
+ }
+}

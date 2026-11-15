@@ -1,0 +1,4 @@
+{"duration": 2, "players": 2,
+ "events": [{"t": 0.5, "press": [100, 30]}, {"t": 1.0, "press": [100, 80]}, {"t": 1.2, "press": [100, 80], "player": 2}],
+ "expect": {"wire": {"Lights": 1, "Doors": 1, "Alarm": 0}, "print_contains": "Lights -> true", "drawn_contains": "Lights: ON", "no_layout": true},
+ "probes": {"state": "L.state"}}

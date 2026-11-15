@@ -1,0 +1,55 @@
+{
+ "duration": 60,
+ "players": 1,
+ "cfg": {
+  "selfTest": true
+ },
+ "capture": false,
+ "track": {
+  "cut1": "L.targets[1] and L.targets[1].cut or 0",
+  "div1": "L.targets[1] and L.targets[1].div or 0",
+  "lim1": "L.targets[1] and L.targets[1].limit and 1 or 0",
+  "cut2": "L.targets[2] and L.targets[2].cut or 0",
+  "div2": "L.targets[2] and L.targets[2].div or 0",
+  "lim2": "L.targets[2] and L.targets[2].limit and 1 or 0",
+  "cut3": "L.targets[3] and L.targets[3].cut or 0",
+  "div3": "L.targets[3] and L.targets[3].div or 0",
+  "lim3": "L.targets[3] and L.targets[3].limit and 1 or 0",
+  "cut4": "L.targets[4] and L.targets[4].cut or 0",
+  "div4": "L.targets[4] and L.targets[4].div or 0",
+  "lim4": "L.targets[4] and L.targets[4].limit and 1 or 0"
+ },
+ "track_every": 1,
+ "probes": {
+  "cut1": "last(track.cut1)",
+  "div1": "last(track.div1)",
+  "lim1": "last(track.lim1)",
+  "cut2": "last(track.cut2)",
+  "div2": "last(track.div2)",
+  "lim2": "last(track.lim2)",
+  "cut3": "last(track.cut3)",
+  "div3": "last(track.div3)",
+  "lim3": "last(track.lim3)",
+  "cut4": "last(track.cut4)",
+  "div4": "last(track.div4)",
+  "lim4": "last(track.lim4)",
+  "late_min1": "return (function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut1)",
+  "late_min3": "return (function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut3)"
+ },
+ "score": "return -abs(last(track.cut1)-0.66) - abs(last(track.cut3)-0.66) - 5*max(0, 0.60-(function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut1)) - 5*max(0, 0.60-(function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut3)) - 0.02*(function(s) for i=1,#s do if s[i]>=0.6 then return i end end return 99 end)(track.cut1)",
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 10,
+  "asserts": [
+   "last(track.cut1) < 0.75",
+   "last(track.cut3) < 0.75",
+   "return (function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut1) >= 0.60",
+   "return (function(s) local m=1 for i=25,#s do m=min(m,s[i]) end return m end)(track.cut3) >= 0.60",
+   "last(track.lim2) == 1",
+   "last(track.cut2) > 0.40",
+   "last(track.lim4) == 1",
+   "last(track.cut4) < 0.05"
+  ]
+ }
+}

@@ -1,0 +1,96 @@
+{
+ "duration": 16,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "events": [
+  {
+   "t": 0.5,
+   "key": "END"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1056,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    1306,
+    318
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.6,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 2.5,
+   "cursor": [
+    991,
+    277
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.6,
+   "key": "MOUSE1",
+   "dur": 0.15
+  },
+  {
+   "t": 3.0,
+   "cursor": [
+    960,
+    500
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.2,
+   "wheel": -1
+  },
+  {
+   "t": 3.4,
+   "wheel": -1
+  },
+  {
+   "t": 3.6,
+   "wheel": -1
+  }
+ ],
+ "capture": {
+  "times": [
+   4.0
+  ]
+ },
+ "probes": {
+  "tab": "CL.UI.tab",
+  "scroll": "CL.UI.scroll[7]",
+  "contentH": "CL.UI.contentH",
+  "arcade": "CL.CFG.arcade",
+  "srvArcade": "L.CFG.arcade",
+  "p2Items": "#CL.ARC.items"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.UI.tab == 7",
+   "CL.CFG.arcade == false",
+   "L.CFG.arcade == false",
+   "CL.UI.scroll[7] > 0",
+   "#CL.ARC.items == 0"
+  ]
+ },
+ "cfg": {
+  "hideProps": false
+ }
+}

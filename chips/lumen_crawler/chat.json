@@ -1,0 +1,7 @@
+{"duration": 3, "players": 2,
+ "player_specs": [{"name": "Owner", "pos": [-200, 0, 0]}, {"name": "Viewer", "pos": [0, -400, 0], "ang": [0, 90, 0]}],
+ "world": {"floor": 0, "boxes": [{"min": [320, -300, 0], "max": [380, 300, 400]}]},
+ "events": [{"t": 1.0, "chat": "!mech"}, {"t": 1.5, "chat": "!mech recall"}],
+ "expect": {"max_errors": 0, "max_warnings": 0, "print_contains": ["!mech is blocked on this server (Permission player.enterVehicle: This function is admin only). Look at the mech and press E"],
+            "asserts": ["CG.MECHH.built == true", "CG.MECH.px > 250"]}
+}

@@ -1,0 +1,302 @@
+{
+ "duration": 8.6,
+ "players": 3,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    500,
+    315
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.2,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    500,
+    349
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.6500000000000001,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.2,
+   "cursor": [
+    500,
+    383
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.25,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.4000000000000004,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.8,
+   "cursor": [
+    500,
+    417
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.8499999999999996,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.0,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.4,
+   "cursor": [
+    500,
+    451
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.4499999999999997,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.6,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.0,
+   "cursor": [
+    500,
+    485
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.2,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.6,
+   "cursor": [
+    500,
+    519
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.6499999999999995,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.8,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.2,
+   "cursor": [
+    500,
+    553
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.25,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.4,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.8,
+   "cursor": [
+    500,
+    587
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.85,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 6.0,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 6.3999999999999995,
+   "cursor": [
+    500,
+    621
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 6.449999999999999,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 6.6,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 7.0,
+   "cursor": [
+    500,
+    655
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 7.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 7.2,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 7.6,
+   "cursor": [
+    500,
+    689
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 7.6499999999999995,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 7.8,
+   "cursor": [
+    1700,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   1.5,
+   2.1,
+   2.7,
+   3.3,
+   3.9,
+   4.5,
+   5.1,
+   5.7,
+   6.3,
+   6.9,
+   7.5,
+   8.1
+  ]
+ },
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    100,
+    0
+   ]
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    120,
+    0,
+    20
+   ]
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "no_layout": true
+ }
+}

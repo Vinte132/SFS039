@@ -1,0 +1,30 @@
+--@name HUD test
+--@shared
+--@include libs/optimizer.txt
+require("libs/optimizer.txt")
+local CFG = {
+    accent = Color(80, 170, 255),
+    radius = 8,
+    fontSize = 28,
+}
+if SERVER then
+    local h = hologram.create(chip():getPos() + Vector(0,0,40), Angle(), "models/holograms/cube.mdl")
+    local t0 = timer.curtime()
+    hook.add("think", "spin", function()
+        h:setAngles(Angle(0, (timer.curtime()-t0)*90, 0))
+    end)
+    hook.add("clientinitialized", "hi", function(ply)
+        net.start("hello") net.writeString("welcome " .. ply:getName()) net.writeUInt(42, 8) net.send(ply)
+    end)
+else
+    local font = render.createFont("Roboto", CFG.fontSize, 600)
+    local msg = "waiting"
+    net.receive("hello", function() msg = net.readString() .. " " .. net.readUInt(8) end)
+    hook.add("drawhud", "hud", function()
+        render.setColor(Color(20,20,30,220))
+        render.drawRoundedBox(CFG.radius, 20, 20, 300, 80)
+        render.setColor(CFG.accent)
+        render.setFont(font)
+        render.drawSimpleText(40, 40, msg)
+    end)
+end

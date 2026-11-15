@@ -1,0 +1,1 @@
+{"duration": 3, "expect": {"drawn_contains": "welcome Owner 42", "holograms": 1, "max_cpu_pct": 50}, "probes": {"spin": "holo(1).ang.y"}}

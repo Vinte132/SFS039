@@ -1,0 +1,1 @@
+{"duration": 6, "players": 1, "holo_limit": 150, "expect": {"max_errors": 0, "print_contains": ["build stopped at"]}}

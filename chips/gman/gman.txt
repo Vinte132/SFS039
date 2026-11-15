@@ -121,11 +121,12 @@ local HIP = 40                      -- state height above the feet (pelvis is 38
 local CNT = { "punchN", "landN", "takeN", "boomN", "slamN", "throwN", "teleN" }
 -- punchK: strength of the last punch (0 jab .. 1 full haymaker); pcharge: haymaker being charged
 local function i16(v) return mclamp(mfloor(v + 0.5), -32767, 32767) end
+local function wrap180(a) return ((a + 180) % 360) - 180 end      -- angles travel as deg * 100 in 16 bits: keep them in (-180, 180]
 local function writeState(S)
     net.writeFloat(S.t)
     net.writeFloat(S.px) net.writeFloat(S.py) net.writeFloat(S.pz)
     net.writeInt(i16(S.vx), 16) net.writeInt(i16(S.vy), 16) net.writeInt(i16(S.vz), 16)
-    net.writeInt(i16(S.yaw * 100), 16) net.writeInt(i16(S.aimY * 100), 16) net.writeInt(i16(S.aimP * 100), 16)
+    net.writeInt(i16(wrap180(S.yaw) * 100), 16) net.writeInt(i16(wrap180(S.aimY) * 100), 16) net.writeInt(i16(mclamp(S.aimP, -180, 180) * 100), 16)
     net.writeUInt(S.mode, 2)
     for _, k in ipairs(CNT) do net.writeUInt(S[k] % 256, 8) end
     net.writeUInt(mclamp(mfloor(S.landI * 255), 0, 255), 8)
@@ -305,6 +306,7 @@ if SERVER then
             return ""
         end
     end)
+    local hurt, shove                                  -- (defined below with the other powers)
     local RAM = { t = 0 }
     net.receive("gm_st", function(_, ply)
         if ply ~= OWNER then return end
@@ -324,8 +326,8 @@ if SERVER then
             local sp = msqrt(sp2)
             for _, v in ipairs(find.inSphere(Vector(S.px, S.py, S.pz), 60)) do
                 if alive(v) and v ~= OWNER and v ~= seat and (v:isNPC() or v:isPlayer()) then
-                    pcall(v.applyDamage, v, sp / 20, OWNER, CHIP, nil, v:getPos())
-                    pcall(v.setVelocity, v, Vector(S.vx, S.vy, S.vz + 300) * 0.5)
+                    hurt(v, sp / 20, v:getPos(), nil, nil)
+                    shove(v, Vector(S.vx, S.vy, S.vz + 300) * 0.5)
                 end
             end
         end
@@ -393,22 +395,39 @@ if SERVER then
         if t0 > t1 then return nil end
         return t0, t1
     end
-    local hurt                                         -- (defined below; the sweep deals the once-per-NPC throw damage)
     local function setVel(e, v)
         pcall(function() local ph = e:getPhysicsObject() ph:wake() ph:setVelocity(v) end)
     end
-    -- anti-tunnelling: if the prop would pass through an NPC this tick, put it at the contact point
-    -- with its velocity intact so the engine's own collision (and impact damage) happens
-    local function sweepProp(P, dt)
+    local function removeProp(P)
+        if alive(P.e) then pcall(P.e.remove, P.e) end
+    end
+    -- anti-tunnelling: if the prop would pass through an NPC before the next sweep, put it at the contact point
+    -- with its velocity intact so the engine's own collision (and impact damage) happens.
+    -- Policy for impact props: removed a moment after their first NPC contact, and removed at once if a player is
+    -- within reach of their next step (they never rely on the engine stopping them).
+    local function sweepProp(P, now, dt, players)
         local e = P.e
         local p, v = e:getPos(), e:getVelocity()
         local sp = v:getLength()
-        if sp < 150 then return end
         local s = e:obbSize()
         local r = mclamp(mmax(s.x, s.y, s.z) * 0.5, 4, 30)
+        if P.kind == "impact" then
+            local nxt = p + v * dt
+            for _, pl in ipairs(players) do
+                if alive(pl) then
+                    local c = pl:getPos()
+                    if segPointDist(p, nxt, c.x, c.y, c.z + 36) < r + 40 then removeProp(P) P.dead = true return end
+                end
+            end
+        end
+        if sp < 150 then return end
         local len = sp * dt
-        for _, n in ipairs(find.inSphere(p + v * (dt * 0.5), len * 0.5 + 220)) do
-            if alive(n) and n:isNPC() then
+        if now >= (P.candT or 0) then                  -- NPCs near the flight path, refreshed 4x a second
+            P.candT, P.cand = now + 0.25, {}
+            for _, n in ipairs(find.inSphere(p, 1100)) do if alive(n) and n:isNPC() then P.cand[#P.cand + 1] = n end end
+        end
+        for _, n in ipairs(P.cand) do
+            if alive(n) then
                 local c, hx, hy, hz = livingBox(n)
                 local t0, t1 = 0, 1
                 t0, t1 = slab(p.x, v.x * dt, c.x - hx - r, c.x + hx + r, t0, t1)
@@ -425,24 +444,33 @@ if SERVER then
                     if P.kind == "throw" and CFG.throwDamage > 0 then
                         hurt(n, CFG.throwDamage, at, v / sp, { kind = "throw" })
                     end
+                    if P.kind == "impact" and not P.dieAt then P.dieAt = now + 0.12 end   -- long enough for the engine's hit
                 end
             end
         end
     end
-    local function removeProp(P)
-        if alive(P.e) then pcall(P.e.remove, P.e) end
-    end
+    local SW = { t = 0, last = 0, prune = 0 }
+    -- swept at ~20 Hz (not every tick), with a cached candidate list per prop
     hook.add("tick", "gm_proj", function()
-        if #PROJ == 0 then return end
-        local now, dt = curtime(), mclamp(timer.frametime(), 0.005, 0.05)
+        local now = curtime()
+        if now >= SW.prune then                        -- forget beam-impact timers of NPCs that are gone or past due
+            SW.prune = now + 1
+            for npc, t in pairs(IMPT) do if t < now or not alive(npc) then IMPT[npc] = nil end end
+        end
+        if #PROJ == 0 or now < SW.t then return end
+        local dt = mclamp(now - SW.last, 0.02, 0.12)
+        SW.t, SW.last = now + 0.05, now
+        local players = {}
+        for _, pl in ipairs(find.allPlayers()) do if alive(pl) and pl ~= OWNER then players[#players + 1] = pl end end
         for i = #PROJ, 1, -1 do
             local P = PROJ[i]
-            local gone = not alive(P.e)
-            if not gone and now - P.born >= P.life then
+            local gone = P.dead or not alive(P.e)
+            if not gone and (now - P.born >= P.life or (P.dieAt and now >= P.dieAt)) then
                 if P.kind == "impact" then removeProp(P) end
                 gone = true
             end
-            if gone then table.remove(PROJ, i) else sweepProp(P, dt) end
+            if not gone then sweepProp(P, now, dt, players) end
+            if gone or P.dead then table.remove(PROJ, i) end
         end
     end)
 
@@ -453,7 +481,7 @@ if SERVER then
         if opt.kind == "beam" then
             if (IMPT[npc] or 0) > now then return "wait" end
         end
-        if #PROJ >= 14 then return false end
+        if #PROJ >= 14 then note(4) return false end
         if not prop.canSpawn() then note(4) return false end
         local k = opt.k or 0.5
         local speed = CFG.impactSpeed * (opt.kind == "beam" and 0.5 or (0.35 + 0.65 * k))
@@ -483,18 +511,19 @@ if SERVER then
     end
 
     -- damage something: direct first; when the server blocks it on an NPC, deliver it as an impact prop.
-    -- Returns "direct", "impact", "blocked" or nil. opt == nil: quiet secondary damage (no counting, no impact).
+    -- Returns "direct", "impact", "blocked" or nil. opt == nil: secondary damage (ram, cone, blast): counted and reported, but no impact prop.
     hurt = function(e, amt, pos, dir, opt)
         if not alive(e) or e == OWNER or e == CHIP or e == seat then return nil end
         local ok = pcall(e.applyDamage, e, amt, OWNER, CHIP, nil, pos)
         if ok then
-            if opt then DBG.direct = DBG.direct + 1 end
+            DBG.direct = DBG.direct + 1
             return "direct"
         end
-        if not alive(e) or not opt then return "blocked" end
-        if opt.kind == "throw" then return "blocked" end         -- the thrown prop is the hit; nothing to report
+        if not alive(e) then return "blocked" end
+        if opt and opt.kind == "throw" then return "blocked" end   -- the thrown prop is the hit; nothing to report
         if not e:isNPC() then DBG.blocked = DBG.blocked + 1 return "blocked" end
         note(1)
+        if not opt then DBG.blocked = DBG.blocked + 1 return "blocked" end     -- secondary hits (ram, cone, blast): no impact props
         local r = impactHit(e, pos, dir, opt)
         if r == "launched" then DBG.impact = DBG.impact + 1 return "impact" end
         if r == "wait" then return "blocked" end
@@ -502,7 +531,7 @@ if SERVER then
         return "blocked"
     end
     -- push a living thing; a block on an NPC is reported like a blocked hit
-    local function shove(e, vel)
+    shove = function(e, vel)
         if not alive(e) then return end
         if not pcall(e.setVelocity, e, vel) and alive(e) and e:isNPC() then note(1) end
     end
@@ -640,6 +669,13 @@ if SERVER then
             ph:setVelocity(d * speed)
             ph:addAngleVelocity(Vector(mrand(-400, 400), 900, mrand(-300, 300)))
         end)
+        local nThrown = 0
+        for i = #PROJ, 1, -1 do                        -- keep at most 8 thrown props tracked: spamming H can't grow the work
+            if PROJ[i].kind == "throw" then
+                nThrown = nThrown + 1
+                if nThrown >= 8 then table.remove(PROJ, i) end
+            end
+        end
         PROJ[#PROJ + 1] = { e = e, born = curtime(), life = 2, kind = "throw", hit = {} }
     end
 
@@ -1605,6 +1641,7 @@ local function sendSnap(t)
     local every = (t - SEND.lastMove < 0.5) and (1 / 25) or 0.5
     if t - SEND.t < every or net.getBytesLeft() < 400 then return end
     SEND.t, ST.t = t, t
+    ST.yaw, ST.aimY = wrap180(ST.yaw), wrap180(ST.aimY)
     net.start("gm_st") writeState(ST) net.send(nil, true)
 end
 

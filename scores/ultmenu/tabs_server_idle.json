@@ -1,0 +1,57 @@
+{
+ "duration": 10,
+ "players": 3,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 4.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 5.0,
+   "cursor": [
+    500,
+    417
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.1,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.5,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "track": {
+  "want": "L.want and 1 or 0",
+  "net": "net",
+  "got": "CL.chipTotal or 0",
+  "chipsVis": "CL.UMX and (CL.UMX.vis.chips and 1 or 0) or 0"
+ },
+ "track_every": 0.25,
+ "probes": {
+  "want": "table.concat(track.want,\"\")",
+  "got": "table.concat(track.got,\",\")"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return (function() for i=1,#track.t do if track.t[i] < 4.4 and (track.want[i] ~= 0 or track.got[i] ~= 0) then return false end end return true end)()",
+   "return (function() local a,b for i=1,#track.t do if track.t[i] >= 3 and not a then a = track.net[i] end if track.t[i] <= 4.4 then b = track.net[i] end end return a == b end)()",
+   "return (function() for i=1,#track.t do if track.t[i] >= 5.1 and track.t[i] <= 8.1 and track.got[i] > 0 and track.want[i] == 1 then return true end end return false end)()",
+   "CL.UMX.vis.chips == true"
+  ]
+ }
+}

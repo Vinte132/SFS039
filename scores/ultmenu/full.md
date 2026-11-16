@@ -15,3 +15,5 @@ Chip = chips/ultmenu/Ult_menu01.txt unless a wrapper is named. Run from chips/ul
 Wrappers (test_files.txt, test_az.txt) are copies of an older chip version plus test hooks: after the feature lands,
 re-generate them from the new Ult_menu01.txt with the same hook edits (diff them against Ult_menu01.txt first to
 see what the hooks are) so the regression covers the new code.
+| scores/ultmenu/az_shield.json | test_az.txt | wall v3 shield wall |
+| scores/ultmenu/tabs_*.json | Ult_menu01.txt | detachable tabs + idle gates; tabs_idle_cpu compares drawhud avg to the 7507a93 baseline — run old/new interleaved, sfsim timing drifts |

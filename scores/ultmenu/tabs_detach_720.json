@@ -1,0 +1,201 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "duration": 11,
+ "resolution": [
+  1280,
+  720
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    250,
+    373
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.15,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    300,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.7,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.9,
+   "cursor": [
+    350,
+    137
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "cursor": [
+    400,
+    167
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.2,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    1200,
+    690
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.6,
+   "key": "INSERT"
+  },
+  {
+   "t": 3.2,
+   "key": "LALT",
+   "hold": true
+  },
+  {
+   "t": 3.4,
+   "cursor": [
+    529,
+    575
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.6,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.6,
+   "cursor": [
+    675,
+    167
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.8,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.4,
+   "key": "LALT",
+   "down": false
+  }
+ ],
+ "capture": {
+  "times": [
+   2.95,
+   3.3,
+   7.9
+  ]
+ },
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "track": {
+  "cur": "CL.UMX and (CL.UMX.cursorOn and 1 or 0) or -1",
+  "vis": "CL.UMX and (CL.UMX.vis.deploy and 1 or 0) or -1",
+  "pinA": "CL.UMX and (CL.UMX.pinA or 0) or -1",
+  "wx": "CL.UMX and (CL.UMX.Det.deploy and CL.UMX.Det.deploy.x or -1) or -2",
+  "wy": "CL.UMX and (CL.UMX.Det.deploy and CL.UMX.Det.deploy.y or -1) or -2",
+  "menu": "CL.MenuOpen and 1 or 0",
+  "dr": "drawn('Wall at Me') and 1 or 0",
+  "own": "CL.UMX and (CL.UMX.owner ~= nil and 1 or 0) or -1"
+ },
+ "track_every": 0.1,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "no_layout": true,
+  "asserts": [
+   "CL.MenuOpen == true",
+   "CL.UMX.Det.deploy == nil",
+   "CL.UMX.vis.deploy == true",
+   "return (function() local ok=false for i=1,#track.vis do if track.vis[i]==1 and track.menu[i]==0 and track.cur[i]==0 and track.wx[i]==140 then ok=true end end return ok end)()",
+   "return (function() local ok=false for i=1,#track.vis do if track.vis[i]==1 and track.menu[i]==0 and track.cur[i]==1 then ok=true end end return ok end)()",
+   "maxv(track.wx) == 140 and maxv(track.wy) == 150",
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8",
+   "return (function() local ok=false for i=1,#track.cur do if track.cur[i]==1 and track.menu[i]==0 and track.own[i]==0 then ok=true end end return ok end)()"
+  ]
+ }
+}

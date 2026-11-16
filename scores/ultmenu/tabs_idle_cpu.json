@@ -1,0 +1,10 @@
+{
+ "duration": 20,
+ "players": 3,
+ "entities": [
+  {"class": "npc_zombie", "model": "models/zombie/classic.mdl", "pos": [300, 100, 0]},
+  {"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [120, 0, 20]}
+ ],
+ "capture": false,
+ "expect": {"max_errors": 0, "max_warnings": 0}
+}

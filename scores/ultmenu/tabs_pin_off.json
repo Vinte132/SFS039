@@ -1,0 +1,60 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": {
+  "times": [
+   4.5
+  ]
+ },
+ "data_files": {
+  "ultimate_menu.json": {
+   "s": {
+    "wins": "deploy,40,90,0",
+    "pinShow": false
+   }
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    500,
+    553
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "no_layout": true,
+  "asserts": [
+   "CL.MenuOpen == true",
+   "CL.UMX.vis.deploy == true",
+   "CL.UMX.S.pinShow == false",
+   "drawn('Wall at Me') == true",
+   "drawn('Open in its own window') == false"
+  ]
+ }
+}

@@ -1,0 +1,142 @@
+{
+ "duration": 10,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    570,
+    349
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    300,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.6,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    900,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    1500,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    570,
+    417
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.5,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.9,
+   "cursor": [
+    300,
+    140
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.0,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 3.2,
+   "cursor": [
+    600,
+    300
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.4,
+   "cursor": [
+    900,
+    400
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.5,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 3.9,
+   "cursor": [
+    1257,
+    403
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.0,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.4,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "probes": {
+  "wins": "CL.UMX.S.wins",
+  "file": "files['ultimate_menu.json'] and string.match(files['ultimate_menu.json'],'\"wins\":\"([^\"]*)\"') or 'none'"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CL.UMX.S.wins == 'players,1240,90,0;chips,676,386,1'",
+   "files['ultimate_menu.json'] ~= nil and string.find(files['ultimate_menu.json'], 'players,1240,90,0;chips,676,386,1', 1, true) ~= nil"
+  ]
+ }
+}

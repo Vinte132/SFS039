@@ -763,6 +763,13 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - probes: bot=-0.97000000000001 -0.97, nh=0, hit=6.12
 - not simulated: Player:isAlive, effect.create (visual effect), game.getWindSpeed, Player:getFrags, Player:getDeaths, Player:getMaxArmor
+### Run 92 · run · 18:41:53
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.8% of quota
+- CPU client:Owner: peak 1.3% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: game.getWindSpeed, Player:getDeaths, Player:getFrags, Player:isAlive, Player:getMaxArmor, team.getName
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product
@@ -832,3 +839,7 @@ Terminal insight (sounds): before swapping a sound file, list every sound source
 **Follow-up request (defensive wall):** Spec `specs/ultmenu_wall.md`: a Deploy-tab button spawns a closed ring (or arc / line) of frozen Combine barricades around a chosen spot, with undo. The chip already had a build-copy queue (`UM_BSpawn` and the `um_bspawn` think hook). I reused its gate (`prop.canSpawn()` and CPU under 40%) and the `groundAt` helper rather than writing a new spawner. I could not see the models, so the plan took the real spacing from `obbSize()` of the first segment and kept the first segment's position fixed while recomputing the rest. The Deploy tab already filled the 560 px window, so I put pairs of sliders and rows of three toggles side by side to make room. The ring, ground, gap and undo scores passed on the first run. My first UI scenario failed: the click landed, but the button queued its net message behind a build-tab flush that never ran in the sim. I now send the small `UM_Wall` message directly. The optimizer preferred `wallOverlap = 1` by a hair, so I took it, though I would check the corners of small rings in game.
 
 Terminal insight (wall): when a message must leave on a click, do not park it in a queue owned by another feature. Send it directly if it is tiny.
+
+**Follow-up request (tab windows):** "make the menu tabs detachable and movable, so I have more efficient access to certain commands. Also to save usage, the tabs that are not open reduce activity, or off if that's viable." Spec `specs/ultmenu_tabs.md`; detached windows stay on screen with the menu closed and a held key (LALT) brings the cursor. I added a pop-out button to every sidebar row and the tab header, a floating glass window per tab (Dock, collapse, close), and one z-order stack that holds the menu and the windows. Only the topmost entry under the cursor sees hover, clicks, drags and wheel: the others are drawn with the mouse masked out. A `vis` table (`tabVisible`) says which tabs are on screen; the server stream, the Server refresh, the info refresh, the aim trace, the FPS and clock timers now follow it. The baseline showed that the closed-menu cost was `drawhud`, not the timers: the info strip rebuilt its text and drew nine shapes every frame. It now caches its text at 8 Hz and uses one soft shadow, and `updateInput` and the eight map keys are not polled while nothing needs them. My first load test failed on SF's regex limit (`%-?%d+` over a 150-character budget); the saved window list is now split with `string.explode`. Two scenarios needed new click coordinates (`scen_freemap` after the quick panel got a row), and the stack test needed windows dragged off the sidebar because a window covers the rows it popped out of.
+
+Terminal insight (tab windows): sfsim CPU is real time and flips between a fast and a slow state from run to run, so compare chips by interleaving runs, never by one number.

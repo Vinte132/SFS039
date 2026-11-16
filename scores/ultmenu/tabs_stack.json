@@ -1,0 +1,233 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "resolution": [
+  1920,
+  1080
+ ],
+ "duration": 12,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    570,
+    315
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    300,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.6,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    900,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    1500,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    570,
+    553
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.5,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.9,
+   "cursor": [
+    300,
+    140
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.0,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 3.2,
+   "cursor": [
+    900,
+    160
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.4,
+   "cursor": [
+    1464,
+    182
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.5,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 4.0,
+   "cursor": [
+    1629,
+    593
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.2,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.0,
+   "cursor": [
+    1500,
+    107
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.2,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.6,
+   "cursor": [
+    1629,
+    593
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 5.8,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 6.4,
+   "cursor": [
+    300,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "capture": {
+  "times": [
+   4.6,
+   6.2
+  ]
+ },
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)())",
+  "wp": "CL.UMX.wpCount()",
+  "z": "#CL.UMX.Z"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "no_layout": true,
+  "asserts": [
+   "CL.UMX.wpCount() == 1",
+   "CL.UMX.Det.deploy.x == 1240 and CL.UMX.Det.deploy.y == 168",
+   "CL.UMX.Z[#CL.UMX.Z] == CL.UMX.Det.overview",
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8"
+  ]
+ }
+}

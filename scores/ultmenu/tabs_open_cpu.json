@@ -1,0 +1,14 @@
+{
+ "duration": 12,
+ "players": 3,
+ "entities": [
+  {"class": "npc_zombie", "model": "models/zombie/classic.mdl", "pos": [300, 100, 0]},
+  {"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [120, 0, 20]}
+ ],
+ "capture": false,
+ "events": [
+  {"t": 0.5, "key": "INSERT"},
+  {"t": 1.0, "cursor": [1850, 1050], "surface": "hud"}
+ ],
+ "expect": {"max_errors": 0, "max_warnings": 0, "asserts": ["CL.MenuOpen == true"]}
+}

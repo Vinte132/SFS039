@@ -1,0 +1,50 @@
+{
+ "duration": 9,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    500,
+    621
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.1,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  }
+ ],
+ "track": {
+  "net": "net",
+  "want": "L.want and 1 or 0"
+ },
+ "track_every": 0.25,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CL.UMX.vis.az == true",
+   "return (function() local a,b for i=1,#track.t do if track.t[i] >= 2.0 and not a then a = track.net[i] end b = track.net[i] end return b > a end)()",
+   "L.want == true"
+  ]
+ }
+}

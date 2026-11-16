@@ -1,0 +1,30 @@
+{
+ "duration": 6,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu.json": {
+   "s": {
+    "wins": "players,1240,90,0;chips,676,386,1"
+   }
+  }
+ },
+ "probes": {
+  "wins": "CL.UMX.S.wins"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CL.UMX.Det.players.x == 1240 and CL.UMX.Det.players.y == 90 and CL.UMX.Det.players.col == false",
+   "CL.UMX.Det.chips.x == 676 and CL.UMX.Det.chips.y == 386 and CL.UMX.Det.chips.col == true",
+   "CL.UMX.Z[2] == CL.UMX.Det.players and CL.UMX.Z[3] == CL.UMX.Det.chips",
+   "CL.UMX.vis.players == true and CL.UMX.vis.chips == nil and CL.MenuOpen == false",
+   "CL.UMX.pinA > 0.7"
+  ]
+ }
+}

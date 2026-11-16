@@ -23,6 +23,9 @@
 local CFG = {
     menuKey      = "INSERT",   -- KEY.* name that toggles the menu
     chatCmd      = "/um",      -- chat command that toggles the menu
+    maxDetached  = 4,          -- most tab windows that can be popped out at once (1-6)
+    pinAlpha     = 0.75,       -- opacity of pinned tab windows while the menu is closed and the cursor is off (0.3-1)
+    pinCursorKey = "LALT",     -- hold this KEY.* name to get the cursor on pinned windows while the menu is closed
     glassAlpha   = 185,        -- default glass opacity (0-255), changeable in Settings
     -- server stream (only runs while the menu is open or chip tags are on)
     streamRate   = 2,          -- seconds between chip/prop packets
@@ -827,7 +830,7 @@ local function ServerMain()
     end
 
     -- Per-owner prop counts, spread over several ticks (a 4000-prop pass in one tick nearly fills the quota)
-    local propCounts, propTotal, nextProps, propJob = {}, 0, 0, nil
+    local propCounts, propTotal, nextProps, propJob, wasWant = {}, 0, 0, nil, false
     local CHIP_CLASSES = { "starfall_processor", "gmod_wire_expression2" }
     local function countPropsStep()
         if not propJob then
@@ -846,8 +849,9 @@ local function ServerMain()
         if j.i > n then propCounts, propJob = j.c, nil return true end
     end
     timer.create("um_props", 0.1, 0, function()
-        if not want then return end
+        if not want then wasWant = false return end
         local t = timer.curtime()
+        if not wasWant then wasWant, nextProps = true, 0 end   -- stream just turned on: refresh the counts at once
         if not propJob and t < nextProps then return end
         if countPropsStep() then nextProps = t + 6 end
     end)
@@ -1751,6 +1755,7 @@ local function ClientMain()
         azZone = false, azRing = true, azRadius = CFG.az.zoneRadius, azZSlug = true,
         azWallW = CFG.az.wallW, azWallH = CFG.az.wallH,
         silent = CFG.az.silent,             -- 01: Silent mode, ON by default (public servers)
+        pinShow = true, wins = "",          -- 01: show pinned tab windows with the menu closed / packed window list ("key,x,y,collapsed;...")
         wallModel = CFG.wallModel, wallShape = ({ ring = 1, arc = 2, line = 3, square = 4 })[CFG.wallShape] or 4,
         wallRadius = CFG.wallRadius, wallGap = false, wallLayers = false, wallFly = CFG.wallFly, wallLean = CFG.wallLeanOut,
     }
@@ -1830,6 +1835,12 @@ local function ClientMain()
 
     -- State
     local MenuOpen, menuAlpha, tab = false, 0, "overview"
+    -- 01 TAB WINDOWS: vis[key] = the tab is on screen (current menu tab or a shown pinned window). Work that only
+    -- feeds a tab runs only while vis[key] is true; X.visCalc (shell) keeps it current.
+    X.vis, X.vis2, X.Det, X.onShow = {}, {}, {}, {}
+    X.MENUZ = { menu = true }
+    X.Z = { X.MENUZ }                    -- z-order, bottom to top: the menu and the detached windows
+    function X.tabVisible(key) return X.vis[key] == true end
     local Players, NPCs, npcCount = {}, {}, {}
     local Selected, Marked = nil, {}
     local Chips, chipTotal, propTotal = {}, 0, 0
@@ -1852,7 +1863,9 @@ local function ClientMain()
         dateStr = (ok2 and type(d) == "string") and d or ""
     end
     refreshClock()
-    timer.create("um_clock", 10, 0, refreshClock)
+    -- the clock is only drawn by the quick panel (menu open)
+    timer.create("um_clock", 10, 0, function() if X.vis.menu then refreshClock() end end)
+    X.onShow.menu = refreshClock
 
     --============================================================ HELPERS
     local function try(fn, d) local ok, v = pcall(fn) if ok and v ~= nil then return v end return d end
@@ -1896,6 +1909,7 @@ local function ClientMain()
         Waypoints[#Waypoints + 1] = { name = name or ("WP " .. (#Waypoints + 1)), pos = pos }
         save() toast("Waypoint added")
     end
+    function X.wpCount() return #Waypoints end
     local function myPos() return me:getPos() end
     local function sendMsg(name) net.start(name) net.send() end
     local wantPod, beginPod   -- defined with the spectate code below
@@ -1914,7 +1928,9 @@ local function ClientMain()
     -- Stream on/off
     local lastWant
     local function updateWant()
-        local w = MenuOpen or S.chipTags
+        local v = X.vis
+        local w = S.chipTags or v.chips or v.players or v.server or v.tools or v.inspector or v.az or false
+        if lastWant == nil then lastWant = false end   -- the server starts with the stream off
         if w ~= lastWant then
             lastWant = w
             net.start("UM_Want") net.writeBool(w) net.send()
@@ -1926,13 +1942,13 @@ local function ClientMain()
     local camPos, camAng = me:getEyePos(), me:getEyeAngles()
     -- cursor: menu, deploy map, or freecam build mode (hidden while RMB-looking)
     local function applyCursor()
-        X.cursorOn = MenuOpen or viewMode == "map" or (X.build and viewMode == "freecam" and not X.buildLook)
+        X.cursorOn = MenuOpen or X.pinCur == true or viewMode == "map" or (X.build and viewMode == "freecam" and not X.buildLook)
         pcall(input.enableCursor, X.cursorOn)
     end
     local function setMenu(open)
         MenuOpen, drag, activeSlider = open, nil, nil
         applyCursor()
-        updateWant()
+        X.visCalc()
         if not open then save() end
     end
 
@@ -1997,13 +2013,14 @@ local function ClientMain()
             return PI[a].name:lower() < PI[b].name:lower()
         end)
         Players = l
+        X.teamCols = {}   -- team colours rarely change; re-read them once a second
         ping = PI[me] and PI[me].ping or 0
         for k in pairs(Marked) do if not isValid(k) then Marked[k] = nil end end
     end
 
     local function refreshNPCs()
         local onMap = viewMode == "map" and viewPos ~= nil
-        if not (MenuOpen and tab == "npcs") and not S.espNPCs and not S.radar and not onMap then return end
+        if not X.vis.npcs and not S.espNPCs and not S.radar and not onMap then return end
         -- on the deploy map, scan around the map centre instead of around you
         local o = onMap and (viewPos - Vector(0, 0, 40)) or myPos()
         local l = find.inSphere(o, CFG.npcRadius, function(e) return e:isNPC() end)
@@ -2061,7 +2078,8 @@ local function ClientMain()
 
     -- Inspector: what the crosshair is on (10 Hz, only while something shows it)
     local function refreshAim()
-        if not (MenuOpen or S.crosshair) then return end
+        local v = X.vis
+        if not (S.crosshair or v.deploy or v.inspector or v.tools or v.az) then return end
         local tr = me:getEyeTrace()
         if not tr then return end
         aim.hit, aim.pos, aim.normal = tr.Hit, tr.HitPos, tr.HitNormal
@@ -2073,7 +2091,9 @@ local function ClientMain()
     refreshPlayers()
     timer.create("um_players", 1, 0, function() pcall(refreshPlayers) end)
     timer.create("um_npcs", 0.5, 0, function() pcall(refreshNPCs) end)
+    X.onShow.npcs = refreshNPCs
     timer.create("um_aim", 0.1, 0, function() pcall(refreshAim) end)
+    X.onShow.deploy, X.onShow.inspector, X.onShow.tools, X.onShow.az = refreshAim, refreshAim, refreshAim, refreshAim
     timer.create("um_esp", 0.2, 0, function() pcall(refreshESP) end)
     -- slow session facts the Overview tab shows (were pcall'd every frame)
     local function refreshInfo()
@@ -2085,13 +2105,15 @@ local function ClientMain()
         local w = me:getActiveWeapon()
         I.wep = isValid(w) and call(w, "getPrintName", w:getClass()) or "None"
         I.armor, I.maxArmor = call(me, "getArmor", 0), math.max(1, call(me, "getMaxArmor", 100))
-        X.teamCols = {}   -- team colours rarely change; re-read them once a second
     end
     refreshInfo()
-    timer.create("um_info", 1, 0, function() pcall(refreshInfo) end)
+    -- only the Overview tab reads X.info
+    timer.create("um_info", 1, 0, function() if X.vis.overview then pcall(refreshInfo) end end)
+    X.onShow.overview = refreshInfo
 
-    -- FPS (smoothed)
+    -- FPS (smoothed): shown by the info strip and the Overview tab only
     timer.create("um_fps", 0.25, 0, function()
+        if not (S.infoStrip or X.vis.overview) then return end
         local f = ft()
         if f > 0 then fps = math.floor(fps * 0.6 + (1 / f) * 0.4 + 0.5) end
     end)
@@ -2368,8 +2390,16 @@ local function ClientMain()
                 else stopSpec() end
             end
             local menuHit, deployHit, freeHit = keyHit(MENU_KEY), keyHit(DEPLOY_KEY), keyHit(FREE_KEY)
-            local up, dn, prv, nxt = keyHit(CUT_UP), keyHit(CUT_DN), keyHit(PREV), keyHit(NEXT)
-            local kHome, kSky, kBack, kTop = keyHit(K_HOME), keyHit(K_SKY), keyHit(K_BACK), keyHit(K_TOP)
+            -- the eight map-navigation keys are only polled while the deploy map is open
+            local up, dn, prv, nxt, kHome, kSky, kBack, kTop
+            if viewMode == "map" then
+                up, dn, prv, nxt = keyHit(CUT_UP), keyHit(CUT_DN), keyHit(PREV), keyHit(NEXT)
+                kHome, kSky, kBack, kTop = keyHit(K_HOME), keyHit(K_SKY), keyHit(K_BACK), keyHit(K_TOP)
+                keyWas.nav = true
+            elseif keyWas.nav then
+                keyWas.nav = nil
+                for _, k in ipairs({ CUT_UP, CUT_DN, PREV, NEXT, K_HOME, K_SKY, K_BACK, K_TOP }) do keyWas[k] = nil end
+            end
             if me:isTyping() then return end
             if menuHit then return setMenu(not MenuOpen) end
             if MenuOpen or Pod then return end
@@ -2387,14 +2417,14 @@ local function ClientMain()
         end)
         -- freecam: LMB spawns at the aim spot, RMB at the camera
         hook.add("inputPressed", "um_freeclick", function(k)
-            if X.build or MenuOpen or Pod or viewMode ~= "freecam" or not spectating() or me:isTyping() then return end
+            if X.build or MenuOpen or X.pinCur or Pod or viewMode ~= "freecam" or not spectating() or me:isTyping() then return end
             if k == MOUSE.LEFT then X.spawnAtAim() elseif k == MOUSE.RIGHT then tpToCamera() end
         end)
     end
 
     -- Camera
     hook.add("mouseMoved", "um_cam", function(dx, dy)
-        if Pod or not spectating() or MenuOpen or viewMode == "map" then return end
+        if Pod or not spectating() or MenuOpen or X.pinCur or viewMode == "map" then return end
         local sn = CFG.mouseSens
         if viewMode == "freecam" then
             if X.build and not X.buildLook then return end   -- build mode: hold RMB to look
@@ -2584,7 +2614,7 @@ local function ClientMain()
         hook.add("InputBindPressed", "um_binds", function(bind)
             if X.build and viewMode == "freecam" and not MenuOpen and not PASS[bind] then return true end
             if (Pod or podPending or spectating()) and MOVE[bind] then return true end
-            if (MenuOpen or (spectating() and viewMode ~= "orbit")) and ACT[bind] then return true end
+            if (MenuOpen or (X.pinCur and X.owner ~= nil) or (spectating() and viewMode ~= "orbit")) and ACT[bind] then return true end
         end)
     end
     hook.add("HUDShouldDraw", "um_hud", function(n)
@@ -2691,6 +2721,12 @@ local function ClientMain()
     local function popClip() ui.clip = nil render.disableScissorRect() end
 
     local function updateInput()
+        if not X.cursorOn then
+            -- cursor off: nothing is clickable, so skip the three input calls
+            ui.pressed, ui.rpressed, ui.released, ui.mx, ui.my, ui.down = false, false, false, -1, -1, false
+            prevDown, prevRight, activeSlider = false, false, nil
+            return
+        end
         local mx, my = input.getCursorPos()
         local d, r = input.isMouseDown(MOUSE.LEFT), input.isMouseDown(MOUSE.RIGHT)
         ui.mx, ui.my, ui.down = mx or -1, my or -1, d
@@ -2708,6 +2744,12 @@ local function ClientMain()
         rect(x + r, y + 1, math.max(0, w - r * 2), 1, T.gloss, 0.6)
     end
     local function divider(x, y, w) rect(x, y, w, 1, T.row) end
+    -- always-on HUD widgets use one soft shadow instead of three (a third of the draw calls per frame)
+    local function glassLite(r, x, y, w, h)
+        box(r + 4, x - 4, y - 2, w + 8, h + 8, T.shadow, 1.6)
+        box(r, x - 1, y - 1, w + 2, h + 2, T.edge)
+        box(r, x, y, w, h, T.glass)
+    end
 
     -- Widgets
     local STYLE = { primary = { T.accent, T.accentHi }, danger = { T.danger, T.dangerHi }, ghost = { T.row, T.rowHi } }
@@ -2768,7 +2810,7 @@ local function ClientMain()
     local function beginScroll(id, x, y, w, h, contentH)
         local s = scrolls[id] or { cur = 0, target = 0, max = 0 }
         scrolls[id] = s
-        s.x, s.y, s.w, s.h, s.frame = x, y, w, h, frame
+        s.x, s.y, s.w, s.h, s.frame, s.e = x, y, w, h, frame, X.curE
         s.max = math.max(0, contentH - h)
         s.target = math.clamp(s.target, 0, s.max)
         s.cur = lerp(s.cur, s.target, math.min(1, ft() * 18))
@@ -2805,12 +2847,12 @@ local function ClientMain()
                 return
             end
             if viewMode == "freecam" and spectating() and not MenuOpen then
-                CFG.freeSpeed = math.clamp(CFG.freeSpeed * (1 + d * 0.15), 50, 5000)
+                if not X.pinCur then CFG.freeSpeed = math.clamp(CFG.freeSpeed * (1 + d * 0.15), 50, 5000) end
                 return
             end
-            if not MenuOpen then return end
+            if not (MenuOpen or X.pinCur) then return end
             for _, s in pairs(scrolls) do
-                if s.frame == frame and ui.mx >= s.x and ui.mx <= s.x + s.w and ui.my >= s.y and ui.my <= s.y + s.h then
+                if s.frame == frame and s.e == X.owner and ui.mx >= s.x and ui.mx <= s.x + s.w and ui.my >= s.y and ui.my <= s.y + s.h then
                     s.target = math.clamp(s.target - d * 48, 0, s.max)
                     return
                 end
@@ -3885,7 +3927,7 @@ local function ClientMain()
             if X.build then X.build = false applyCursor() end
             return
         end
-        if me:isTyping() or MenuOpen or Pod then return end
+        if me:isTyping() or MenuOpen or X.pinCur or Pod then return end
         if bk then
             X.build, X.buildLook, B.drag, B.tp = not X.build, false, nil, nil
             if X.build then queueSend(function() net.start("UM_BOwn") net.writeBool(B.own) net.send() end) end
@@ -4203,7 +4245,7 @@ local function ClientMain()
         rows = {
             { "Map", X.map },
             { "Players", #Players .. " / " .. tostring(I.maxPly or "?") },
-            { "NPCs nearby", tostring(#NPCs) .. ((S.espNPCs or tab == "npcs") and "" or " (scan off)") },
+            { "NPCs nearby", tostring(#NPCs) .. ((S.espNPCs or S.radar or X.vis.npcs) and "" or " (scan off)") },
             { "Holograms left", holos >= 0 and tostring(holos) or "?" },
             { "Chip uptime", fmtTime(timer.systime() - bootT) },
         }
@@ -4309,7 +4351,7 @@ local function ClientMain()
         end
         by = by + bh + 8
         if button("pl_wp", px, by, half, bh, "Waypoint at Player", "ghost") then addWaypoint(pi.name:sub(1, 18), p:getPos()) end
-        if button("pl_insp", px + half + 8, by, half, bh, "Inspect", "ghost") then Locked, tab = p, "inspector" end
+        if button("pl_insp", px + half + 8, by, half, bh, "Inspect", "ghost") then Locked = p X.openTab("inspector") end
         by = by + bh + 8
         if Target == p then
             if button("pl_spec", px, by, half, bh, "Stop Spectating", "danger") then stopSpec() end
@@ -4480,7 +4522,7 @@ local function ClientMain()
                     text(rx + rw * 0.46, ry + rh / 2, c.n .. " chip" .. (c.n == 1 and "" or "s") .. "  (" .. c.sf .. " SF / " .. (c.n - c.sf) .. " E2)", F_S, T.sub, AL, AC)
                     bar(rx + rw * 0.70, ry + rh / 2 - 3, rw * 0.14, 6, c.cpu / math.max(1, list[1].cpu), cpuCol(c.cpu))
                     text(rx + rw - 10, ry + rh / 2, fmtCPU(c.cpu), F_B, cpuCol(c.cpu), AR, AC)
-                    if clicked(rx, ry, rw, rh) and isValid(c.owner) and c.owner:isPlayer() then Selected, tab = c.owner, "players" end
+                    if clicked(rx, ry, rw, rh) and isValid(c.owner) and c.owner:isPlayer() then Selected = c.owner X.openTab("players") end
                 else
                     local e = chipEnt(c)
                     box(8, rx, ry, rw, rh, c.idx == mine and T.sel or T.row, 1 + anim("ch" .. c.idx, inside(rx, ry, rw, rh) and 1 or 0))
@@ -4489,7 +4531,7 @@ local function ClientMain()
                     text(rx + rw * 0.52, ry + rh / 2, fit(isValid(c.owner) and c.owner:getName() or "?", F_S, rw * 0.22), F_S, T.sub, AL, AC)
                     text(rx + rw * 0.80, ry + rh / 2, e and (math.floor(e:getPos():getDistance(o)) .. "u") or "far", F_S, T.sub, AR, AC)
                     text(rx + rw - 10, ry + rh / 2, fmtCPU(c.cpu), F_B, cpuCol(c.cpu), AR, AC)
-                    if clicked(rx, ry, rw, rh) and e then Locked, tab = e, "inspector" end
+                    if clicked(rx, ry, rw, rh) and e then Locked = e X.openTab("inspector") end
                 end
             end
         end
@@ -4531,7 +4573,7 @@ local function ClientMain()
                 bar(rx + rw * 0.40, ry + rh / 2 - 3, rw * 0.30, 6, f, hpCol(f))
                 text(rx + rw * 0.72, ry + rh / 2, hp .. " hp", F_S, T.sub, AL, AC)
                 text(rx + rw - 10, ry + rh / 2, math.floor(e:getPos():getDistance(o)) .. "u", F_S, T.sub, AR, AC)
-                if clicked(rx, ry, rw, rh) then Locked, tab = e, "inspector" end
+                if clicked(rx, ry, rw, rh) then Locked = e X.openTab("inspector") end
             end
         end
         endScroll("npcs")
@@ -4555,7 +4597,9 @@ local function ClientMain()
         SRV.wind = try(function() return game.getWindSpeed(me:getPos()):getLength() end, nil)
     end
     refreshServer()
-    timer.create("um_srv", 5, 0, function() pcall(refreshServer) end)
+    -- only the Server tab shows SRV
+    timer.create("um_srv", 5, 0, function() if X.vis.server then pcall(refreshServer) end end)
+    X.onShow.server = refreshServer
 
     function TAB.server(x, y, w, h)
         local colW = (w - 10) / 2
@@ -4824,10 +4868,11 @@ local function ClientMain()
             { "infoStrip", "Info strip (FPS, ping)" }, { "crosshair", "Crosshair inspector" },
             { "wpMarkers", "Waypoint markers" }, { "measureLine", "Measure line" }, { "quickPanel", "Quick panel" },
             { "compass", "Compass strip" }, { "radar", "Mini radar" }, { "joinToasts", "Join / leave pop-ups" },
+            { "pinShow", "Show pinned windows" },
         }
         for i, it in ipairs(items) do
             local v = toggle("st_" .. it[1], x + 14, ry + (i - 1) * 38, tw, it[2], S[it[1]])
-            if v ~= S[it[1]] then S[it[1]] = v if it[1] == "chipTags" then updateWant() end end
+            if v ~= S[it[1]] then S[it[1]] = v if it[1] == "chipTags" or it[1] == "pinShow" then X.visCalc() end end
         end
 
         local sx = x + colW + 10
@@ -4856,7 +4901,7 @@ local function ClientMain()
         text(sx + 14, py, "Profiles  (number = load)", F_S, T.sub, AL, AC)
         if button("pf_def", sx + colW - 14 - 76, py - 11, 76, 22, "Defaults", nil) then
             for k, v in pairs(X.defaults) do S[k] = v end
-            applyAlpha() updateWant() save() toast("Settings reset to defaults")
+            applyAlpha() X.applyWins() X.visCalc() save() toast("Settings reset to defaults")
         end
         local pw = (colW - 28 - 8) / 2
         for i = 1, 4 do
@@ -4864,7 +4909,7 @@ local function ClientMain()
             local pf = X.profiles["p" .. i]
             if button("pf_ld" .. i, px, pyy, pw - 68, 28, tostring(i), nil, pf == nil) and pf then
                 for k, v in pairs(pf) do if S[k] ~= nil and type(v) == type(S[k]) then S[k] = v end end
-                applyAlpha() updateWant() save() toast("Profile " .. i .. " loaded")
+                applyAlpha() X.applyWins() X.visCalc() save() toast("Profile " .. i .. " loaded")
             end
             if button("pf_sv" .. i, px + pw - 64, pyy, 64, 28, "Save", "primary") then
                 local c = {}
@@ -4882,11 +4927,19 @@ local function ClientMain()
     end
     end
 
+    local lastErr
+    local function safe(fn, ...)
+        local ok, err = pcall(fn, ...)
+        if ui.clip then popClip() end
+        A = 1
+        if not ok and err ~= lastErr then lastErr = err print("[Ultimate Menu] " .. tostring(err)) end
+    end
+
     do
     --============================================================ SHELL (VMenu Glass)
     local SIDEBAR, HEADER, PAD = 186, 52, 16
     local win = { w = 820, h = 560 }
-    local QW, QH = 258, 540
+    local QW, QH = 258, 572
 
     local TABS = {
         { "overview",  "Overview",  "Overview",           TAB.overview },
@@ -4956,12 +5009,16 @@ local function ClientMain()
         row("q_info", "Info strip", "infoStrip")
         row("q_radar", "Radar + compass", "radar")
         do local ps, pc = onOff(PodOn) qrow("q_pod", x + 8, cy, w - 16, rh, "Drop pod", ps, pc, function() PodOn = not PodOn end) cy = cy + rh end
+        do local ps, pc = onOff(S.pinShow) qrow("q_pin", x + 8, cy, w - 16, rh, "Show pinned windows", ps, pc, function() S.pinShow = not S.pinShow X.visCalc() end) cy = cy + rh end
         cy = cy + 6 divider(x + 10, cy, w - 20) cy = cy + 8
         qrow("q_map", x + 8, cy, w - 16, rh, "Deploy Map", ">", nil, function() openMap(isValid(Selected) and Selected or me) end) cy = cy + rh
         qrow("q_free", x + 8, cy, w - 16, rh, (spectating() and viewMode == "freecam") and "Exit Freecam" or "Freecam", CFG.freecamKey, nil, X.toggleFreecam) cy = cy + rh
         qrow("q_back", x + 8, cy, w - 16, rh, "Teleport Back", ">", nil, function() sendMsg("UM_TpBack") end) cy = cy + rh
         qrow("q_lock", x + 8, cy, w - 16, rh, isValid(Locked) and "Unlock Inspector" or "Inspect Crosshair", ">", nil, function()
-            if isValid(Locked) then Locked = nil elseif isValid(aim.ent) then Locked, tab = aim.ent, "inspector" end
+            if isValid(Locked) then Locked = nil else
+                pcall(refreshAim)   -- the aim trace is idle unless a tab needs it: take a fresh one
+                if isValid(aim.ent) then Locked = aim.ent X.openTab("inspector") end
+            end
         end) cy = cy + rh + 6
         divider(x + 10, cy, w - 20) cy = cy + 8
         box(4, x + 14, cy + 12, 8, 8, T.accent)
@@ -4975,6 +5032,209 @@ local function ClientMain()
         if circleBtn("q_set", bx + d + gap, byy, d, "CAM", "ghost") then tab = "spectate" end
         if circleBtn("q_wp", bx + (d + gap) * 2, byy, d, "WP", "primary") then addWaypoint(nil, me:getPos()) end
     end
+
+
+    --============================================================ DETACHED TAB WINDOWS
+    -- A tab can be popped out into a floating glass window. Windows stay on the HUD with the menu closed (pinned);
+    -- hold CFG.pinCursorKey to get the cursor. The menu and the windows form one z-order stack (X.Z, last = top) and
+    -- only the topmost entry under the cursor receives clicks, hover and drags.
+    local TITLE_H = 34
+    X.PIN_KEY = KEY[CFG.pinCursorKey] or KEY.LALT
+    local TAB_BY = {}
+    for _, tb in ipairs(TABS) do TAB_BY[tb[1]] = tb end
+
+    local function winDims()
+        local bw, bh = win.w - SIDEBAR - PAD * 2, win.h - HEADER - 20
+        return bw + 24, TITLE_H + 4 + bh + 12, bw, bh
+    end
+    local function packWins()
+        local t = {}
+        for _, e in ipairs(X.Z) do
+            if e.k then t[#t + 1] = e.k .. "," .. math.floor(e.x) .. "," .. math.floor(e.y) .. "," .. (e.col and 1 or 0) end
+        end
+        S.wins = table.concat(t, ";")
+    end
+    X.packWins = packWins
+    local function winCount() local n = 0 for _ in pairs(X.Det) do n = n + 1 end return n end
+    local function raiseWin(e)
+        local Z = X.Z
+        if Z[#Z] == e then return end
+        for i = #Z, 1, -1 do if Z[i] == e then table.remove(Z, i) break end end
+        Z[#Z + 1] = e
+        packWins()
+    end
+    X.raiseWin = raiseWin
+    -- rebuild the windows from S.wins (settings load, profile load, defaults)
+    function X.applyWins()
+        X.Det, X.Z = {}, { X.MENUZ }
+        local n, maxN = 0, math.clamp(CFG.maxDetached, 1, 6)
+        -- "key,x,y,collapsed;..." split with plain explodes (SF limits regex length and extenders)
+        for _, part in ipairs(string.explode(";", S.wins or "")) do
+            local f = string.explode(",", part)
+            local k, x, y = f[1], tonumber(f[2]), tonumber(f[3])
+            if TAB_BY[k] and x and y and not X.Det[k] and n < maxN then
+                n = n + 1
+                local e = { k = k, x = x, y = y, col = f[4] == "1" }
+                X.Det[k] = e
+                X.Z[#X.Z + 1] = e
+            end
+        end
+        X.wdrag, X.capture = nil, nil
+    end
+    function X.detach(key)
+        if not TAB_BY[key] then return end
+        if X.Det[key] then return raiseWin(X.Det[key]) end
+        local maxN = math.clamp(CFG.maxDetached, 1, 6)
+        local n = winCount()
+        if n >= maxN then return toast("Max " .. maxN .. " windows") end
+        local e = { k = key, x = 40 + n * 36, y = 90 + n * 36, col = false }
+        X.Det[key] = e
+        X.Z[#X.Z + 1] = e
+        packWins()
+        X.visCalc()
+    end
+    -- hide = close (X): the window goes away; dock = back into the menu body
+    function X.undetach(key, dock)
+        local e = X.Det[key]
+        if not e then return end
+        X.Det[key] = nil
+        for i = #X.Z, 1, -1 do if X.Z[i] == e then table.remove(X.Z, i) break end end
+        if X.wdrag and X.wdrag.e == e then X.wdrag = nil end
+        if X.capture == e then X.capture = nil end
+        packWins()
+        if dock then
+            tab = key
+            if not MenuOpen then setMenu(true) end
+        end
+        X.visCalc()
+    end
+
+    -- open a tab for the user: raise its window if it is detached, else show it in the menu
+    function X.openTab(key)
+        local e = X.Det[key]
+        if e and S.pinShow and not X.pinHidden() then e.col = false raiseWin(e) X.visCalc() return end
+        tab = key
+        if not MenuOpen then setMenu(true) else X.visCalc() end
+    end
+
+    function X.pinHidden()
+        return Pod ~= nil or (viewMode == "map" and spectating()) or (X.build == true and viewMode == "freecam")
+    end
+
+    -- refresh the vis table; run the show-hooks of tabs that just became visible; sync the server stream
+    function X.visCalc()
+        local old, v = X.vis, X.vis2
+        for k in pairs(v) do v[k] = nil end
+        local wins = S.pinShow and not X.pinHidden()
+        if MenuOpen then
+            v.menu = true
+            if not (wins and X.Det[tab]) then v[tab] = true end
+        end
+        if wins then
+            for k, e in pairs(X.Det) do if not e.col then v[k] = true end end
+        end
+        X.vis, X.vis2 = v, old
+        for k in pairs(v) do
+            if not old[k] then
+                local f = X.onShow[k]
+                if f then pcall(f) end
+            end
+        end
+        updateWant()
+    end
+    -- UMX: unique upvalue name so sfsim probes (CL.UMX) find this table reliably
+    local UMX = X
+    timer.create("um_vis", 0.2, 0, function() pcall(UMX.visCalc) end)
+
+    -- chrome of one window; the tab body is the tab's normal draw function at the menu's content size
+    local function drawWin(e, a, resX, resY)
+        local W, H, bw, bh = winDims()
+        if e.col then H = TITLE_H end
+        e.x = math.clamp(e.x, 0, math.max(0, resX - W))
+        e.y = math.clamp(e.y, 0, math.max(0, resY - H))
+        local wd = X.wdrag
+        if wd and wd.e == e then
+            if ui.down then
+                e.x = math.clamp(ui.mx - wd.dx, 0, math.max(0, resX - W))
+                e.y = math.clamp(ui.my - wd.dy, 0, math.max(0, resY - H))
+            else X.wdrag = nil packWins() end
+        end
+        A = a
+        local x, y, tb = e.x, e.y, TAB_BY[e.k]
+        glass(14, x, y, W, H)
+        box(4, x + 14, y + TITLE_H / 2 - 4, 8, 8, T.accent)
+        text(x + 30, y + TITLE_H / 2, fit(tb[3], F_B, W - 190), F_B, T.text, AL, AC)
+        local act
+        if circleBtn("wx_" .. e.k, x + W - 30, y + 6, 22, "X", "ghost") then act = "close" end
+        if circleBtn("wc_" .. e.k, x + W - 56, y + 6, 22, "_", "ghost") then e.col = not e.col packWins() X.visCalc() end
+        if button("wd_" .. e.k, x + W - 120, y + 5, 58, 24, "Dock", "primary") then act = "dock" end
+        if ui.pressed and inside(x, y, W, TITLE_H) then
+            X.wdrag, ui.pressed = { e = e, dx = ui.mx - e.x, dy = ui.my - e.y }, false
+        end
+        if not e.col then tb[4](x + 12, y + TITLE_H + 4, bw, bh) end
+        return act
+    end
+
+    -- draw the stack bottom to top with input only for the topmost entry under the cursor
+    function DRAW.stack()
+        local resX, resY = render.getResolution()
+        local Z, hid = X.Z, X.pinHidden()
+        local inter = X.cursorOn
+        local qw = S.quickPanel and (QW + 14) or 0
+        local function shown(e)
+            if e.menu then return menuAlpha > 0 end
+            return S.pinShow and not hid
+        end
+        local function over(e, mx, my)
+            if e.menu then
+                if not win.x then return false end
+                if mx >= win.x and mx <= win.x + win.w and my >= win.y and my <= win.y + win.h then return true end
+                return S.quickPanel and mx >= win.x + win.w + 14 and mx <= win.x + win.w + 14 + QW and my >= win.y and my <= win.y + QH
+            end
+            local W, H = winDims()
+            if e.col then H = TITLE_H end
+            return mx >= e.x and mx <= e.x + W and my >= e.y and my <= e.y + H
+        end
+        local owner
+        if inter then
+            if ui.pressed or not ui.down then
+                for i = #Z, 1, -1 do
+                    local e = Z[i]
+                    if shown(e) and over(e, ui.mx, ui.my) then owner = e break end
+                end
+                X.capture = ui.pressed and owner or nil
+                if ui.pressed and owner and owner ~= Z[#Z] then raiseWin(owner) end
+            else
+                owner = X.capture
+            end
+        else X.capture = nil end
+        X.owner = owner
+        local pa = (MenuOpen or X.pinCur) and 1 or math.clamp(CFG.pinAlpha, 0.3, 1)
+        X.pinA = lerp(X.pinA or pa, pa, math.min(1, ft() * 10))
+        local act
+        for _, e in ipairs(Z) do
+            if shown(e) then
+                X.curE = e
+                local mx, my, dn, pr, rp, rl = ui.mx, ui.my, ui.down, ui.pressed, ui.rpressed, ui.released
+                local mine = e == owner
+                if not mine then ui.mx, ui.my, ui.down, ui.pressed, ui.rpressed, ui.released = -1, -1, false, false, false, false end
+                if e.menu then
+                    A = menuAlpha
+                    safe(DRAW.menu)
+                else
+                    local ok, r = pcall(drawWin, e, X.pinA, resX, resY)
+                    if ui.clip then popClip() end
+                    if ok then act = act or (r and { e.k, r }) elseif r ~= lastErr then lastErr = r print("[Ultimate Menu] " .. tostring(r)) end
+                end
+                if not mine then ui.mx, ui.my, ui.down, ui.pressed, ui.rpressed, ui.released = mx, my, dn, pr, rp, rl end
+            end
+        end
+        X.curE, A = nil, 1
+        if act then X.undetach(act[1], act[2] == "dock") end
+    end
+
+    X.applyWins()
+    X.visCalc()
 
     function DRAW.menu()
         local resX, resY = render.getResolution()
@@ -5002,19 +5262,36 @@ local function ClientMain()
             local key = tb[1]
             local bx, by, bw, bh = x + 12, y + 50 + (i - 1) * 34, SIDEBAR - 24, 30
             local active = tab == key
+            local det, hov = X.Det[key], inside(bx, by, bw, bh)
+            local pop, popHit = hov or active or det, false
             if active then current = tb end
-            local t = anim("tab" .. i, active and 1 or (inside(bx, by, bw, bh) and 0.55 or 0))
+            local t = anim("tab" .. i, active and 1 or (hov and 0.55 or 0))
             if t > 0.01 then box(8, bx, by, bw, bh, T.white, t * (active and 0.12 or 0.07)) end
             box(4, bx + 10, by + bh / 2 - 4, 8, 8, active and T.accent or T.sub, active and 1 or 0.25)
             text(bx + 28, by + bh / 2, tb[2], F_B, active and T.text or T.sub, AL, AC)
             local badge, bcol = tabBadge(key)
+            local br = bx + bw - 8 - (pop and 26 or 0)
             if badge then
                 font(F_S)
                 local pw = render.getTextSize(badge) + 14
-                box(9, bx + bw - 8 - pw, by + bh / 2 - 9, pw, 18, bcol, 0.85)
-                text(bx + bw - 8 - pw / 2, by + bh / 2, badge, F_S, T.white, AC, AC)
+                box(9, br - pw, by + bh / 2 - 9, pw, 18, bcol, 0.85)
+                text(br - pw / 2, by + bh / 2, badge, F_S, T.white, AC, AC)
             end
-            if clicked(bx, by, bw, bh) then tab = key end
+            -- pop-out / dock button at the right end of the row
+            if pop then
+                local pbx, pby = bx + bw - 28, by + 5
+                local pt = anim("pop" .. i, inside(pbx, pby, 20, 20) and 1 or 0)
+                box(10, pbx, pby, 20, 20, det and T.accent or T.rowHi)
+                if pt > 0.01 then box(10, pbx, pby, 20, 20, T.white, pt * 0.2) end
+                text(pbx + 10, pby + 10, det and "v" or "^", F_S, T.white, AC, AC)
+                popHit = clicked(pbx, pby, 20, 20)
+            end
+            if popHit then
+                if det then X.undetach(key, true) else X.detach(key) end
+            elseif clicked(bx, by, bw, bh) then
+                if det and S.pinShow and not X.pinHidden() then det.col = false X.raiseWin(det) else tab = key end
+                X.visCalc()
+            end
         end
         text(x + 16, y + h - 38, fmtTime(timer.systime() - bootT) .. " uptime", F_S, T.sub, AL, AC)
         text(x + 16, y + h - 20, CFG.menuKey .. " or " .. CFG.chatCmd .. " to toggle", F_S, T.sub, AL, AC, 0.7)
@@ -5022,10 +5299,19 @@ local function ClientMain()
         local cx, cw = x + SIDEBAR + PAD, w - SIDEBAR - PAD * 2
         text(cx, y + 26, current[3], F_T, T.text, AL, AC)
         if circleBtn("close", x + w - 42, y + 12, 28, "X", "ghost") then return setMenu(false) end
-        if ui.pressed and inside(x, y, w, HEADER) and not inside(x + w - 46, y + 6, 34, 34) then
+        if circleBtn("popout", x + w - 76, y + 12, 28, "^", "primary") then
+            if X.Det[current[1]] then X.undetach(current[1], true) else X.detach(current[1]) end
+        end
+        if ui.pressed and inside(x, y, w, HEADER) and not inside(x + w - 82, y + 6, 76, 34) then
             drag, ui.pressed = { ui.mx - win.x, ui.my - win.y }, false
         end
-        current[4](cx, y + HEADER + 4, cw, h - HEADER - 20)
+        if X.Det[current[1]] and S.pinShow and not X.pinHidden() then
+            -- the tab lives in its own window: never draw it twice (widget / anim ids would collide)
+            text(cx + cw / 2, y + h / 2 - 30, "Open in its own window", F_T, T.text, AC, AC)
+            if button("ph_dock", cx + cw / 2 - 60, y + h / 2, 120, 34, "Dock", "primary") then X.undetach(current[1], true) end
+        else
+            current[4](cx, y + HEADER + 4, cw, h - HEADER - 20)
+        end
         if S.quickPanel then drawQuick(x + w + 14, y) end
     end
     end
@@ -5193,20 +5479,31 @@ local function ClientMain()
         A = 1
     end
 
+    -- the strip text and its width change slowly: rebuild them at 8 Hz, draw from the cache every frame
+    local STR = { next = 0, label = "", pw = 0 }
     function DRAW.strip(alpha)
         if not S.infoStrip or alpha <= 0.01 then return end
         A = alpha
         local resX, resY = render.getResolution()
-        local v = me:getVelocity():getLength()
-        local label = string.format("%d FPS   |   %d ms   |   %d u/s   |   %s", fps, ping, math.floor(v), fmtVec(me:getPos()))
-        if #NPCs > 0 and S.espNPCs then label = label .. "   |   " .. #NPCs .. " NPC" end
-        font(F_B)
-        local pw, ph = render.getTextSize(label) + 46, 32
+        local t = now()
+        if t >= STR.next then
+            STR.next = t + 0.125
+            local v = me:getVelocity():getLength()
+            local label = string.format("%d FPS   |   %d ms   |   %d u/s   |   %s", fps, ping, math.floor(v), fmtVec(me:getPos()))
+            if #NPCs > 0 and S.espNPCs then label = label .. "   |   " .. #NPCs .. " NPC" end
+            if label ~= STR.label then
+                STR.label = label
+                font(F_B)
+                STR.pw = render.getTextSize(label) + 46
+            end
+            STR.ok = fps >= 30
+        end
+        local pw, ph = STR.pw, 32
         local px = (resX - pw) / 2
         local py = S.stripPos == "bottom" and (resY - ph - 20) or 20
-        glass(16, px, py, pw, ph)
-        box(4, px + 16, py + 12, 8, 8, fps >= 30 and T.ok or T.danger)
-        text(px + 32, py + 16, label, F_B, T.text, AL, AC)
+        glassLite(16, px, py, pw, ph)
+        box(4, px + 16, py + 12, 8, 8, STR.ok and T.ok or T.danger)
+        text(px + 32, py + 16, STR.label, F_B, T.text, AL, AC)
     end
 
     function DRAW.toasts()
@@ -5226,16 +5523,13 @@ local function ClientMain()
     end
     end
 
-    local lastErr
-    local function safe(fn, ...)
-        local ok, err = pcall(fn, ...)
-        if ui.clip then popClip() end
-        A = 1
-        if not ok and err ~= lastErr then lastErr = err print("[Ultimate Menu] " .. tostring(err)) end
-    end
-
     hook.add("DrawHUD", "um_draw", function()
         frame, curFont, A = frame + 1, nil, 1
+        -- hold the pin key to get the cursor on pinned windows (menu closed)
+        if X.Z[2] then
+            local want = S.pinShow and viewMode ~= "freecam" and input.isKeyDown(X.PIN_KEY) and not MenuOpen and not X.pinHidden() and not me:isTyping()
+            if want ~= (X.pinCur == true) then X.pinCur = want applyCursor() end
+        elseif X.pinCur then X.pinCur = false applyCursor() end
         updateInput()
         if not isValid(Locked) then Locked = nil end
         X.ortho.on = false
@@ -5260,10 +5554,7 @@ local function ClientMain()
             safe(DRAW.free, a)
             safe(DRAW.build, a)
         end
-        if menuAlpha > 0 then
-            A = menuAlpha
-            safe(DRAW.menu)
-        end
+        if menuAlpha > 0 or X.Z[2] then safe(DRAW.stack) end
         safe(DRAW.toasts)
     end)
 

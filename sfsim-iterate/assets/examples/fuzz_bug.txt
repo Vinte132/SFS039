@@ -1,0 +1,29 @@
+--@name fuzz_bug
+--@shared
+-- sfsim fuzz self-test: a planted bug that needs a 2-step action order.
+-- Say "/arm", then press E (USE) within 1 second -> nil index error. Any other order is harmless.
+if SERVER then
+    local armedAt = nil
+    local presses = 0
+
+    hook.add("PlayerSay", "fuzzbug_chat", function(ply, text)
+        if text == "/arm" then
+            armedAt = timer.curtime()
+            return ""
+        elseif text == "/disarm" then
+            armedAt = nil
+            return ""
+        elseif text == "/count" then
+            print("presses: " .. presses)
+            return ""
+        end
+    end)
+
+    hook.add("KeyPress", "fuzzbug_key", function(ply, key)
+        presses = presses + 1
+        if key == IN_KEY.USE and armedAt and timer.curtime() - armedAt < 1 then
+            local state = nil
+            print(state.armed)   -- planted bug
+        end
+    end)
+end

@@ -44,6 +44,7 @@ A scenario is one JSON file passed with `-s`. Every key is optional. CLI flags (
   "score": "-dist(holo(4).pos, chip.pos + Vector(60,0,30))",  // number (or bool) to maximize in opt
   "expect": { ... },          // see below
   "cpu_scale": 1.0,           // multiply measured CPU time (calibrate against in-game cpuAverage())
+  "coverage": false,          // record which chip lines run (sfsim fuzz; env SFSIM_COVERAGE=1 does the same). See fuzz.md
   "holo_limit": 200, "timer_limit": 200, "font_limit": 30, "rt_limit": 20
 }
 ```

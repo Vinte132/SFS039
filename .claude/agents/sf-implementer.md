@@ -15,9 +15,14 @@ Steps:
 4. For each function with a score in scores/<chip>/: run its focused sim; if it has tunables, run the optimizer.
    Save best CFG + scores to results/<chip>.json and write the best values back into the chip.
    Different scenarios → run sims in parallel yourself (≤ CPU cores). Never re-run an identical sim.
+4b. Fuzz (after the focused sims pass): `sfsim.py fuzz <chip> -s <2-3 focused scenarios> --time 60 --out scores/<chip>/fuzz_out --keep-going`
+   (add `--rules` with the spec's invariants when it lists any; see the sfsim skill's references/fuzz.md).
+   Each unique fail → fix the chip (counts toward the 4-attempt limit), then copy its minimized
+   `fuzz_<id>.json` into scores/<chip>/ so it becomes a regression score. A fail you judge as not a bug
+   (e.g. normal entity count) → report it, do not hide it. Report coverage % and fail count in the reply.
 5. Run scores/<chip>/full.lua once on the combined chip.
 6. Bundle to bundles/<chip>.lua if the chip uses @include.
 7. If everything passes: git commit `chip: <name> score <x>`. Never commit a failing chip.
 
 Reply in ≤5 lines, NO code:
-path | lint: pass/fail | smoke: pass/fail | best score | blockers (or "none")
+path | lint: pass/fail | smoke: pass/fail | fuzz: coverage % / fails | best score | blockers (or "none")

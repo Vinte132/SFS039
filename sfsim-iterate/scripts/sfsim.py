@@ -7,6 +7,8 @@
   sfsim.py run   CHIP [-s scenario.json] [-d SECS] [-p N] [--set k=v] [--no-frames] [--json] [--story story.md]
   sfsim.py opt   CHIP -s scenario.json --param k=lo:hi[:step] --param k=a,b,c [--budget N] [-j J] [--top K]
   sfsim.py sweep CHIP --param ... [--surface hud|screen|world]   (grid, every variant rendered on one sheet)
+  sfsim.py fuzz  CHIP -s seed.json [-s seed2.json] [--time SECS | --budget RUNS] [-j J] [--seed N] [--out DIR]
+                [--rules rules.json] [--no-coverage] [--max-events N] [--keep-going]   (coverage-guided event fuzzer)
   sfsim.py bench CHIP [-n RUNS]                                       (runs/sec on this machine)
   sfsim.py api NAME | Lib. | Type: | --hook NAME | --search WORDS
   sfsim.py lua                                                        (which Lua is used; builds LuaJIT if missing)
@@ -175,17 +177,18 @@ class Pool:
 
     def _one(self, idx, v):
         p = self.procs[idx]
+        tmo = v.pop("_timeout", None) or self.timeout   # per-variant wall limit (fuzz hang oracle)
         try:
             p.stdin.write(json.dumps(v) + "\n")
             p.stdin.flush()
         except BrokenPipeError:
             self.procs[idx] = self._spawn()
             return {"i": v.get("i"), "sim_failure": "worker died"}
-        r, _, _ = select.select([p.stdout], [], [], self.timeout)
+        r, _, _ = select.select([p.stdout], [], [], tmo)
         if not r:
             p.kill()
             self.procs[idx] = self._spawn()
-            return {"i": v.get("i"), "timeout": True, "errors": 1, "err": f"run exceeded {self.timeout:.0f}s wall time (infinite loop in compiled code?)"}
+            return {"i": v.get("i"), "timeout": True, "errors": 1, "err": f"run exceeded {tmo:.0f}s wall time (infinite loop in compiled code?)"}
         line = p.stdout.readline()
         if not line:
             err = p.stderr.read()[-400:]
@@ -682,8 +685,38 @@ def cmd_selftest(args):
         good = not crashed and (nerr == 0 and exp_ok if want == 0 else nerr >= 1)
         print(f"{'ok ' if good else 'BAD'} {name}: errors={nerr} expect={rep.get('expect', {}) and rep['expect'].get('pass')} {rep.get('sim_failure') or ''}")
         ok = ok and good
+    ok = selftest_fuzz(lua, ex) and ok
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
+
+
+def selftest_fuzz(lua, ex):
+    """planted bug (chat /arm, then USE within 1 s): fuzz --seed 1 must find it and minimize it to <= 3 events in 30 s,
+    and the written regression scenario must fail under `run`."""
+    import fuzz, io, contextlib
+    chip, seed = os.path.join(ex, "fuzz_bug.txt"), os.path.join(ex, "fuzz_bug.json")
+    if not os.path.exists(chip):
+        return True
+    with tempfile.TemporaryDirectory() as td:
+        a = argparse.Namespace(chip=chip, root=None, scenario=[seed], time=30, budget=None, jobs=2, seed=1, out=td, rules=None,
+                               no_coverage=False, max_events=60, keep_going=False, timeout=60, story=None, no_story=True)
+        buf = io.StringIO()
+        t0 = time.time()
+        with contextlib.redirect_stdout(buf):
+            fz = fuzz.Fuzzer(a)
+            code = fz.run()
+        dt = time.time() - t0
+        fails = fz.report["fails"]
+        f = fails[0] if fails else {}
+        good = code == 1 and len(fails) == 1 and f.get("kind") == "error" and f.get("min_events", 99) <= 3 and not f.get("flaky") and dt <= 30
+        if good:
+            ra = argparse.Namespace(chip=chip, root=None, scenario=f["file"], duration=None, players=None, fps=None, cpu_scale=None, set=[])
+            files, entry, root = load_chip(chip)
+            rep = run_full(lua, build_job(ra, files, entry))
+            good = bool(rep.get("errors")) and rep.get("expect") and not rep["expect"]["pass"]
+        print(f"{'ok ' if good else 'BAD'} fuzz planted bug: {len(fails)} fail(s), {f.get('min_events')} events after minimizing, "
+              f"found at run {f.get('found_at_run')}, {dt:.1f}s{'' if good else chr(10) + buf.getvalue()[-1500:]}")
+        return good
 
 
 def cmd_build_api(args):
@@ -976,6 +1009,8 @@ def main():
         p.add_argument("--surface", help="hud|screen|world: which surface to tile on the sheet")
         p.add_argument("--max-render", type=int, default=48)
         p.set_defaults(fn=(lambda a: cmd_opt(a, grid_only=True)) if name == "sweep" else cmd_opt)
+    import fuzz
+    fuzz.add_parser(sp, common)
     p = sp.add_parser("bench"); common(p, frames=False)
     p.add_argument("-n", type=int, default=500); p.add_argument("-j", "--jobs", type=int)
     p.set_defaults(fn=cmd_bench)

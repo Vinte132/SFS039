@@ -155,4 +155,57 @@ function P.injectCfg(src, name)
   return src, false
 end
 
+-- Coverage probes (sfsim fuzz): put `__sfcov[base+line]=true;` before the first token of every line that starts a
+-- statement, on the same line, so line numbers and error messages stay exact. A line is a candidate when its first
+-- token is a name / statement keyword / `::` and the token before it cannot continue an expression; every candidate
+-- is then proven by compiling: a probe that breaks the parse is dropped and the file compiled again.
+-- Returns the new source and the sorted probed lines, or nil when the file can't be instrumented.
+local START = {}
+for w in ("local return if for while repeat function break goto do"):gmatch("%a+") do START[w] = true end
+local NOPREV = {}
+for w in (", ( { [ = + - * / % ^ # < > <= >= == ~= .. . : and or not local function return in if elseif while until for !"):gmatch("%S+") do NOPREV[w] = true end
+local SKIPK = { ws = true, comment = true, ccomment = true, bcomment = true }
+function P.coverProbes(src, base)
+  local compile = loadstring or load
+  if not compile(src, "=cov") then return nil end
+  local toks = P.tokenize(src)
+  local probes, line, seen, prev = {}, 1, {}, nil
+  for i = 1, #toks do
+    local t = toks[i]
+    if not SKIPK[t.k] then
+      if not seen[line] then
+        seen[line] = true
+        if (t.k == "name" or (t.k == "kw" and START[t.v]) or (t.k == "op" and t.v == "::"))
+          and not (prev and (prev.k == "op" or prev.k == "kw") and NOPREV[prev.v]) then probes[line] = i end
+      end
+      prev = t
+    end
+    local _, nl = t.v:gsub("\n", "")
+    if nl > 0 then line = line + nl; if not SKIPK[t.k] then seen[line] = true end end
+  end
+  local vals = {}
+  for i = 1, #toks do vals[i] = toks[i].v end
+  for _ = 1, 4000 do
+    local o = {}
+    for i = 1, #vals do o[i] = vals[i] end
+    for l, i in pairs(probes) do o[i] = "__sfcov[" .. (base + l) .. "]=true; " .. vals[i] end
+    local code = "local __sfcov=__sfcov; " .. table.concat(o)
+    local f, err = compile(code, "=cov")
+    if f then
+      local lines = {}
+      for l in pairs(probes) do lines[#lines + 1] = l end
+      table.sort(lines)
+      return code, lines
+    end
+    err = tostring(err)
+    local el = tonumber(err:match(":(%d+):"))
+    if not el or err:find("upvalue") or err:find("local variable") then return nil end
+    local best
+    for l in pairs(probes) do if l <= el and (not best or l > best) then best = l end end
+    if not best then return nil end
+    probes[best] = nil
+  end
+  return nil
+end
+
 return P

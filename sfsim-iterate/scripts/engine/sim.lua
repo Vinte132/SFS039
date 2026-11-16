@@ -907,6 +907,14 @@ function S.execute(job, variant)
     if clock() - wall0 > wallLimit then S.warn("run stopped early: wall-clock limit " .. wallLimit .. "s reached at t=" .. S.round(R.t, 2)) break end
   end
   S.flushRemovals()
+  if cfg.fuzz then
+    -- chip-made holograms / entities before the final removed hooks (sfsim fuzz growth oracle)
+    local nh, ne = 0, 0
+    for _, e in ipairs(R.entList) do
+      if e.valid and not e.isPlayer and e.ownerInst then if e.isHolo then nh = nh + 1 else ne = ne + 1 end end
+    end
+    R.fuzzCounts = { holos = nh, ents = ne }
+  end
   -- removal
   for _, inst in ipairs(R.instances) do if inst.initialized and not inst.dead then S.runHook(inst, "removed") end end
 
@@ -932,6 +940,35 @@ function S.execute(job, variant)
   if cfg.track then rep.track = R.trackData end
   rep.stats = { ticks = R.tick, wall_ms = S.round((clock() - wall0) * 1000, 2), lua = S.LUA, entities = #R.entList, chip = R.chipName, realm = R.entryRealm, holograms = #env.holos, holograms_cl = #env.holos_cl }
   rep.included = R.includeList
+  rep.fuzz_counts = R.fuzzCounts
+  if R.cov then
+    -- line coverage: path -> "line:hits,line:hits,..."
+    local C = S.covState()
+    local byBase, parts = {}, {}
+    for p, b in pairs(C.idx) do byBase[b] = p end
+    for k in pairs(R.covHits) do
+      local b = math.floor(k / 1000000) * 1000000
+      local p = byBase[b]
+      if p then local t = parts[p] or {} parts[p] = t t[#t + 1] = (k - b) .. ":1" end
+    end
+    for src, t in pairs(R.cov) do
+      local p = src:sub(5)
+      local o = parts[p] or {} parts[p] = o
+      for l, n in pairs(t) do o[#o + 1] = l .. ":" .. n end
+    end
+    local c = {}
+    for p, t in pairs(parts) do c[p] = table.concat(t, ",") end
+    rep.cov = c
+    if cfg.cov_totals then
+      local tot = {}
+      for _, p in ipairs(R.includeList) do
+        local lines = C.lines[p]
+        if not lines and C.hookSrc["@SF:" .. p] then lines = S.covLines(p) end
+        if lines then tot[p] = table.concat(lines, ",") end
+      end
+      rep.cov_totals = tot
+    end
+  end
   return rep
 end
 

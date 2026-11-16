@@ -890,6 +890,16 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Owner: peak 0.8% of quota
 - CPU client:Player2: peak 0% of quota
 - not simulated: Player:getDeaths, Player:isAlive, Player:getFrags, Player:getMaxArmor, team.getName, game.getWindSpeed
+### Run 109 · fuzz · 19:50:02
+`sfsim.py fuzz Ult_menu01.txt -s scen_tabs.json -s ../../scores/ultmenu/tabs_detach.json -s ../../scores/ultmenu/wall_fly.json --time 180 --seed 11 --keep-going --story story.md`
+- 5856 runs in 182s (32 runs/s, guided) · coverage 46.9% seeds -> 71.7% · 1 unique fails
+- fail growth - chip entities at the end: 25 > limit 20 (5 events) -> /home/vericry/Downloads/sfsim-iterate/chips/ultmenu/fuzz_out/fuzz_aca20402.json
+### Run 110 · fuzz · 19:53:46
+`sfsim.py fuzz Ult_menu01.txt -s scen_tabs.json -s ../../scores/ultmenu/tabs_detach.json -s ../../scores/ultmenu/wall_fly.json --time 180 --seed 11 --keep-going --story story.md`
+- 6282 runs in 181s (35 runs/s, guided) · coverage 46.9% seeds -> 72.0% · 0 unique fails
+### Run 111 · fuzz · 19:56:48
+`sfsim.py fuzz Ult_menu01.txt -s scen_tabs.json -s ../../scores/ultmenu/tabs_detach.json -s ../../scores/ultmenu/wall_fly.json --time 180 --seed 11 --keep-going --no-coverage --out fuzz_out_blind --story story.md`
+- 6868 runs in 182s (38 runs/s, blind) · coverage 46.9% seeds -> 57.9% · 0 unique fails
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

@@ -13,6 +13,7 @@ local fmt, type, pairs, ipairs, setmetatable, getmetatable, tostring, select = s
 local unpack = unpack or table.unpack
 local maxn = table.maxn or function(t) local m = 0 for k in pairs(t) do if type(k) == "number" and k > m then m = k end end return m end
 local IS_JIT = type(jit) == "table"
+S.ENV_COVERAGE = os.getenv("SFSIM_COVERAGE") == "1"
 S.IS_JIT = IS_JIT
 -- Lua 5.1's xpcall drops extra args (LuaJIT/5.2+ pass them); wrap it there
 local xpcall = xpcall
@@ -269,22 +270,66 @@ function S.sfError(msg, level)
 end
 
 local hookCount = 0
-local function cpuHook()
+local function cpuHook(_, _, lvl)
   local inst = S.cur
   if not inst or not inst.callStart then return end
   local elapsed = (clock() - inst.callStart) * R.cpuScale + (inst.charge or 0)
   local avg = inst.cpuAvg + (inst.cpuTick + elapsed - inst.cpuAvg) / R.cpuN
   if avg > inst.quota * 1.0 and elapsed > inst.quota then
     inst.cpuKilled = fmt("CPU usage exceeded! (%dus, %d%%)", avg * 1e6, avg / inst.quota * 100)
-    error(inst.cpuKilled, 2)
+    error(inst.cpuKilled, lvl or 2)
   end
   -- SF's hard limit is 1.5x quota on the 100-tick average, so one call may run ~150x quota before SF throws
   local wl = R.cfg.wall_limit or (1.6 * R.cpuN * inst.quota / R.cpuScale + 0.5)
   if clock() - inst.callStart > wl then
     inst.cpuKilled = fmt("CPU usage exceeded! (infinite loop? one call ran >%.1fs real time)", wl)
-    error(inst.cpuKilled, 2)
+    error(inst.cpuKilled, lvl or 2)
   end
 end
+
+-- Line-hook coverage (sfsim fuzz fallback when a file can't take probes, see S.covSource). R.cov["@SF:<path>"][line]
+-- = hits. The hook's own time is taken out of the chip's CPU: an event costs about covKe seconds in sfsim's code and
+-- covKc in chip code (measured once per worker), so CPU % and quota kills stay close to a run without coverage.
+local getinfo = debug.getinfo
+local covN, covM, covKe, covKc = 0, 0, nil, 0
+local function covComp() return covN * covKe + covM * covKc end
+local function covHook(ev, line)
+  if ev == "line" then
+    if getfenv and getfenv(2) == _G then covN = covN + 1 return end   -- sfsim's own code: chip functions never run in _G
+    covM = covM + 1
+    local src = getinfo(2, "S").source
+    local t = R.cov[src]
+    if t then t[line] = (t[line] or 0) + 1
+    elseif R.covHookSrc[src] then R.cov[src] = { [line] = 1 } end
+  else
+    local inst = S.cur
+    if inst and inst.callStart then inst.callStart = inst.callStart + covComp() end
+    covN, covM = 0, 0
+    if R.cfg.cpu_hook ~= false then cpuHook(nil, nil, 3) end
+  end
+end
+local function covCalibrate()
+  covKe = 0
+  if not loadstring then return end
+  local code = "local x = 0\nfor i = 1, 20000 do\nx = x + i\nend\nreturn x"
+  local function cost(env)
+    local f = loadstring(code, "=covcal")
+    if env and setfenv then setfenv(f, env) end
+    if jit then jit.off(f) end
+    local a = clock() f() local off = clock() - a
+    covN, covM = 0, 0
+    debug.sethook(covHook, "l") a = clock() f() local on = clock() - a debug.sethook()
+    local n = math.max(covN + covM, 1)
+    covN, covM = 0, 0
+    return math.max(0, (on - off) / n)
+  end
+  local saved = R.cov
+  R.cov = {}
+  local ke, kc = cost(nil), cost({})
+  R.cov = saved
+  covKe, covKc = ke, kc
+end
+S.covHook = covHook
 
 local traceback = debug.traceback
 local function errHandler(e)
@@ -303,12 +348,22 @@ function S.call(inst, label, fn, ...)
   local t0
   if outer then
     t0 = clock(); inst.callStart = t0; inst.charge = 0
-    if R.cfg.cpu_hook ~= false then debug.sethook(cpuHook, "", R.cfg.cpu_hook_count or 20000) end
+    if R.covHook then
+      if not covKe then covCalibrate() end
+      covN, covM = 0, 0
+      debug.sethook(covHook, "l", R.cfg.cpu_hook_count or 20000)
+    elseif R.cfg.cpu_hook ~= false then debug.sethook(cpuHook, "", R.cfg.cpu_hook_count or 20000) end
   end
   local res = { xpcall(fn, errHandler, ...) }
   inst.depth = inst.depth - 1
   if outer then
-    if R.cfg.cpu_hook ~= false then debug.sethook() end
+    if R.covHook then
+      debug.sethook()
+      t0 = (inst.callStart or t0) + covComp()
+      covN, covM = 0, 0
+      -- a nested call into another instance ended: the outer instance's chip code keeps being recorded
+      if prev and prev.depth > 0 then debug.sethook(covHook, "l", R.cfg.cpu_hook_count or 20000) end
+    elseif R.cfg.cpu_hook ~= false then debug.sethook() end
     local dt = (clock() - t0) * R.cpuScale + (inst.charge or 0)
     inst.charge = 0
     inst.cpuTick = inst.cpuTick + dt
@@ -775,11 +830,65 @@ function S.runFile(inst, path)
   if d.realm == "server" and not inst.isServer then return nil, "server" end
   if d.realm == "client" and inst.isServer then return nil, "client" end
   local src = S.compileFile(path)
+  if R.cov then src = S.covSource(inst, path, src) end
   -- SF compiles chip files as "SF:<path>": errors read "SF:file.txt:3: ..." in game
   local fn, err = loadchunk(src, "@SF:" .. path, inst.env)
   if not fn then error({ msg = err, where = err:match("^([%w_/%.%-]+:%d+)") }, 0) end
   if IS_JIT and R.cfg.jit_chip ~= true then jit.off(fn, true) end
   return fn
+end
+
+-- Coverage source of a chip file: probes (P.coverProbes, cheap) or, when the file can't be instrumented, the line
+-- hook (covHook, ~8x slower). Instrumented sources are cached per job (CFG overrides are applied at run time).
+function S.covState()
+  local C = R.job._cov
+  if not C then C = { idx = {}, n = 0, lines = {}, src = {}, hookSrc = {} }; R.job._cov = C end
+  return C
+end
+function S.covSource(inst, path, src)
+  local C = S.covState()
+  if C.src[path] == nil then
+    C.n = C.n + 1
+    C.idx[path] = C.n * 1000000
+    local code, lines
+    if os.getenv("SFSIM_COVERAGE_MODE") ~= "hook" then code, lines = P.coverProbes(src, C.idx[path]) end
+    if code then C.src[path], C.lines[path] = code, lines
+    else C.src[path] = false; C.hookSrc["@SF:" .. path] = true; C.anyHook = true end
+  end
+  if C.src[path] then rawset(inst.env, "__sfcov", R.covHits) return C.src[path] end
+  R.covHook = true
+  return src
+end
+
+-- Executable lines of a chip file (lines that own bytecode), for coverage totals. LuaJIT walks every nested
+-- function prototype with jit.util; other Lua versions only see the main chunk's active lines.
+function S.covLines(path)
+  local src = S.compileFile(path)
+  local fn = loadstring and loadstring(src, "@SF:" .. path) or load(src, "@SF:" .. path)
+  if not fn then return {} end
+  local lines = {}
+  local okj, ju = pcall(require, "jit.util")
+  if okj and ju then
+    local function walk(p)
+      local fi = ju.funcinfo(p)
+      for pc = 1, (fi.bytecodes or 1) - 1 do
+        local l = ju.funcinfo(p, pc).currentline
+        if l and l > 0 then lines[l] = true end
+      end
+      for i = 1, (fi.gcconsts or 0) do
+        local k = ju.funck(p, -i)
+        if type(k) == "proto" then walk(k) end
+      end
+    end
+    walk(fn)
+  else
+    local info = debug.getinfo(fn, "L")
+    for l in pairs(info and info.activelines or {}) do lines[l] = true end
+  end
+  local out = {}
+  for l in pairs(lines) do out[#out + 1] = l end
+  table.sort(out)
+  return out
 end
 
 -------------------------------------------------------------------------------- report helpers
@@ -818,6 +927,11 @@ function S.newRun(job, variant)
     instances = {}, clients = {}, cpuN = cfg.cpu_window or 100, cpuScale = cfg.cpu_scale or (IS_JIT and 1 or 0.25),
     cfgOver = variant.cfg or job.cfg, cfgName = job.cfg_table or "CFG", printBytes = 0, seed = cfg.seed or 1,
   }
+  if cfg.coverage or S.ENV_COVERAGE then
+    R.cov, R.covHits = {}, {}
+    local C = S.covState()
+    R.covHookSrc, R.covHook = C.hookSrc, C.anyHook
+  end
   math.randomseed(R.seed)
   job._cachedFiles = job._cachedFiles or R.files -- reuse translated sources across runs
   if S.onRunStart then S.onRunStart(R) end

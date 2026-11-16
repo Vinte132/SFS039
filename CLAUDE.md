@@ -5,7 +5,7 @@ You are the orchestrator (main session). You plan; workers implement; sfsim veri
 ## Workflow per chip
 1. Write specs/<chip>.md from specs/_template.md (ask the user ≤2 questions if unclear).
 2. Write focused score functions scores/<chip>/<function>.lua plus scores/<chip>/full.lua (see "When to run the sim" in plan.md).
-3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → full sim, then commits.
+3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → fuzz (60 s) → full sim, then commits.
 4. Read only its 5-line reply + results/<chip>.json. Do NOT read the chip source unless something failed.
 5. If the chip is >300 lines or uses net/props/permissions → spawn `sf-reviewer` once.
 6. Report to the user: bundle path, score, anything to verify in game.

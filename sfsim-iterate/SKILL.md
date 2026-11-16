@@ -29,7 +29,7 @@ the chip's folder is the starfall root (`--root` overrides).
 ## Writer's sim first (enforced)
 
 Every task runs in this order: **1. Request -> 2. Plan -> 3. sfsim runs -> 4. Final product**, told as a story
-from the AGI's perspective. `run`, `opt`, `sweep` and `bench` exit with code 3 until the story file holds a written
+from the AGI's perspective. `run`, `opt`, `sweep`, `fuzz` and `bench` exit with code 3 until the story file holds a written
 Request and Plan; each run then appends a real entry (result, errors, CPU, probes, score) to the story; `story finish`
 closes it with the product facts. Phases, narrator rules and writing rules: `references/writers-sim.md`.
 
@@ -61,6 +61,8 @@ Deliver the story (or its HTML) with the chip.
    into PASS/FAIL. Keep the scenario next to the chip and re-run it after every change as a regression test.
 6. **Tune with the optimizer instead of hand-editing numbers** (see below).
 7. **Keep CPU in budget**: each instance's `peak % of quota` should stay under ~50%. The `hot:` list names the costly hooks.
+8. **Fuzz before hand-off**: `python3 $SF/sfsim.py fuzz chip.txt -s scenario.json --time 60` tries action orders you
+   didn't script and writes each bug it finds as a minimal failing scenario (see Fuzz below).
 
 ## Tuning: opt and sweep
 
@@ -93,6 +95,16 @@ hologram/entity states (`holos`, `holo(i)`, `ents`, `chip`), `wire` outputs, `pr
 (`texts`/`drawn(s)`), `errors`, `warnings`, `cpu`, `net`, time series from `track`, and helpers `dist near mean maxv
 minv last std clamp`. Full list in `references/scenario.md`. Check the score once with `run` (it prints SCORE and
 PROBES) before launching a big search.
+
+## Fuzz: find the action orders nobody scripted
+
+`fuzz` mutates the events of your scenarios (clicks, keys, chat commands found in the chip, leave, remove...) guided by
+chip line coverage, and flags Lua errors, CPU over quota, net errors, hangs, hologram/entity growth and `--rules`
+asserts. Each new fail is minimized to the fewest events and written as `fuzz_out/fuzz_<hash>.json`, a scenario that
+fails now and passes once fixed. Run it on a finished chip before hand-off. Details: `references/fuzz.md`.
+```bash
+python3 $SF/sfsim.py fuzz chip.txt -s scen.json [-s scen2.json] --time 120 [--keep-going] [--rules rules.json]
+```
 
 Throughput guide: `python3 $SF/sfsim.py bench chip.txt` prints runs/s on this machine. Expect ~350 full runs/s per core
 for a typical chip (5 s, 2 players, 60 fps), and 1,000–3,000/s per core with `--fast` and short durations. Keep `duration`
@@ -166,4 +178,4 @@ For checks sfsim can't do (the real server realm, many chips at once, mesh previ
   addon folder) regenerates `engine/sfapi.lua`, `sfperms.lua`, `api_index.tsv` and the bundled middleclass.
 - Engine layout, if you need to read or fix it: `engine/core.lua` (instances, sandbox, CPU, hints), `libs.lua` (entities,
   holograms, props, traces, net, wire, builtins), `render.lua` (2D render, RTs, layout checks), `rules.lua` (permission requests, limits, file system, http, sounds, meshes), `sfperms.lua` (generated permission rules), `sim.lua` (scheduler,
-  events, physics, probes), `main.lua` (run/serve), `raster.py` (PNG output), `sfsim.py` (CLI, worker pool, optimizer).
+  events, physics, probes), `main.lua` (run/serve), `raster.py` (PNG output), `sfsim.py` (CLI, worker pool, optimizer), `fuzz.py` (fuzzer).

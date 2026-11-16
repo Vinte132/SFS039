@@ -61,7 +61,16 @@ elseif mode == "serve" then
       local ok, rep = pcall(S.execute, job, v)
       if not ok then res = { i = v.i, sim_failure = tostring(rep) }
       elseif v.full then rep.i = v.i res = rep
-      else res = compact(rep, v.i) end
+      else
+        res = compact(rep, v.i)
+        if v.fuzz then
+          -- sfsim fuzz: every error, warning texts, end counts, coverage
+          local es, ws = setmetatable({}, S.ARR), setmetatable({}, S.ARR)
+          for k, e in ipairs(rep.errors) do if k > 20 then break end es[k] = { msg = e.msg, where = e.where, inst = e.inst, hook = e.hook, t = e.t } end
+          for k, w in ipairs(rep.warnings) do if k > 60 then break end ws[k] = (w.where and (w.where .. " ") or "") .. tostring(w.msg) end
+          res.errs, res.warns, res.counts, res.cov, res.cov_totals, res.t_end = es, ws, rep.fuzz_counts, rep.cov, rep.cov_totals, rep.t_end
+        end
+      end
     end
     io.write(J.encode(res), "\n")
     io.stdout:flush()

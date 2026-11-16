@@ -15,10 +15,11 @@ Why: backup, rollback, branches for comparing approaches, and **cloud Claude ses
 
 - [ ] User creates a **private** GitHub repo named `sf-chips` (or ask them for the name).
 - [ ] In the project folder: `git init`, add a `.gitignore` (ignore `results/*.json` scratch output if it gets noisy; keep `bundles/`), first commit, add remote, push to `main`.
-- [ ] Git rules for all agents:
-  - Commit after every chip that passes lint + smoke + sim (message: `chip: <name> score <x>`).
-  - Never commit a chip that fails lint.
-  - Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest.
+- [x] Git rules for all agents (live version: `CLAUDE.md` → "Git rules"):
+  - Normal chip work that passes lint + smoke + fuzz + sim and only touches `chips/ scores/ specs/ results/ bundles/` → commit (`chip: <name> score <x>`) and push `main` by itself.
+  - Ask the user first (stage only, explain in plain words): major rewrites (> ~50 % of lines, feature removed, files deleted, new tool/addon), files outside those folders (`sfsim-iterate/`, `.claude/`, `CLAUDE.md`, `plan.md`, `addons/`, game/home folders), git history changes (force push, branch delete, merge, reset).
+  - Never commit anything that fails a check.
+  - Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest (ask first).
 - [ ] Optional, later: a GitHub Actions workflow that runs lint + smoke tests on push (catches errors at no token cost). Only set this up if the sim toolchain can run headless on Linux CI; check first.
 
 ---
@@ -52,31 +53,10 @@ Checklist:
 ## Phase 2 — Agent definitions
 
 ### `.claude/agents/sf-implementer.md`
-```markdown
----
-name: sf-implementer
-description: Implements ONE StarfallEx chip from a spec file, lints, smoke-tests, and sim-tunes it.
-model: sonnet
-tools: Read, Write, Edit, Bash, Skill
----
-You implement exactly one StarfallEx chip.
-
-Inputs (given in the brief): spec path, output chip path, optional score path.
-
-Steps:
-1. Load the `starfallex-chips` and `sfsim-iterate` skills.
-2. Read the spec. Write the chip to the output path. Check every API name against the skill's index; never guess an API.
-3. Run lint + smoke test. Fix and re-run until clean. MAX 4 attempts, then stop and report.
-4. For each function with a score in scores/<chip>/: run its focused sim; if it has tunables, run the optimizer.
-   Save best CFG + scores to results/<chip>.json and write the best values back into the chip.
-   Different scenarios → run sims in parallel yourself (≤ CPU cores). Never re-run an identical sim.
-5. Run scores/<chip>/full.lua once on the combined chip.
-6. Bundle to bundles/<chip>.lua if the chip uses @include.
-7. If everything passes: git commit `chip: <name> score <x>`. Never commit a failing chip.
-
-Reply in ≤5 lines, NO code:
-path | lint: pass/fail | smoke: pass/fail | best score | blockers (or "none")
-```
+Live file: `.claude/agents/sf-implementer.md` (the copy that used to be here drifted; the live file is the only source).
+Summary: model sonnet · steps = load skills → write chip → lint + smoke (max 4 fixes) → focused sims + optimizer →
+fuzz 60 s (fix fails, save minimized `fuzz_*.json` as scores) → full sim → bundle → commit normal work, or stage and
+reply "ASK FIRST: <reason>" for major rewrites / out-of-folder files. Reply ≤ 5 lines incl. fuzz coverage % / fails.
 
 ### `.claude/agents/sf-reviewer.md`
 ```markdown
@@ -96,30 +76,10 @@ Reply as a list of ≤8 issues: `line N — problem — fix`. If none, reply "cl
 
 ## Phase 3 — `CLAUDE.md` (project rules for the orchestrator)
 
-```markdown
-# SF Chips — Orchestrator Rules
-
-You are the orchestrator (main session). You plan; workers implement; sfsim verifies.
-
-## Workflow per chip
-1. Write specs/<chip>.md from specs/_template.md (ask the user ≤2 questions if unclear).
-2. Write focused score functions scores/<chip>/<function>.lua plus scores/<chip>/full.lua (see "When to run the sim" in plan.md).
-3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → full sim, then commits.
-4. Read only its 5-line reply + results/<chip>.json. Do NOT read the chip source unless something failed.
-5. If the chip is >300 lines or uses net/props/permissions → spawn `sf-reviewer` once.
-6. Report to the user: bundle path, score, anything to verify in game.
-
-## Token rules
-- Do it yourself (no subagent) for anything under ~3 tool calls: small fixes, renames, one-line tweaks.
-- Hand off through files and paths, never paste chip code into briefs.
-- One implementer per chip/module. Run in parallel ONLY for search problems
-  (e.g. "try 3 aiming algorithms, keep best score") — never to split a linear task.
-- Never tune numbers by reasoning; mark them tunable in the spec and let the optimizer do it.
-- Workers stop after 4 failed fix attempts and report; don't loop.
-
-## Models
-Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku
-```
+Live file: `CLAUDE.md` (the copy that used to be here drifted; the live file is the only source).
+Summary: Motto **Simple. Real. Proven.** · workflow per chip (spec → scores → one implementer → read its reply →
+reviewer for big/risky chips → report) · sim order lint → focused → optimizer → fuzz (60 s) → full · token rules ·
+git rules (auto-commit normal work, ask first for major rewrites / out-of-folder changes) · models · sim gotchas.
 
 ---
 
@@ -169,8 +129,9 @@ Order per chip:
 2. **Each function passes lint + smoke** → run a **focused sim for that function** with its own small score (e.g. "aim error < 2°", "HUD on-screen", "net payload arrives intact").
 3. **Function has tunable numbers** → run the **optimizer** on that function.
 4. **Small edits to plain logic** → don't sim after every edit; sim once the change is done.
-5. **All functions combined** → one **full-chip sim** to catch parts that conflict (e.g. HUD lagging while turret aims).
-6. **Before pasting into GMod** → final full run, commit, then the user does one in-game check.
+5. **Rare action orders** → `sfsim.py fuzz` for 60 s on 2–3 focused scenarios; each fail is minimized into a `fuzz_*.json` regression score.
+6. **All functions combined** → one **full-chip sim** to catch parts that conflict (e.g. HUD lagging while turret aims).
+7. **Before pasting into GMod** → final full run, commit (or ask first, see Git rules), then the user does one in-game check.
 
 Score functions go in `scores/<chip>/<function>.lua` (focused) and `scores/<chip>/full.lua` (whole chip).
 

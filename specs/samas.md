@@ -99,6 +99,13 @@ lines per frame; farther than 3000 u → not drawn.
 2. **Maths tests** `tests/math_test.lua` (LuaJIT, small Vector/Angle shim): axis-angle round trip, angle delta wrap
    at ±180, SAT gap / penetration on known boxes, ground offset of the barricade bounds (med01a origin at
    z = 0 → −30.28), row spacing. All pass with error < 1e-6.
+2b. **Math fuzz** `tests/math_fuzz.lua` (LuaJIT, fixed seed printed, ≥ 20,000 cases, < 30 s): random boxes / angles /
+   points incl. edge cases (±180° wrap, pitch ±90°, parallel and opposite axes, zero-size boxes, touching boxes,
+   coords near ±16384). Compare each fast function with a slow reference (box gap: dense point sampling; angle
+   delta: rotation-matrix compare). Invariants: gap(A,B) = gap(B,A); same rigid motion on both boxes keeps the gap;
+   axis-angle and Euler round trips; snap result meets its constraint within eps; JSON save → load → save is equal.
+   A failing case is shrunk and appended to `tests/math_test.lua` as a fixed case.
+   Console argument parsing gets random / broken input (empty, text, NaN, huge) → error line, never a Lua error.
 3. **Format test**: `models_samas.txt` from a test table loads in `sfsim.py import-dump` without error.
 4. **In game (user)**: checklist in the final report — measure a known prop pair, the barricade ground offset reads
    ≈ −30 u when spawned with its origin on the floor, snap + undo works, export files appear.
@@ -110,3 +117,28 @@ correction without confirmation.
 ## Side note for chip work (not part of the addon)
 sfsim already holds real bounds for 6,614 models in `engine/gamedata/models.txt` (from `sfsim_dump`). Scenario
 `"models"` overrides replace them; only add overrides for models that are not in the gamedata.
+
+---
+
+# v1 CORE CUT (user decision, overrides the sections above where they differ)
+Rule: keep a part only if something real breaks without it.
+
+**Keep**
+- Measure between point A and B: distance (straight / per axis / horizontal), angle delta, axis angle.
+- **Ground offset** of an entity (finds float / sink) and **gap / overlap** between 2 entities (OBB SAT).
+- HUD readout (one panel) + overlay: line A→B and the two OBB boxes. Nothing else drawn.
+- **Export**: model data (sfsim_dump format + foot, width_axis, width) and layout (selected entities + ground
+  offsets + neighbour spacing = the old "row check", now only as export numbers). `samas_copy` clipboard line.
+- Toolgun: left = A/B, right = add/remove entity to the export group, reload = clear. No modes, no panel beyond
+  2 buttons (Export models, Export layout).
+- Console: `samas_measure`, `samas_export_models`, `samas_export_layout`, `samas_copy`.
+- Checks: syntax, math_test, math_fuzz (only for the kept maths), import-dump format test.
+
+**Cut from v1**
+Constraints, snap / apply, undo stack, sessions save / load, bones / attachments picking (USE key), centre of mass,
+hull outline export, heat tint, live 20 Hz mode (readout updates on click + 5 Hz while A/B valid), net sync module
+(use one or two net messages inline), separate overlay / session / constraint / point files.
+
+**Files (max 6)**
+`lua/autorun/samas_init.lua`, `lua/samas/math.lua` (pure, tested), `lua/samas/sv.lua` (measure + export),
+`lua/samas/cl.lua` (HUD + overlay), `lua/weapons/gmod_tool/stools/samas.lua`, `tests/` (math_test, math_fuzz).

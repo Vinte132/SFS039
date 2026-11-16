@@ -1,0 +1,1095 @@
+--@name Talon Mech v1
+--@author v
+--@shared
+-- Talon: a hovering black gunship-mech with two clawed arms and a luxury lounge inside.
+-- The lounge is a hidden pocket room under the sky (like Pocket Portal); the owner flies from the captain's chair.
+-- Chat: /talon = enter + sit in the chair (owner), /talon out = leave. E on the hatch under the hull = enter.
+
+local CFG = {
+    scale = 1.0,            -- size of the mech (exterior parts, hit box)
+    maxSpeed = 900,         -- u/s
+    boostMul = 1.8,         -- SHIFT multiplier
+    accel = 2.5,            -- speed response (1/s)
+    drag = 2,               -- slow-down when no key is held (1/s)
+    hoverHeight = 160,      -- minimum height of the hull centre over the ground
+    bankDeg = 18,           -- lean into turns
+    camDist = 750,          -- chase camera distance
+    windowFps = 10,         -- refresh of the panoramic window
+    maxHolos = 80,          -- hologram budget of the exterior
+    ejectOnRemove = true,   -- put everybody on the ground when the chip ends
+}
+
+local mfloor, mabs, mmin, mmax, msqrt, msin, mcos, mexp, mpi = math.floor, math.abs, math.min, math.max, math.sqrt, math.sin, math.cos, math.exp, math.pi
+local DEG = 180 / mpi
+local function clamp(v, a, b) return v < a and a or (v > b and b or v) end
+local function wrap180(a) return ((a + 180) % 360) - 180 end
+local OWNER = owner()
+local CHIP = chip()
+local ROOM = { L = 640, W = 420, H = 170 }                    -- lounge size (x forward = window, y left)
+local SITE = { o = nil }                                       -- room origin (floor centre), found by the server
+TALON = { SITE = SITE }                                        -- global: lets tools inspect the state
+
+-- room-local -> world
+local function toWorld(o, x, y, z) return Vector(o.x + x, o.y + y, o.z + z) end
+
+local NOTES = { "Owner only", "Lounge not ready yet" }
+
+-- ============================================================================
+-- SERVER
+-- ============================================================================
+if SERVER then
+    local now = timer.curtime
+    local MAXZ = 15400
+    local BASE_MODEL = "models/hunter/blocks/cube1x1x1.mdl"
+    local PLATE = "models/hunter/plates/plate16x16.mdl"
+    local SEAT_MODEL = "models/hunter/blocks/cube1x1x1.mdl"
+    local CHAIR_MODEL = "models/nova/airboat_seat.mdl"
+    local MAT_BLK, MAT_MET, MAT_GLO = "phoenix_storms/black_chrome", "phoenix_storms/metal", "models/debug/debugwhite"
+
+    local S = {                                                -- the mech
+        pos = nil, vel = Vector(0, 0, 0), yaw = 0, pitch = 0, roll = 0, last = 0, throttle = 0,
+        lagF = 0, lagR = 0, lagU = 0, yawRate = 0,
+    }
+    local IN = { fw = 0, rt = 0, up = 0, sh = false, yaw = 0, pitch = 0, t = 0 }
+    local P = { base = nil, hatch = nil, chair = nil, exit = nil, hatchAway = false, plates = {} }
+    local PILOT = nil
+    local PEND = {}                                            -- players waiting for their client to build the lounge
+    local READY = {}
+    local HOLOS, GLOWS, PIV = {}, {}, {}
+    local LOG = {}                                             -- diagnostics: every ferry (kind, destination)
+    TALON.S, TALON.P, TALON.HOLOS, TALON.LOG = S, P, HOLOS, LOG
+
+    local function alive(e) return e ~= nil and isValid(e) end
+    local function hide(p)
+        pcall(p.setColor, p, Color(255, 255, 255, 0))
+        pcall(p.setRenderMode, p, RENDERMODE.TRANSALPHA or 4)
+        pcall(p.setDrawShadow, p, false)
+    end
+    local function note(ply, code)
+        if alive(ply) then pcall(function() net.start("tl_note") net.writeUInt(code, 3) net.send(ply) end) end
+    end
+    local function worldOnly() return false end                -- trace filter: ignore every entity (world only)
+
+    -- local frame of the mech -> world (yaw/pitch/roll as the base prop has them)
+    local function mechPoint(x, y, z)
+        local K = CFG.scale
+        local pos, ang = S.pos or CHIP:getPos(), Angle(S.pitch, S.yaw, S.roll)
+        return localToWorld(Vector(x * K, y * K, z * K), Angle(0, 0, 0), pos, ang)
+    end
+
+    -- ---- spawn queue (props go one at a time within the server spawn rate) ----
+    local Q = {}
+    timer.create("tl_spawn", 0.2, 0, function()
+        local job = Q[1]
+        if not job then return end
+        local okc, can = pcall(prop.canSpawn)
+        if okc and not can then return end
+        table.remove(Q, 1)
+        local ok, err = pcall(job)
+        if not ok then print("[talon] spawn failed: " .. tostring(err)) end
+    end)
+
+    -- ---- ground below a point (world only) ----
+    local function groundBelow(p, depth)
+        local ok, tr = pcall(trace.line, p, p - Vector(0, 0, depth or 6000), worldOnly, MASK.SOLID)
+        if ok and tr and tr.Hit then return tr.HitPos end
+        return nil
+    end
+
+    -- ---- the site: highest free spot under the sky (same idea as Pocket Portal) ----
+    local function fits(p)
+        local ex, ey = ROOM.L / 2 + 150, ROOM.W / 2 + 240
+        local filt = {}
+        for _, e in ipairs(P.plates) do if alive(e) then filt[#filt + 1] = e end end
+        local ok, tr = pcall(trace.hull, p + Vector(0, 0, 380), p + Vector(0, 0, 380.5), Vector(-ex, -ey, -392), Vector(ex, ey, 410), filt, MASK.SOLID)
+        return ok and tr and not tr.Hit and not tr.StartSolid
+    end
+    local SEARCH = { co = nil }
+    local function searchFrom(near)
+        local D1 = 2600
+        local offs = { { 0, 0 }, { D1, 0 }, { -D1, 0 }, { 0, D1 }, { 0, -D1 }, { D1, D1 }, { -D1, -D1 } }
+        local skip = find.allPlayers()
+        skip[#skip + 1] = CHIP
+        for _, d in ipairs(offs) do
+            local b = Vector(near.x + d[1], near.y + d[2], near.z + 40)
+            local ok, up = pcall(trace.line, b, Vector(b.x, b.y, MAXZ + 820), skip, MASK.SOLID_BRUSHONLY)
+            if ok and up and not up.StartSolid then
+                local ceil = up.Hit and up.HitPos.z or mmin(b.z + 7000, MAXZ + 820)
+                local z = mmin(ceil, MAXZ + 820) - 820
+                while z >= b.z + 640 do
+                    local p = Vector(b.x, b.y, mfloor(z))
+                    if fits(p) then return p end
+                    z = z - 320
+                    coroutine.yield()
+                end
+            end
+            coroutine.yield()
+        end
+        return nil
+    end
+    local sendInit
+    local function updateShell()
+        if not SITE.o then return end
+        for _, e in ipairs(P.plates) do if alive(e) then pcall(e.remove, e) end end
+        P.plates = {}
+        local o = SITE.o
+        local function plate(x, y, z, ang)
+            Q[#Q + 1] = function()
+                local ok, p = pcall(prop.create, toWorld(o, x, y, z), ang, PLATE, true)
+                if ok and p then hide(p) P.plates[#P.plates + 1] = p
+                else print("[talon] could not spawn a shell plate") end
+            end
+        end
+        local L, W, H = ROOM.L, ROOM.W, ROOM.H
+        plate(0, 0, -1.5, Angle(0, 0, 0))                       -- floor
+        plate(0, 0, H + 1.5, Angle(0, 0, 0))                    -- ceiling
+        for side = -1, 1, 2 do
+            plate(0, side * (W / 2 + 2), 378, Angle(0, 0, 90))  -- long walls
+            plate(side * (L / 2 + 2), 0, 380, Angle(90, 0, 0))  -- end walls
+        end
+    end
+    local function startSearch(near)
+        SEARCH.co = coroutine.create(function()
+            local p = searchFrom(near)
+            if not p then
+                p = Vector(near.x, near.y, mmin(near.z + 3000, MAXZ))
+                print("[talon] no free space under the sky; the lounge sits 3000 units above the chip")
+            end
+            SITE.o = p
+            updateShell()
+            sendInit(nil)
+        end)
+        timer.create("tl_search", 0.05, 0, function()
+            if not SEARCH.co then timer.remove("tl_search") return end
+            local ok, err = pcall(coroutine.resume, SEARCH.co)
+            if not ok then print("[talon] site search failed: " .. tostring(err)) end
+            if not ok or coroutine.status(SEARCH.co) == "dead" then SEARCH.co = nil timer.remove("tl_search") end
+        end)
+    end
+
+    -- ---- state to clients ----
+    local ready = {}
+    function sendInit(target)
+        local list = {}
+        if target then list[1] = target else for ply in pairs(ready) do if alive(ply) then list[#list + 1] = ply end end end
+        if #list == 0 then return end
+        net.start("tl_init")
+        net.writeEntity(alive(P.base) and P.base or CHIP)
+        net.writeBool(SITE.o ~= nil)
+        local o = SITE.o or Vector(0, 0, 0)
+        net.writeFloat(o.x) net.writeFloat(o.y) net.writeFloat(o.z)
+        net.writeEntity(alive(P.exit) and P.exit or CHIP)
+        net.send(list)
+    end
+    hook.add("ClientInitialized", "tl_init", function(ply)
+        ready[ply] = true
+        timer.simple(0.4, function() if alive(ply) then pcall(sendInit, ply) end end)
+    end)
+    net.receive("tl_need", function(_, ply) if alive(ply) then pcall(sendInit, ply) end end)
+
+    -- ---- the exterior (parented holograms) ----
+    local C_BLK, C_GRY, C_SIL, C_RED = Color(14, 14, 18), Color(58, 60, 68), Color(176, 182, 192), Color(255, 40, 30)
+    -- a hologram of `size` units (x,y,z) at local pos/angle under `parent` (the base or a pivot)
+    local function holo(parent, model, x, y, z, sx, sy, sz, ang, col, mat, glow)
+        if #HOLOS >= CFG.maxHolos or hologram.hologramsLeft() < 1 then return nil end
+        local K = CFG.scale
+        local pe = parent
+        local h = hologram.create(pe:getPos(), Angle(0, 0, 0), model, Vector(sx * K / 12, sy * K / 12, sz * K / 12))
+        if not h then return nil end
+        h:setParent(pe)
+        h:setLocalPos(Vector(x * K, y * K, z * K))
+        h:setLocalAngles(ang or Angle(0, 0, 0))
+        if col then h:setColor(col) end
+        if mat then h:setMaterial(mat) end
+        HOLOS[#HOLOS + 1] = h
+        if glow then GLOWS[#GLOWS + 1] = { h = h, c = col, k = 1 } end
+        if cpuUsed() > 0.00035 then coroutine.yield() end       -- build in slices: hologram creation is costly
+        return h
+    end
+    local function pivot(parent, x, y, z)
+        local h = holo(parent, "models/holograms/cube.mdl", x, y, z, 1, 1, 1, Angle(0, 0, 0), Color(255, 255, 255, 0))
+        if h then pcall(h.setRenderMode, h, RENDERMODE.TRANSALPHA or 4) end
+        return h
+    end
+    local SPHERE, CYL, CONE, RCUBE, DOME, CUBE = "models/holograms/hq_sphere.mdl", "models/holograms/hq_cylinder.mdl",
+        "models/holograms/hq_cone.mdl", "models/holograms/hq_rcube.mdl", "models/holograms/hq_dome.mdl", "models/holograms/cube.mdl"
+    local FRONT = Angle(90, 0, 0)                               -- cylinder axis along the mech's x
+    local ARM = Angle(0, 0, 90)                                 -- cylinder axis along y
+    local function glowRed(parent, x, y, z, sx, sy, sz, model, col)
+        return holo(parent, model or SPHERE, x, y, z, sx, sy, sz, Angle(0, 0, 0), col or C_RED, MAT_GLO, true)
+    end
+    local STEP = { i = 0, co = nil }
+    local BUILD
+    local function buildPart(i)
+        local b = P.base
+        if not alive(b) then return end
+        if i == 1 then                                          -- hull
+            holo(b, SPHERE, -10, 0, 0, 300, 250, 150, nil, C_BLK, MAT_BLK)
+            holo(b, SPHERE, 55, 0, -4, 200, 260, 160, nil, C_BLK, MAT_BLK)
+            holo(b, DOME, 0, 0, 60, 170, 150, 34, nil, C_BLK, MAT_BLK)
+            holo(b, CUBE, 10, 0, 92, 64, 48, 14, nil, C_GRY, MAT_MET)
+            glowRed(b, 32, 0, 97, 30, 6, 4, CUBE, Color(60, 220, 255))
+            for s = -1, 1, 2 do
+                glowRed(b, -20, s * 30, 100, 6, 6, 4, CUBE)
+                holo(b, CUBE, 10, s * 62, 66, 150, 3, 3, Angle(0, 0, s * 25), C_SIL, MAT_MET)   -- silver panel lines
+            end
+        elseif i == 2 then                                      -- face: eyes
+            for s = -1, 1, 2 do
+                holo(b, CYL, 140, s * 40, -34, 66, 66, 30, FRONT, C_GRY, MAT_MET)
+                glowRed(b, 156, s * 40, -34, 46, 46, 30)
+                glowRed(b, 164, s * 40, -34, 24, 24, 16, SPHERE, Color(255, 200, 190))
+                local halo = holo(b, SPHERE, 158, s * 40, -34, 72, 72, 50, nil, Color(255, 40, 30, 70), MAT_GLO)
+                if halo then pcall(halo.setRenderMode, halo, RENDERMODE.TRANSALPHA or 4) end
+            end
+        elseif i == 3 then                                      -- LED strip, side lights, chin, hatch
+            for k = -3, 3 do glowRed(b, 146, k * 12, 8, 7, 7, 5, CUBE) end
+            for s = -1, 1, 2 do glowRed(b, 105, s * 122, -30, 14, 14, 10) end
+            holo(b, CYL, 135, 0, -78, 36, 36, 40, Angle(60, 0, 0), C_GRY, MAT_MET)
+            glowRed(b, 142, 0, -92, 24, 6, 3, CUBE)
+            holo(b, CYL, -70, 0, -77, 60, 60, 4, nil, C_GRY, MAT_MET)
+            P.hatchGlow = glowRed(b, -70, 0, -80, 50, 50, 3, CYL, Color(60, 220, 255))
+        elseif i == 4 or i == 5 then                            -- arms (one side per step)
+            local s = (i == 4) and 1 or -1
+            local sp = pivot(b, 15, s * 115, 45)
+            if not sp then return end
+            holo(sp, SPHERE, 0, 0, 0, 54, 54, 54, nil, C_GRY, MAT_MET)
+            holo(sp, CYL, 0, s * 65, -8, 34, 34, 120, ARM, C_BLK, MAT_BLK)
+            holo(sp, CUBE, 0, s * 60, 18, 60, 40, 18, nil, C_BLK, MAT_BLK)
+            local ep = pivot(sp, 0, s * 130, -14)
+            if not ep then return end
+            holo(ep, SPHERE, 0, 0, 0, 40, 40, 40, nil, C_GRY, MAT_MET)
+            holo(ep, RCUBE, 35, s * 50, -6, 190, 78, 70, Angle(10, 0, 0), C_BLK, MAT_BLK)
+            holo(ep, CUBE, 30, s * 50, 34, 120, 50, 10, nil, C_GRY, MAT_MET)
+            glowRed(ep, 50, s * 50, 40, 36, 28, 4, CUBE)
+            holo(ep, CYL, 125, s * 50, -4, 62, 62, 24, FRONT, C_GRY, MAT_MET)
+            glowRed(ep, 136, s * 50, -4, 48, 48, 26)
+            glowRed(ep, 142, s * 50, -4, 22, 22, 12, SPHERE, Color(255, 200, 190))
+            local cp = pivot(ep, -20, s * 50, -34)
+            if not cp then return end
+            for f = -1, 1 do
+                holo(cp, SPHERE, 10, f * 24, -8, 16, 16, 16, nil, C_GRY, MAT_MET)
+                holo(cp, CONE, 14, f * 24, -72, 10, 10, 130, Angle(180, 0, f * 12), C_SIL, MAT_MET)
+            end
+            PIV[s] = { sp = sp, ep = ep, cp = cp }
+        end
+    end
+    local function startBuild()
+        if BUILD then return end
+        BUILD = "run"
+        STEP.co = coroutine.create(function() for i = 1, 5 do buildPart(i) end end)
+        timer.create("tl_build", 0.05, 0, function()
+            local ok, err = pcall(coroutine.resume, STEP.co)
+            if not ok then print("[talon] build failed: " .. tostring(type(err) == "table" and err.message or err)) end
+            if not ok or coroutine.status(STEP.co) == "dead" then
+                timer.remove("tl_build")
+                BUILD = "done"
+                TALON.built = true
+            end
+        end)
+    end
+
+    -- ---- props: base, hatch, chair, exit ----
+    local function makeBase()
+        Q[#Q + 1] = function()
+            local g = groundBelow(CHIP:getPos() + Vector(0, 0, 60), 3000)
+            local gz = g and g.z or (CHIP:getPos().z - 20)
+            S.pos = Vector(CHIP:getPos().x, CHIP:getPos().y, gz + CFG.hoverHeight)
+            S.last = now()
+            local ok, p = pcall(prop.create, S.pos, Angle(0, 0, 0), BASE_MODEL, true)
+            if not (ok and p) then print("[talon] could not spawn the base prop") return end
+            hide(p)
+            pcall(p.setNocollideAll, p, true)
+            P.base = p
+            startBuild()
+            sendInit(nil)
+        end
+    end
+    local function makeSeat(key, model, pos, yaw, invisible)
+        Q[#Q + 1] = function()
+            local ok, st = pcall(prop.createSeat, pos, Angle(0, yaw, 0), model, true)
+            if ok and st then
+                if invisible then hide(st) end
+                P[key] = st
+                if key == "exit" then sendInit(nil) end
+            else
+                print("[talon] could not create the " .. key .. " seat: " .. tostring(st))
+            end
+        end
+    end
+    local function makeSeats()
+        local o = SITE.o
+        makeSeat("hatch", SEAT_MODEL, CHIP:getPos() + Vector(0, 0, 200), 0, true)
+        makeSeat("chair", CHAIR_MODEL, toWorld(o, 190, 0, 14), 0, true)
+        makeSeat("exit", SEAT_MODEL, toWorld(o, -296, 0, 60), 0, true)
+    end
+
+    -- ---- who is where ----
+    local function inRoom(ply)
+        if not (alive(ply) and SITE.o) then return false end
+        local p = ply:getPos()
+        local dx, dy, dz = p.x - SITE.o.x, p.y - SITE.o.y, p.z - SITE.o.z
+        return mabs(dx) < ROOM.L / 2 + 12 and mabs(dy) < ROOM.W / 2 + 12 and dz > -30 and dz < ROOM.H + 30
+    end
+    local function exitPoint()
+        local base = alive(P.base) and P.base:getPos() or CHIP:getPos()
+        local g = groundBelow(base - Vector(0, 0, 30), 6000)
+        if g then return g + Vector(0, 0, 12) end
+        return CHIP:getPos() + Vector(60, 0, 20)
+    end
+    -- seat trick (the only way a chip moves a player): move the seat, eject, return the seat
+    local function ferry(seat, ply, dest, home, away)
+        if not alive(seat) then return end
+        LOG[#LOG + 1] = { ply = ply, dest = dest, t = now() }
+        pcall(seat.setPos, seat, dest)
+        timer.simple(0.15, function()
+            if alive(seat) then
+                local okd, drv = pcall(seat.getDriver, seat)
+                if okd and drv == ply then pcall(seat.ejectDriver, seat) end
+            end
+        end)
+        timer.simple(0.5, function()
+            if away then away() end
+            if alive(seat) and home then pcall(seat.setPos, seat, home()) end
+        end)
+    end
+    local function intoLounge(ply)
+        PEND[ply] = nil
+        if not (alive(P.hatch) and SITE.o and alive(ply)) then return end
+        local okd, drv = pcall(P.hatch.getDriver, P.hatch)
+        if not (okd and drv == ply) then return end
+        P.hatchAway = true
+        ferry(P.hatch, ply, toWorld(SITE.o, -225, 0, 36), nil, function() P.hatchAway = false end)
+    end
+    net.receive("tl_ready", function(_, ply) if alive(ply) and PEND[ply] then intoLounge(ply) end end)
+
+    local function setPilot(ply)
+        PILOT = ply
+        IN.fw, IN.rt, IN.up, IN.sh = 0, 0, 0, false
+        pcall(function() net.start("tl_drive") net.writeBool(ply ~= nil) net.send(ply or OWNER) end)
+    end
+
+    hook.add("PlayerEnteredVehicle", "tl_enter", function(ply, veh)
+        if veh == P.hatch then
+            pcall(enableHud, ply, true)
+            PEND[ply] = true
+            pcall(function() net.start("tl_enter") net.send(ply) end)
+            timer.simple(6, function() if PEND[ply] then intoLounge(ply) end end)
+        elseif veh == P.exit then
+            local pt = exitPoint()
+            pcall(enableHud, ply, false)
+            ferry(P.exit, ply, pt, function() return toWorld(SITE.o, -296, 0, 60) end)
+        elseif veh == P.chair then
+            if ply ~= OWNER then
+                pcall(veh.ejectDriver, veh)
+                note(ply, 1)
+            else
+                pcall(enableHud, ply, true)
+                setPilot(ply)
+            end
+        end
+    end)
+    hook.add("PlayerLeaveVehicle", "tl_leave", function(ply, veh)
+        if veh == P.chair and ply == PILOT then setPilot(nil) end
+    end)
+    hook.add("PlayerDisconnected", "tl_gone", function(ply)
+        ready[ply], PEND[ply] = nil, nil
+        if ply == PILOT then PILOT = nil IN.fw, IN.rt, IN.up, IN.sh = 0, 0, 0, false end
+    end)
+
+    local function enterChair()
+        if not (alive(OWNER) and alive(P.chair)) then note(OWNER, 2) return end
+        pcall(enableHud, OWNER, true)
+        pcall(function() net.start("tl_enter") net.send(OWNER) end)
+        local ok, err = pcall(OWNER.enterVehicle, OWNER, P.chair)
+        if not ok then
+            print("[talon] could not seat you (" .. tostring(type(err) == "table" and err.message or err) .. "); use the hatch under the hull")
+            PEND[OWNER] = nil
+        end
+    end
+    local function leaveAll(ply)
+        if not (alive(ply) and inRoom(ply)) then return end
+        if alive(P.chair) then local okd, d = pcall(P.chair.getDriver, P.chair) if okd and d == ply then pcall(P.chair.ejectDriver, P.chair) end end
+        if alive(P.exit) then pcall(ply.enterVehicle, ply, P.exit) end
+    end
+    hook.add("PlayerSay", "tl_chat", function(ply, text)
+        if ply ~= OWNER then return end
+        local cmd = string.lower(string.trim(text))
+        if cmd == "/talon" or cmd == "!talon" then enterChair() return ""
+        elseif cmd == "/talon out" or cmd == "!talon out" then leaveAll(ply) return "" end
+    end)
+
+    -- ---- the pilot's input (15 Hz from the client) ----
+    net.receive("tl_in", function(_, ply)
+        if ply ~= PILOT or not alive(ply) then return end
+        local b = net.readUInt(6)
+        IN.fw, IN.rt, IN.up = (b % 3 == 1 and 1 or (b % 3 == 2 and -1 or 0)), (mfloor(b / 3) % 3 == 1 and 1 or (mfloor(b / 3) % 3 == 2 and -1 or 0)),
+            (mfloor(b / 9) % 3 == 1 and 1 or (mfloor(b / 9) % 3 == 2 and -1 or 0))
+        IN.sh = mfloor(b / 27) % 2 == 1
+        IN.yaw, IN.pitch = net.readFloat(), net.readFloat()
+        IN.t = now()
+    end)
+
+    -- ---- flight ----
+    local FILT_MIN = Vector(-120, -140, -80)
+    local FILT_MAX = Vector(120, 140, 80)
+    local tick = 0
+    local function flightStep(t)
+        local dt = clamp(t - S.last, 0.001, 0.05)
+        S.last = t
+        local K = CFG.scale
+        local piloted = alive(PILOT) and (t - IN.t) < 1
+        local fw, rt, up = 0, 0, 0
+        if piloted then fw, rt, up = IN.fw, IN.rt, IN.up end
+        local ya = S.yaw / DEG
+        local fx, fy, rx, ry = mcos(ya), msin(ya), msin(ya), -mcos(ya)
+        local vmax = CFG.maxSpeed * (piloted and IN.sh and CFG.boostMul or 1)
+        local wx, wy, wz = fx * fw + rx * rt, fy * fw + ry * rt, up * 0.6
+        local wl = msqrt(wx * wx + wy * wy + wz * wz)
+        local V = S.vel
+        if wl > 0.01 then
+            local k = 1 - mexp(-CFG.accel * dt)
+            local tx, ty, tz = wx / wl * vmax, wy / wl * vmax, wz / wl * vmax
+            V = Vector(V.x + (tx - V.x) * k, V.y + (ty - V.y) * k, V.z + (tz - V.z) * k)
+        else
+            local k = mexp(-CFG.drag * dt)
+            V = Vector(V.x * k, V.y * k, V.z * k)
+        end
+        local cap = CFG.maxSpeed * CFG.boostMul
+        local sp = V:getLength()
+        if sp > cap then V = V * (cap / sp) end
+        -- move: every 3rd tick a hull trace looks 4 ticks ahead (traces are the costly part); in between the mech just moves
+        local pos = S.pos
+        local np = pos + V * dt
+        tick = tick + 1
+        if sp > 1 and tick % 3 == 0 then
+            local ok, tr = pcall(trace.hull, pos, pos + V * (dt * 4), FILT_MIN * K, FILT_MAX * K, worldOnly, MASK.SOLID)
+            if ok and tr then
+                if tr.StartSolid then S.solid = (S.solid or 0) + 1 end        -- diagnostics: times the hull started inside geometry
+                if tr.Hit and not tr.StartSolid then
+                    local n = tr.HitNormal
+                    S.hits = (S.hits or 0) + 1
+                    local vn = V:dot(n)
+                    if vn < 0 then V = V - n * vn end
+                    np = tr.HitPos + n * 1
+                end
+            end
+        end
+        -- keep hoverHeight above the ground (a line trace every 12th tick)
+        if tick % 12 == 1 or S.g == nil then S.g = groundBelow(Vector(np.x, np.y, np.z + 60), 4000) or false end
+        local g = S.g
+        if g then
+            local minZ = g.z + CFG.hoverHeight
+            if np.z < minZ then
+                np = Vector(np.x, np.y, np.z + (minZ - np.z) * clamp(6 * dt, 0, 1))
+                if V.z < 0 then V = Vector(V.x, V.y, 0) end
+            end
+        end
+        S.pos, S.vel = np, V
+        -- orientation: yaw follows the mouse, tilt forward with speed, bank into turns
+        local oldYaw = S.yaw
+        if piloted then S.yaw = S.yaw + wrap180(IN.yaw - S.yaw) * (1 - mexp(-6 * dt)) end
+        S.yawRate = S.yawRate + (wrap180(S.yaw - oldYaw) / dt - S.yawRate) * (1 - mexp(-5 * dt))
+        local vf, vr, vu = V.x * fx + V.y * fy, V.x * rx + V.y * ry, V.z
+        local kk = 1 - mexp(-4 * dt)
+        local pT = vf / cap * 12 + (piloted and clamp(IN.pitch, -60, 60) * 0.08 or 0)
+        local rT = clamp(S.yawRate / 90, -1, 1) * CFG.bankDeg + vr / cap * CFG.bankDeg * 0.6
+        S.pitch = S.pitch + (pT - S.pitch) * kk
+        S.roll = S.roll + (rT - S.roll) * kk
+        S.lagF, S.lagR, S.lagU = S.lagF + (vf - S.lagF) * (1 - mexp(-3 * dt)), S.lagR + (vr - S.lagR) * (1 - mexp(-3 * dt)), S.lagU + (vu - S.lagU) * (1 - mexp(-3 * dt))
+        S.throttle = S.throttle + (clamp(V:getLength() / CFG.maxSpeed, 0, 1.5) - S.throttle) * (1 - mexp(-4 * dt))
+        -- idle hover: gentle bob and slow sway
+        local bob = msin(t * 1.1) * 7 * (piloted and 0.4 or 1)
+        local sway = msin(t * 0.4) * (piloted and 0.5 or 3)
+        if alive(P.base) then
+            pcall(P.base.setPos, P.base, np + Vector(0, 0, bob))
+            pcall(P.base.setAngles, P.base, Angle(S.pitch, S.yaw + sway, S.roll))
+        end
+        -- the hatch seat rides under the hull
+        if alive(P.hatch) and not P.hatchAway then
+            if tick % 4 == 0 then
+                pcall(P.hatch.setPos, P.hatch, mechPoint(-70, 0, -60))
+                pcall(P.hatch.setAngles, P.hatch, Angle(0, S.yaw, 0))
+            end
+        end
+    end
+    hook.add("tick", "tl_tick", function()
+        if not S.pos then return end
+        local ok, err = pcall(flightStep, now())
+        if not ok then print("[talon] flight error: " .. tostring(type(err) == "table" and err.message or err)) end
+    end)
+
+    -- ---- arms sway with lag, claws open and close, eye glow follows the throttle (20 Hz) ----
+    local lastGlow = -1
+    local aAng = {}
+    timer.create("tl_anim", 0.05, 0, function()
+        if BUILD ~= "done" or not alive(P.base) then return end
+        local t = now()
+        local lf = clamp(S.lagF / CFG.maxSpeed, -1.5, 1.5)
+        local lr = clamp(S.lagR / CFG.maxSpeed, -1.5, 1.5)
+        local lu = clamp(S.lagU / CFG.maxSpeed, -1.5, 1.5)
+        for s = -1, 1, 2 do
+            local p = PIV[s]
+            if p and alive(p.sp) and alive(p.ep) and alive(p.cp) then
+                local ph = (s > 0) and 0 or 1.7
+                pcall(p.sp.setLocalAngles, p.sp, Angle(lf * 22 + msin(t * 0.8 + ph) * 3, 0, -s * (lu * 18 + lr * 8) + s * msin(t * 0.9 + ph) * 3))
+                pcall(p.ep.setLocalAngles, p.ep, Angle(lf * 14 + msin(t * 1.3 + ph) * 3, 0, -s * lr * 10))
+                pcall(p.cp.setLocalAngles, p.cp, Angle(msin(t * 0.7 + ph) * 7 + S.throttle * 5, 0, 0))
+            end
+        end
+        local lvl = mfloor(clamp(S.throttle, 0, 1) * 6 + 0.5)
+        if lvl ~= lastGlow then
+            lastGlow = lvl
+            local b = 0.55 + 0.45 * lvl / 6
+            for _, g in ipairs(GLOWS) do
+                if alive(g.h) and g.c and g.c.r > 200 and g.c.g < 100 then pcall(g.h.setColor, g.h, Color(g.c.r * b, g.c.g * b, g.c.b * b)) end
+            end
+        end
+    end)
+
+    -- ---- keep the props alive, search the site ----
+    timer.create("tl_poll", 1, 0, function()
+        if P.base and not alive(P.base) then P.base = nil BUILD = nil for i = #HOLOS, 1, -1 do HOLOS[i] = nil end makeBase() end
+        if SITE.o and #P.plates > 0 then
+            for _, k in ipairs({ "hatch", "chair", "exit" }) do
+                if P[k] ~= nil and not alive(P[k]) then P[k] = nil end
+            end
+        end
+    end)
+
+    -- ---- everyone out on removal ----
+    hook.add("removed", "tl_removed", function()
+        if not CFG.ejectOnRemove or not SITE.o then return end
+        local pt = exitPoint()
+        for _, ply in ipairs(find.allPlayers()) do
+            if inRoom(ply) then
+                for _, k in ipairs({ "chair", "exit", "hatch" }) do
+                    local st = P[k]
+                    if alive(st) then
+                        local okd, d = pcall(st.getDriver, st)
+                        if okd and d == ply then pcall(st.ejectDriver, st) end
+                    end
+                end
+                local okp, errp = pcall(ply.setPos, ply, pt)
+                if not okp then print("[talon] could not set " .. tostring(ply:getName()) .. " down: " .. tostring(type(errp) == "table" and errp.message or errp)) end
+                if inRoom(ply) and alive(P.exit) then
+                    pcall(P.exit.setPos, P.exit, pt)
+                    pcall(ply.enterVehicle, ply, P.exit)
+                    pcall(P.exit.ejectDriver, P.exit)
+                end
+                pcall(enableHud, ply, false)
+            end
+        end
+    end)
+
+    -- ---- start ----
+    timer.simple(0.3, function()
+        makeBase()
+        startSearch(CHIP:getPos())
+        timer.create("tl_seatwait", 0.5, 0, function()
+            if SITE.o and not SEARCH.co and not P.chair and #Q == 0 and #P.plates >= 6 then
+                timer.remove("tl_seatwait")
+                makeSeats()
+            end
+        end)
+    end)
+    return
+end
+
+-- ============================================================================
+-- CLIENT
+-- ============================================================================
+local ME = player()
+local IS_OWNER = (ME == OWNER)
+local BASE, EXITSEAT = nil, nil
+local DRIVE = false
+local NOTE = { text = nil, t = -99 }
+local CAM = { yaw = 0, pitch = 12, dist = nil, x = 0, y = 0, z = 0, init = false, lastMouse = -9 }
+local LOUNGE = { cap = 0.0025, avgCap = 0.0025, built = false, building = false, co = nil, items = {}, ready = false, wantReady = false, tris = 0 }
+TALONCL = { LOUNGE = LOUNGE, CAM = CAM }
+
+net.receive("tl_init", function()
+    local okb, b = pcall(net.readEntity)
+    local hasSite = net.readBool()
+    local x, y, z = net.readFloat(), net.readFloat(), net.readFloat()
+    local oke, e = pcall(net.readEntity)
+    if okb and b and isValid(b) and b ~= chip() then BASE = b end
+    if oke and e and isValid(e) and e ~= chip() then EXITSEAT = e end
+    if hasSite then SITE.o = Vector(x, y, z) end
+end)
+net.receive("tl_drive", function() DRIVE = net.readBool() if DRIVE then CAM.init = false end end)
+net.receive("tl_note", function() NOTE.text, NOTE.t = NOTES[net.readUInt(3)], timer.curtime() end)
+net.receive("tl_enter", function() LOUNGE.wantReady = true end)
+
+-- a client that has not got the base yet asks again (entities may not be networked at first)
+local needT = 0
+timer.create("tl_need", 0.5, 0, function()
+    if not (BASE and isValid(BASE)) or (SITE.o == nil) then
+        needT = needT + 1
+        if needT % 4 == 1 then pcall(function() net.start("tl_need") net.send() end) end
+        return
+    end
+    -- walking up to the mech: build the lounge now, so the visit has no wait
+    if not LOUNGE.building and not LOUNGE.built and (ME:getPos() - BASE:getPos()):getLength() < 900 then LOUNGE.building = true end
+end)
+
+-- ----------------------------------------------------------------------------
+-- Lounge mesh (built in slices, only for players who go inside)
+-- ----------------------------------------------------------------------------
+local FL = { VCOL = 16, VALPHA = 32, ADD = 128, NOCULL = 8192, NOFOG = 16384, TRANS = 2097152 }
+local MAT = {}
+local function makeMat(flags, rt)
+    local ok, m = pcall(material.create, "UnlitGeneric")
+    if not ok or not m then return nil end
+    if rt then m:setTextureRenderTarget("$basetexture", rt) else m:setTexture("$basetexture", "vgui/white") end
+    m:setInt("$flags", flags)
+    m:recompute()
+    return m
+end
+local WIN = { rt = "tl_window", offline = false, t = -9, drew = false, mat = nil }
+local function ensureMats()
+    if MAT.solid then return true end
+    pcall(function() if not render.renderTargetExists(WIN.rt) then render.createRenderTarget(WIN.rt) end end)
+    MAT.solid = makeMat(FL.VCOL + FL.NOCULL + FL.NOFOG)
+    MAT.glow = makeMat(FL.VCOL + FL.VALPHA + FL.ADD + FL.NOCULL + FL.NOFOG)
+    MAT.glass = makeMat(FL.VCOL + FL.VALPHA + FL.TRANS + FL.NOCULL + FL.NOFOG)
+    MAT.win = makeMat(FL.NOCULL + FL.NOFOG, WIN.rt)
+    return MAT.solid and MAT.glow and MAT.glass and MAT.win
+end
+
+local function buildLounge()
+    local V = { solid = {}, glow = {}, glass = {} }
+    local win = {}
+    local nTri = 0
+    local function tick()
+        if cpuUsed() > LOUNGE.cap or cpuAverage() > LOUNGE.avgCap then coroutine.yield() end
+    end
+    -- light sources: { x, y, z, strength, radius, r, g, b }
+    local LIGHTS = {}
+    local function light(x, y, z, I, R, r, g, b) LIGHTS[#LIGHTS + 1] = { x, y, z, I, R, r, g, b } end
+    for _, sx in ipairs({ -270, -150, -30, 90, 210 }) do
+        light(sx, 200, 110, 0.55, 150, 1, 0.78, 0.5)
+        light(sx, -200, 110, 0.55, 150, 1, 0.78, 0.5)
+    end
+    for _, cx in ipairs({ -240, -80, 80, 240 }) do light(cx, 0, 160, 0.7, 230, 1, 0.86, 0.66) end
+    light(-306, 0, 80, 0.5, 120, 1, 0.2, 0.15)                 -- the red door
+    light(0, 0, 60, 0.35, 260, 0.9, 0.7, 0.55)
+    local function lit(x, y, z, nx, ny, nz, cr, cg, cb)
+        local amb = 0.22 + 0.10 * nz + 0.04 * nx
+        local lr, lg, lb = amb, amb, amb
+        for i = 1, #LIGHTS do
+            local L = LIGHTS[i]
+            local dx, dy, dz = L[1] - x, L[2] - y, L[3] - z
+            local d2 = dx * dx + dy * dy + dz * dz
+            local d = msqrt(d2) + 0.001
+            local ndl = (nx * dx + ny * dy + nz * dz) / d
+            if ndl > 0 then
+                local f = 0.55 * L[4] * ndl / (1 + d2 / (L[5] * L[5]))
+                lr, lg, lb = lr + f * L[6], lg + f * L[7], lb + f * L[8]
+            end
+        end
+        lr, lg, lb = mmin(lr, 1.3), mmin(lg, 1.3), mmin(lb, 1.3)
+        return Color(clamp(cr * lr, 0, 255), clamp(cg * lg, 0, 255), clamp(cb * lb, 0, 255))
+    end
+    local function vtx(list, x, y, z, nx, ny, nz, u, v, col)
+        list[#list + 1] = { pos = Vector(x, y, z), normal = Vector(nx, ny, nz), u = u, v = v, color = col }
+    end
+    -- one quad, 4 corners counter-clockwise seen from outside; em = emissive (no lighting)
+    local function quad(list, p1, p2, p3, p4, nx, ny, nz, c, em, alpha)
+        local function col(p)
+            if em then return Color(c[1], c[2], c[3], alpha or 255) end
+            local k = lit(p[1], p[2], p[3], nx, ny, nz, c[1], c[2], c[3])
+            if alpha then k.a = alpha end
+            return k
+        end
+        local c1, c2, c3, c4 = col(p1), col(p2), col(p3), col(p4)
+        vtx(list, p1[1], p1[2], p1[3], nx, ny, nz, 0, 1, c1)
+        vtx(list, p2[1], p2[2], p2[3], nx, ny, nz, 1, 1, c2)
+        vtx(list, p3[1], p3[2], p3[3], nx, ny, nz, 1, 0, c3)
+        vtx(list, p1[1], p1[2], p1[3], nx, ny, nz, 0, 1, c1)
+        vtx(list, p3[1], p3[2], p3[3], nx, ny, nz, 1, 0, c3)
+        vtx(list, p4[1], p4[2], p4[3], nx, ny, nz, 0, 0, c4)
+        nTri = nTri + 2
+        tick()
+    end
+    -- a quad split into nu x nv cells (lighting is per vertex)
+    local function grid(list, o, du, dv, nu, nv, nx, ny, nz, c, em, alpha, jit)
+        for i = 0, nu - 1 do
+            for j = 0, nv - 1 do
+                local function P(a, b) return { o[1] + du[1] * a / nu + dv[1] * b / nv, o[2] + du[2] * a / nu + dv[2] * b / nv, o[3] + du[3] * a / nu + dv[3] * b / nv } end
+                local cc = c
+                if jit then local h = ((i * 7 + j * 13) % 5) / 5 - 0.4 cc = { c[1] * (1 + h * jit), c[2] * (1 + h * jit), c[3] * (1 + h * jit) } end
+                quad(list, P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1), nx, ny, nz, cc, em, alpha)
+            end
+            tick()
+        end
+    end
+    -- an axis-aligned box. kind: "solid" (lit), "glow" (emissive additive), "glass" (translucent), "emit" (emissive opaque)
+    local function box(x0, x1, y0, y1, z0, z1, c, kind, alpha)
+        kind = kind or "solid"
+        local list = V[kind == "emit" and "solid" or kind]
+        local em = (kind == "glow" or kind == "emit")
+        if kind == "glass" then alpha = alpha or 90 end
+        if kind == "glow" then alpha = alpha or 255 end
+        quad(list, { x0, y0, z1 }, { x1, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 }, 0, 0, 1, c, em, alpha)
+        quad(list, { x0, y1, z0 }, { x1, y1, z0 }, { x1, y0, z0 }, { x0, y0, z0 }, 0, 0, -1, c, em, alpha)
+        quad(list, { x1, y0, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x1, y0, z1 }, 1, 0, 0, c, em, alpha)
+        quad(list, { x0, y1, z0 }, { x0, y0, z0 }, { x0, y0, z1 }, { x0, y1, z1 }, -1, 0, 0, c, em, alpha)
+        quad(list, { x1, y1, z0 }, { x0, y1, z0 }, { x0, y1, z1 }, { x1, y1, z1 }, 0, 1, 0, c, em, alpha)
+        quad(list, { x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 }, 0, -1, 0, c, em, alpha)
+        tick()
+    end
+    local L, W, H = ROOM.L, ROOM.W, ROOM.H
+    local BLK, MAR, WOOD, GOLD, RED = { 22, 22, 26 }, { 34, 34, 40 }, { 70, 42, 26 }, { 214, 170, 90 }, { 255, 40, 30 }
+    local LEATH, CREAM, GREEN = { 36, 24, 22 }, { 200, 186, 160 }, { 40, 110, 52 }
+    -- floor: polished black marble with a faint veining, ceiling
+    grid(V.solid, { -L / 2, -W / 2, 0 }, { L, 0, 0 }, { 0, W, 0 }, 16, 10, 0, 0, 1, { 40, 40, 48 }, false, nil, 0.5)
+    grid(V.solid, { -L / 2, W / 2, H }, { L, 0, 0 }, { 0, -W, 0 }, 8, 5, 0, 0, -1, { 20, 20, 24 })
+    -- walls (black panels, lit per vertex)
+    grid(V.solid, { -L / 2, -W / 2, 0 }, { 0, W, 0 }, { 0, 0, H }, 8, 3, 1, 0, 0, { 24, 24, 28 })                     -- back wall (x = -L/2), faces +x
+    grid(V.solid, { -L / 2, W / 2, 0 }, { L, 0, 0 }, { 0, 0, H }, 10, 3, 0, -1, 0, { 24, 24, 28 })                      -- left wall, faces -y
+    grid(V.solid, { L / 2, -W / 2, 0 }, { -L, 0, 0 }, { 0, 0, H }, 10, 3, 0, 1, 0, { 24, 24, 28 })                      -- right wall, faces +y
+    -- front wall around the window (x = +L/2)
+    box(L / 2 - 4, L / 2, -W / 2, W / 2, 0, 34, BLK)
+    box(L / 2 - 4, L / 2, -W / 2, W / 2, 152, H, BLK)
+    box(L / 2 - 4, L / 2, -W / 2, -176, 34, 152, BLK)
+    box(L / 2 - 4, L / 2, 176, W / 2, 34, 152, BLK)
+    -- the panoramic window (its own mesh, drawn with the render target)
+    local function wv(y, z, u, v) return { pos = Vector(L / 2 - 1, y, z), normal = Vector(-1, 0, 0), u = u, v = v, color = Color(255, 255, 255, 255) } end
+    local w1, w2, w3, w4 = wv(176, 34, 0, 1), wv(-176, 34, 1, 1), wv(-176, 152, 1, 0), wv(176, 152, 0, 0)
+    win = { w1, w2, w3, w1, w3, w4 }
+    box(L / 2 - 6, L / 2 - 1, -180, 180, 30, 34, { 180, 184, 192 }, "solid")            -- silver sill
+    box(L / 2 - 6, L / 2 - 1, -180, 180, 152, 156, { 180, 184, 192 }, "solid")
+    box(L / 2 - 6, L / 2 - 1, -180, -176, 34, 152, { 180, 184, 192 }, "solid")
+    box(L / 2 - 6, L / 2 - 1, 176, 180, 34, 152, { 180, 184, 192 }, "solid")
+    for k = -2, 2 do box(L / 2 - 5, L / 2 - 1, k * 70 - 1.5, k * 70 + 1.5, 34, 152, { 30, 30, 34 }, "solid") end   -- window mullions
+    -- wall panel accents: thin red strips, panel seams
+    for _, side in ipairs({ -1, 1 }) do
+        local y = side * (W / 2 - 1)
+        for k = 0, 9 do box(-L / 2 + 16 + k * 64, -L / 2 + 20 + k * 64, y - 1, y + 1, 8, H - 10, { 44, 44, 52 }, "solid") end
+        box(-L / 2, L / 2 - 4, y - 1.4, y + 1.4, 120, 123, RED, "emit")
+        box(-L / 2, L / 2 - 4, y - 1.4, y + 1.4, 6, 9, RED, "emit")
+    end
+    box(-L / 2, -L / 2 + 2, -W / 2, W / 2, 120, 123, RED, "emit")
+    -- ceiling cove light (warm) and spot discs
+    for _, s in ipairs({ -1, 1 }) do box(-L / 2 + 6, L / 2 - 8, s * (W / 2 - 14) - 3, s * (W / 2 - 14) + 3, H - 5, H - 2, { 255, 214, 160 }, "emit") end
+    box(-L / 2 + 6, -L / 2 + 12, -W / 2 + 12, W / 2 - 12, H - 5, H - 2, { 255, 214, 160 }, "emit")
+    box(L / 2 - 14, L / 2 - 8, -W / 2 + 12, W / 2 - 12, H - 5, H - 2, { 255, 214, 160 }, "emit")
+    for _, cx in ipairs({ -240, -80, 80, 240 }) do box(cx - 12, cx + 12, -12, 12, H - 3, H - 1, { 255, 226, 190 }, "emit") end
+    -- wall sconces
+    for _, sx in ipairs({ -270, -150, -30, 90, 210 }) do
+        for _, side in ipairs({ -1, 1 }) do
+            local y = side * (W / 2 - 2)
+            box(sx - 6, sx + 6, y - side * 5, y, 100, 124, { 40, 38, 36 }, "solid")
+            box(sx - 4, sx + 4, y - side * 4, y - side * 1, 108, 120, { 255, 200, 130 }, "emit")
+            box(sx - 11, sx + 11, y - side * 8, y - side * 2, 70, 130, { 255, 200, 130 }, "glow", 26)
+        end
+    end
+    -- rug (burgundy with a gold edge)
+    box(-175, 115, -105, 105, 0, 0.8, GOLD, "solid")
+    box(-170, 110, -100, 100, 0.8, 1.6, { 96, 20, 30 }, "solid")
+    box(-150, 90, -80, 80, 1.6, 2.2, { 120, 30, 40 }, "solid")
+    -- U-shaped leather sofas around a glass table
+    local function sofa(x0, x1, y0, y1, dir)                    -- dir: 0 = back along -x, 1 = back along +y, -1 = back along -y
+        box(x0, x1, y0, y1, 4, 26, LEATH)
+        box(x0 + 2, x1 - 2, y0 + 2, y1 - 2, 26, 36, { 52, 34, 30 })                                  -- cushions
+        if dir == 0 then
+            box(x0, x0 + 14, y0, y1, 26, 66, LEATH)
+            box(x0, x1, y0, y0 + 12, 26, 48, LEATH) box(x0, x1, y1 - 12, y1, 26, 48, LEATH)
+            box(x0 + 14, x0 + 15.5, y0 + 16, y1 - 16, 52, 54, RED, "emit")
+        elseif dir == 1 then
+            box(x0, x1, y1 - 14, y1, 26, 66, LEATH)
+            box(x0, x0 + 12, y0, y1, 26, 48, LEATH) box(x1 - 12, x1, y0, y1, 26, 48, LEATH)
+            box(x0 + 16, x1 - 16, y1 - 15.5, y1 - 14, 52, 54, RED, "emit")
+        else
+            box(x0, x1, y0, y0 + 14, 26, 66, LEATH)
+            box(x0, x0 + 12, y0, y1, 26, 48, LEATH) box(x1 - 12, x1, y0, y1, 26, 48, LEATH)
+            box(x0 + 16, x1 - 16, y0 + 14, y0 + 15.5, 52, 54, RED, "emit")
+        end
+        box(x0 + 3, x0 + 8, y0 + 3, y0 + 8, 0, 4, GOLD) box(x1 - 8, x1 - 3, y1 - 8, y1 - 3, 0, 4, GOLD)
+    end
+    sofa(-150, -100, -120, 120, 0)
+    sofa(-100, 30, 62, 124, 1)
+    sofa(-100, 30, -124, -62, -1)
+    -- low glass table
+    box(-80, 0, -40, 40, 18, 21, { 200, 230, 240 }, "glass", 80)
+    box(-72, -8, -32, 32, 4, 18, { 18, 18, 22 })
+    box(-82, 2, -42, 42, 17, 18, GOLD) box(-82, 2, -42, 42, 21, 21.6, GOLD)
+    box(-44, -36, -4, 4, 21, 27, { 120, 30, 40 })                                                    -- a bowl
+    -- bar counter along the left wall, back shelves with bottles, stools
+    box(-290, -90, 150, 198, 0, 6, { 18, 18, 22 })
+    box(-290, -90, 150, 198, 6, 42, { 28, 20, 18 })
+    box(-290, -90, 146, 202, 42, 46, { 236, 234, 228 })                                              -- marble top
+    box(-288, -92, 150, 152, 8, 12, RED, "emit")
+    box(-290, -90, 204, 208, 60, 64, WOOD) box(-290, -90, 204, 208, 90, 94, WOOD)
+    box(-290, -90, 208, 210, 56, 130, { 20, 20, 24 })
+    local BOT = { { 40, 120, 60 }, { 160, 60, 40 }, { 200, 150, 50 }, { 60, 90, 160 }, { 150, 150, 150 }, { 120, 50, 90 } }
+    for i = 0, 11 do
+        local bx = -280 + i * 16.5
+        local c = BOT[(i % #BOT) + 1]
+        box(bx - 3, bx + 3, 205, 210 - 2, 64, 82 + (i % 3) * 3, c, "solid")
+        box(bx - 1, bx + 1, 206, 208, 82 + (i % 3) * 3, 90 + (i % 3) * 3, c, "solid")
+        if i % 2 == 0 then box(bx - 3, bx + 3, 205, 208, 94, 108, c, "solid") end
+    end
+    box(-290, -90, 208, 210, 130, 133, { 255, 200, 130 }, "emit")
+    for _, sx in ipairs({ -260, -210, -160, -110 }) do
+        box(sx - 1.5, sx + 1.5, 133.5, 136.5, 4, 26, { 190, 190, 196 })
+        box(sx - 12, sx + 12, 121.5, 148.5, 26, 32, { 120, 30, 40 })
+        box(sx - 10, sx + 10, 129, 141, 0, 4, { 190, 190, 196 })
+    end
+    -- the captain's chair facing the window
+    box(176, 214, -22, 22, 0, 14, { 18, 18, 22 })
+    box(180, 210, -20, 20, 14, 26, LEATH)
+    box(180, 188, -20, 20, 26, 82, LEATH)
+    box(182, 200, -24, -18, 26, 44, LEATH) box(182, 200, 18, 24, 26, 44, LEATH)
+    box(178, 186, -8, 8, 72, 88, { 52, 34, 30 })
+    box(187.5, 189, -16, 16, 40, 42, RED, "emit")
+    -- exit door (glowing red) in the back wall, frame, floor strip
+    box(-L / 2 + 1, -L / 2 + 5, -50, 50, 0, 134, { 14, 14, 18 })
+    box(-L / 2 + 5, -L / 2 + 6, -44, 44, 0, 128, { 255, 60, 40 }, "emit")
+    box(-L / 2 + 5, -L / 2 + 8, -44, 44, 0, 128, { 255, 70, 50 }, "glow", 60)
+    box(-L / 2 + 6, -L / 2 + 8, -2, 2, 0, 128, { 255, 190, 170 }, "emit")
+    box(-L / 2 + 7, -L / 2 + 11, 40, 46, 56, 70, GOLD) box(-L / 2 + 7, -L / 2 + 11, -46, -40, 56, 70, GOLD)
+    -- art panels on the right wall, plants
+    for k = -1, 1 do
+        local y = -W / 2 + 3
+        box(k * 130 - 40, k * 130 + 40, y, y + 4, 62, 128, GOLD)
+        local ac = ({ { 60, 90, 150 }, { 150, 60, 50 }, { 60, 130, 110 } })[k + 2]
+        box(k * 130 - 36, k * 130 + 36, y + 4, y + 5, 66, 124, ac, "emit")
+        box(k * 130 - 36, k * 130 + 36, y + 5, y + 5.5, 90, 100, { 230, 220, 200 }, "emit")
+    end
+    local function plant(x, y)
+        box(x - 12, x + 12, y - 12, y + 12, 0, 22, { 30, 30, 34 })
+        box(x - 2, x + 2, y - 2, y + 2, 22, 60, { 60, 40, 24 })
+        for i = 0, 6 do
+            local a = i * 0.9
+            local lx, ly = x + mcos(a) * 12, y + msin(a) * 12
+            box(lx - 8, lx + 8, ly - 8, ly + 8, 44 + i * 6, 60 + i * 6, { GREEN[1] + i * 6, GREEN[2] + i * 4, GREEN[3] }, "solid")
+        end
+        box(x - 14, x + 14, y - 14, y + 14, 40, 90, GREEN, "solid")
+    end
+    plant(-300, -190) plant(300, 190) plant(300, -190) plant(-300, 120)
+    -- finish the meshes
+    local out = {}
+    local function mk(name, list)
+        local CH = 2400                                          -- vertices per mesh: keeps each createFromTable cheap
+        for a = 1, #list, CH do
+            local part = {}
+            for i = a, mmin(a + CH - 1, #list) do part[#part + 1] = list[i] end
+            local ok, m = pcall(mesh.createFromTable, part, true)
+            if ok and m then out[#out + 1] = { name = name, mesh = m, tris = #part / 3 } end
+            coroutine.yield()
+        end
+    end
+    mk("solid", V.solid) mk("glass", V.glass) mk("glow", V.glow) mk("win", win)
+    LOUNGE.items, LOUNGE.tris = out, nTri
+end
+
+local function loungeStep()
+    if LOUNGE.built then return end
+    if not LOUNGE.co then
+        if not ensureMats() then return end
+        LOUNGE.co = coroutine.create(buildLounge)
+    end
+    local ok, err = pcall(coroutine.resume, LOUNGE.co)
+    if not ok then print("[talon] lounge build failed: " .. tostring(type(err) == "table" and err.message or err)) LOUNGE.built = true return end
+    if coroutine.status(LOUNGE.co) == "dead" then LOUNGE.built = true LOUNGE.co = nil end
+end
+-- build while a visit is pending (and for the owner as soon as he wants the chair)
+hook.add("think", "tl_cl_think", function()
+    if (LOUNGE.wantReady or LOUNGE.building) and not LOUNGE.built then
+        LOUNGE.building = true
+        loungeStep()
+    end
+    if LOUNGE.wantReady and LOUNGE.built then
+        LOUNGE.wantReady = false
+        pcall(function() net.start("tl_ready") net.send() end)
+    end
+end)
+
+-- ----------------------------------------------------------------------------
+-- Inside the lounge: panoramic window (render target) and the room itself
+-- ----------------------------------------------------------------------------
+local function hallLocal(e) local o = SITE.o return e.x - o.x, e.y - o.y, e.z - o.z end
+local function eyeInside(e)
+    if not SITE.o then return false end
+    local x, y, z = hallLocal(e)
+    return mabs(x) < ROOM.L / 2 - 1 and mabs(y) < ROOM.W / 2 - 1 and z > -40 and z < ROOM.H - 1
+end
+local function isMainView()
+    local okr, rv = pcall(render.isInRenderView)
+    return not (okr and rv)
+end
+local FOG = { hooked = false }
+local function setFogHook(on)
+    on = on and true or false
+    if on == FOG.hooked then return end
+    FOG.hooked = on
+    if on then hook.add("SetupWorldFog", "tl_nofog", function() pcall(render.setFogMode, 0) end)
+    else hook.remove("SetupWorldFog", "tl_nofog") end
+end
+local INSIDE = false
+local M, TV, AN = Matrix(), Vector(0, 0, 0), Angle(0, 0, 0)
+hook.add("PreDrawOpaqueRenderables", "tl_lounge", function(depth, skybox, skybox3d)
+    if depth or skybox or skybox3d or not LOUNGE.built or not SITE.o then return end
+    if not render.isHUDActive() or not isMainView() then return end
+    local eye = render.getEyePos()
+    INSIDE = eyeInside(eye)
+    setFogHook(INSIDE)
+    if not INSIDE or #LOUNGE.items == 0 then return end
+    render.clearDepth(true)
+    M:setIdentity()
+    TV.x, TV.y, TV.z = SITE.o.x, SITE.o.y, SITE.o.z
+    M:setTranslation(TV)
+    render.pushMatrix(M, true)
+    for _, it in ipairs(LOUNGE.items) do
+        local m = (it.name == "solid" and MAT.solid) or (it.name == "glass" and MAT.glass) or (it.name == "glow" and MAT.glow) or MAT.win
+        if m and mesh.trianglesLeftRender() > it.tris + 200 then
+            render.setMaterial(m)
+            it.mesh:draw()
+        end
+    end
+    render.popMatrix()
+end)
+
+-- the window shows the live view from the mech's face, a few times a second
+local fontSmall
+pcall(function() fontSmall = render.createFont("Roboto", 40, 500, true) end)
+local function windowOffline()
+    pcall(function()
+        for i = 0, 15 do
+            render.setRGBA(14 + i * 5, 20 + i * 7, 40 + i * 10, 255)
+            render.drawRect(0, i * 64, 1024, 64)
+        end
+        render.setRGBA(255, 120, 110, 255)
+        if fontSmall then render.setFont(fontSmall) end
+        render.drawSimpleText(512, 500, "camera offline", 1, 1)
+    end)
+end
+hook.add("renderoffscreen", "tl_window", function()
+    if not (LOUNGE.built and INSIDE and BASE and isValid(BASE) and MAT.win) then return end
+    if not render.isHUDActive() then return end
+    local t = timer.curtime()
+    if t - WIN.t < 1 / mmax(CFG.windowFps, 1) then return end
+    WIN.t = t
+    local ok = pcall(function()
+        render.selectRenderTarget(WIN.rt)
+        if WIN.offline then
+            windowOffline()
+        else
+            local K = CFG.scale
+            local ang = BASE:getAngles()
+            local org = localToWorld(Vector(176 * K, 0, -20 * K), Angle(0, 0, 0), BASE:getPos(), ang)
+            local okv = pcall(render.renderView, { origin = org, angles = ang, x = 0, y = 0, w = 1024, h = 1024, fov = 95, drawviewmodel = false, drawmonitors = false, dopostprocess = false })
+            if not okv then WIN.offline = true windowOffline() end
+        end
+    end)
+    pcall(render.selectRenderTarget)
+    if not ok then WIN.offline = true end
+end)
+
+-- ----------------------------------------------------------------------------
+-- Flying: input to the server, chase camera, HUD
+-- ----------------------------------------------------------------------------
+hook.add("mousemoved", "tl_mouse", function(x, y)
+    if not DRIVE then return end
+    CAM.lastMouse = timer.curtime()
+    CAM.yaw = (CAM.yaw - x * 0.022) % 360
+    CAM.pitch = clamp(CAM.pitch + y * 0.022, -60, 80)
+end)
+hook.add("mousewheeled", "tl_wheel", function(d)
+    if not DRIVE then return end
+    CAM.dist = clamp((CAM.dist or CFG.camDist) - d * 60, 300, 1500)
+end)
+local function kd(k) return input.isKeyDown(k) end
+local SP = { px = 0, py = 0, pz = 0, speed = 0, alt = 0, t = 0, altT = -9 }
+timer.create("tl_send", 1 / 15, 0, function()
+    if not DRIVE or ME:isTyping() then return end
+    local fw = (kd(KEY.W) and 1 or 0) - (kd(KEY.S) and 1 or 0)
+    local rt = (kd(KEY.D) and 1 or 0) - (kd(KEY.A) and 1 or 0)
+    local up = (kd(KEY.SPACE) and 1 or 0) - (kd(KEY.LCONTROL) and 1 or 0)
+    local function enc(v) return v == 1 and 1 or (v == -1 and 2 or 0) end
+    local b = enc(fw) + 3 * enc(rt) + 9 * enc(up) + 27 * (kd(KEY.LSHIFT) and 1 or 0)
+    if not CAM.init then return end
+    net.start("tl_in")
+    net.writeUInt(b, 6)
+    net.writeFloat(CAM.yaw)
+    net.writeFloat(CAM.pitch)
+    net.send(nil, true)
+end)
+local CV = { origin = Vector(0, 0, 0), angles = Angle(0, 0, 0), znear = 2 }
+local function worldOnly() return false end
+hook.add("calcview", "tl_cam", function(pos, ang, fov)
+    if not (DRIVE and BASE and isValid(BASE)) then CAM.init = false return end
+    local dt = timer.frametime()
+    local bp = BASE:getPos()
+    if not CAM.init then
+        CAM.init = true
+        CAM.yaw = BASE:getAngles().y
+        CAM.x, CAM.y, CAM.z = bp.x, bp.y, bp.z
+        SP.px, SP.py, SP.pz, SP.t = bp.x, bp.y, bp.z, timer.curtime()
+    end
+    local k = 1 - mexp(-14 * dt)
+    CAM.x, CAM.y, CAM.z = CAM.x + (bp.x - CAM.x) * k, CAM.y + (bp.y - CAM.y) * k, CAM.z + (bp.z - CAM.z) * k
+    local dist = (CAM.dist or CFG.camDist) * CFG.scale
+    local yr, pr = CAM.yaw / DEG, CAM.pitch / DEG
+    local fx, fy, fz = mcos(yr) * mcos(pr), msin(yr) * mcos(pr), -msin(pr)
+    local sx, sy, sz = CAM.x, CAM.y, CAM.z + 40 * CFG.scale
+    local tx, ty, tz = sx - fx * dist, sy - fy * dist, sz - fz * dist
+    local ok, tr = pcall(trace.line, Vector(sx, sy, sz), Vector(tx, ty, tz), worldOnly, MASK.SOLID_BRUSHONLY)
+    if ok and tr and tr.Hit then tx, ty, tz = tr.HitPos.x + fx * 10, tr.HitPos.y + fy * 10, tr.HitPos.z + fz * 10 end
+    CV.origin.x, CV.origin.y, CV.origin.z = tx, ty, tz
+    CV.angles.p, CV.angles.y, CV.angles.r = CAM.pitch, CAM.yaw, 0
+    CV.fov = fov
+    CV.drawviewer = true
+    return CV
+end)
+
+local HF = {}
+pcall(function()
+    HF.big = render.createFont("Roboto", 34, 600, true)
+    HF.mid = render.createFont("Roboto", 18, 500, true)
+end)
+hook.add("drawhud", "tl_hud", function()
+    local sw, sh = render.getResolution()
+    local t = timer.curtime()
+    if NOTE.text and t - NOTE.t < 3 then
+        render.setRGBA(0, 0, 0, 160) render.drawRect(sw / 2 - 150, sh * 0.2, 300, 40)
+        render.setRGBA(255, 120, 110, 255)
+        if HF.mid then render.setFont(HF.mid) end
+        render.drawSimpleText(sw / 2, sh * 0.2 + 20, NOTE.text, 1, 1)
+    end
+    if INSIDE and not DRIVE then
+        render.setRGBA(255, 255, 255, 170)
+        if HF.mid then render.setFont(HF.mid) end
+        render.drawSimpleText(sw / 2, sh - 40, "Red door (rear): E to leave   |   Captain's chair: owner only", 1, 1)
+    end
+    if not (DRIVE and BASE and isValid(BASE)) then return end
+    local bp = BASE:getPos()
+    local dtp = t - SP.t
+    if dtp > 0.1 then
+        local d = msqrt((bp.x - SP.px) ^ 2 + (bp.y - SP.py) ^ 2 + (bp.z - SP.pz) ^ 2)
+        SP.speed = SP.speed + (d / dtp - SP.speed) * 0.5
+        SP.px, SP.py, SP.pz, SP.t = bp.x, bp.y, bp.z, t
+    end
+    if t - SP.altT > 0.25 then
+        SP.altT = t
+        local ok, tr = pcall(trace.line, bp, bp - Vector(0, 0, 8000), worldOnly, MASK.SOLID_BRUSHONLY)
+        SP.alt = (ok and tr and tr.Hit) and (bp.z - tr.HitPos.z) or 0
+    end
+    local hdg = (90 - BASE:getAngles().y) % 360
+    local cx, y0 = sw / 2, sh - 120
+    render.setRGBA(0, 0, 0, 140) render.drawRect(cx - 190, y0 - 8, 380, 100)
+    render.setRGBA(255, 60, 50, 255)
+    if HF.big then render.setFont(HF.big) end
+    render.drawSimpleText(cx - 100, y0 + 24, string.format("%d", mfloor(SP.speed + 0.5)), 1, 1)
+    render.drawSimpleText(cx + 100, y0 + 24, string.format("%d", mfloor(SP.alt + 0.5)), 1, 1)
+    render.drawSimpleText(cx, y0 + 24, string.format("%03d", mfloor(hdg + 0.5) % 360), 1, 1)
+    render.setRGBA(255, 255, 255, 190)
+    if HF.mid then render.setFont(HF.mid) end
+    render.drawSimpleText(cx - 100, y0 + 56, "u/s", 1, 1)
+    render.drawSimpleText(cx + 100, y0 + 56, "alt", 1, 1)
+    render.drawSimpleText(cx, y0 + 56, "heading", 1, 1)
+    render.drawSimpleText(cx, y0 + 78, "E: leave chair", 1, 1)
+end)
+
+hook.add("removed", "tl_cl_removed", function() setFogHook(false) end)

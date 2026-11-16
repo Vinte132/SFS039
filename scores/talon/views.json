@@ -1,0 +1,78 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 10,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2500,
+    -13294,
+    -263.7
+   ]
+  }
+ ],
+ "probes": {},
+ "track": {
+  "h": "#holos"
+ },
+ "expect": {
+  "max_errors": 0
+ },
+ "cfg": {
+  "camDist": 420
+ },
+ "events": [
+  {
+   "t": 5,
+   "chat": "/talon"
+  },
+  {
+   "t": 6.9,
+   "lua": "TALONCL.CAM.pitch = 8",
+   "realm": "owner"
+  },
+  {
+   "t": 7,
+   "lua": "TALONCL.CAM.yaw = 180",
+   "realm": "owner"
+  },
+  {
+   "t": 8,
+   "lua": "TALONCL.CAM.yaw = 135",
+   "realm": "owner"
+  },
+  {
+   "t": 9,
+   "lua": "TALONCL.CAM.yaw = 160; TALONCL.CAM.pitch = -15",
+   "realm": "owner"
+  }
+ ],
+ "capture": {
+  "times": [
+   6.5,
+   7.06,
+   8.06,
+   9.06
+  ]
+ },
+ "prop_protection_owneraccess": true
+}

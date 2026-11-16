@@ -1,0 +1,82 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "duration": 14,
+ "events": [
+  {
+   "t": 5,
+   "lua": "find.allPlayers()[2]:enterVehicle(TALON.P.hatch)",
+   "realm": "server"
+  },
+  {
+   "t": 8.5,
+   "lua": "TALON.chk1 = { lounge = (function() local l = TALON.LOG[1] return l and (l.dest.x-TALON.SITE.o.x)^2 < 330^2 and (l.dest.y-TALON.SITE.o.y)^2 < 215^2 and l.dest.z-TALON.SITE.o.z > 0 and l.dest.z-TALON.SITE.o.z < 170 end)(), out = not find.allPlayers()[2]:inVehicle() }",
+   "realm": "server"
+  },
+  {
+   "t": 9,
+   "lua": "find.allPlayers()[2]:setPos(TALON.SITE.o + Vector(-200, 0, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 10,
+   "lua": "find.allPlayers()[2]:enterVehicle(TALON.P.exit)",
+   "realm": "server"
+  },
+  {
+   "t": 12.5,
+   "lua": "TALON.chk2 = { n = #TALON.LOG, d = TALON.LOG[2] and (TALON.LOG[2].dest - TALON.P.base:getPos()):getLength() or -1, out = not find.allPlayers()[2]:inVehicle() }",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "chk1": "G.TALON.chk1 and (tostring(G.TALON.chk1.lounge)..tostring(G.TALON.chk1.out))",
+  "chk2": "G.TALON.chk2 and (G.TALON.chk2.n..' '..math.floor(G.TALON.chk2.d)..' '..tostring(G.TALON.chk2.out))"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "G.TALON.chk1.lounge == true and G.TALON.chk1.out == true",
+   "G.TALON.chk2.n == 2 and G.TALON.chk2.d > 0 and G.TALON.chk2.d < 400 and G.TALON.chk2.out == true"
+  ]
+ }
+}

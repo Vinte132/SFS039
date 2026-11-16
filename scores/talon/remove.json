@@ -1,0 +1,71 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "players": 3,
+ "duration": 14,
+ "events": [
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[2]:setPos(TALON.SITE.o + Vector(-200, 60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[3]:setPos(TALON.SITE.o + Vector(-200, -60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 8,
+   "remove": true
+  }
+ ],
+ "probes": {
+  "d2": "(players[2].pos - chip.pos):getLength()",
+  "d3": "(players[3].pos - chip.pos):getLength()"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "(players[2].pos - chip.pos):getLength() < 800",
+   "(players[3].pos - chip.pos):getLength() < 800"
+  ]
+ },
+ "prop_protection": false
+}

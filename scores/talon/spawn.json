@@ -1,0 +1,53 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 12,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2500,
+    -13294,
+    -263.7
+   ]
+  }
+ ],
+ "probes": {
+  "holos": "#holos",
+  "hoverH": "G.TALON.S.pos.z - chip.pos.z"
+ },
+ "track": {
+  "h": "#holos"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "#holos > 40 and #holos <= 80",
+   "G.TALON.built == true",
+   "G.TALON.P.base ~= nil",
+   "G.TALON.P.hatch ~= nil and G.TALON.P.chair ~= nil and G.TALON.P.exit ~= nil",
+   "#G.TALON.P.plates == 6",
+   "G.TALON.S.pos.z - chip.pos.z > 100 and G.TALON.S.pos.z - chip.pos.z < 400"
+  ]
+ }
+}

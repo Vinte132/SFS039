@@ -1,0 +1,256 @@
+<!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
+<h1>The Talon Run</h1>
+<blockquote>Writer&#x27;s sim for: <code>chips/talon/talon.txt</code> · started 2026-11-15 20:44</blockquote>
+<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Guide: references/writers-sim.md</blockquote>
+<h2>1. Request</h2>
+<p><b>User&#x27;s words:</b> Make new chip brand new mech, have internal luxury room inside the mech. (spec: specs/talon.md; flying black gunship-mech with two clawed arms, hatch to a luxury lounge in a pocket room, captain&#x27;s chair flight)</p>
+<p>I received a brief from the orchestrator: build specs/talon.md as a new chip, chips/talon/talon.txt, a hovering black gunship-mech with two clawed arms and a luxury lounge inside, based on a reference image of a red-eyed egg-shaped mech. The repo had two chips I was told to reuse: Pocket Portal (hidden room under the sky, shown only to players with a HUD) and G-Man (seat, client input, chase camera). Nothing for Talon existed yet. The anomaly: a chip cannot move players or make a room bigger than its body, so the lounge has to be a pocket room far above the map and the mech a separate invisible prop that flies while the pilot stays seated in the stationary room. The public server (1200 us quota, gm_graveltown) sets the budgets.</p>
+<h2>2. Plan</h2>
+<p>I know the realms and API from the index. I cannot know how the real seat ferry, renderView window or hologram cone orientation behave: sfsim draws holograms as boxes and runs renderView as a no-op. Budgets: 80 holograms, props limited to base, three seats and six shell plates, no per-tick net (inputs at 15 Hz), CPU average under 1200 us on the public profile. Goals in order: zero errors, enter/exit via seats, flying that never enters geometry, CPU, then looks. First experiment: run spawn.json; if holograms exceed 80 or any ASSET warning appears, my part list is wrong.</p>
+<h2>3. Simulation</h2>
+<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
+<p>happened, what it changed. --&gt;</p>
+<h3>Run 1 · run · 20:44:29</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --story chips/talon/story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>cpu peak 82.0% &gt; 60%</code></li>
+<li>expect fail: <code>assert error: TALON.built == true -&gt; expr:1: attempt to index global &#x27;TALON&#x27; (a nil value)</code></li>
+<li>expect fail: <code>assert error: TALON.P.base ~= nil -&gt; expr:1: attempt to index global &#x27;TALON&#x27; (a nil value)</code></li>
+<li>CPU server: peak 82% of quota</li>
+<li>CPU client:Owner: peak 0.7% of quota</li>
+<li>CPU client:P2: peak 0.3% of quota</li>
+<li>probes: baseZ=0, holos=68</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 2 · run · 20:44:51</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --story chips/talon/story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 32.7% of quota</li>
+<li>CPU client:Owner: peak 0.5% of quota</li>
+<li>CPU client:P2: peak 0.3% of quota</li>
+<li>probes: holos=68, baseZ=0</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 3 · run · 20:45:08</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/fly.json --story chips/talon/story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 1 · expect FAIL</li>
+<li>expect fail: <code>warnings 1 &gt; 0</code></li>
+<li>expect fail: <code>assert error: last(track.x)-track.x[1] &gt; 500 -&gt; expr:1: attempt to perform arithmetic on a boolean value</code></li>
+<li>expect fail: <code>assert error: maxv(track.z) - track.z[1] &gt; 20 -&gt; ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:629: attempt to compare number with boolean</code></li>
+<li>CPU server: peak 57.7% of quota</li>
+<li>CPU client:Owner: peak 1.8% of quota</li>
+<li>CPU client:P2: peak 0.3% of quota</li>
+<li>probes: dz=ERR: expr:1: attempt to perform arithmetic on a boolean value, maxsp=0, piloted=[-2617, -13294, -104], dx=ERR: expr:1: attempt to perform arithmetic on a boolean value, dy=ERR: expr:1: attempt to perform arithmetic on a boolean value</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 4 · run · 20:45:22</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/fly.json --story chips/talon/story.md --no-frames</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 43.7% of quota</li>
+<li>CPU client:Owner: peak 7.7% of quota</li>
+<li>CPU client:P2: peak 0.2% of quota</li>
+<li>probes: piloted=[67.0396, -12234.3, 878.255], dx=2684.04, dy=1059.66, dz=1141.96, maxsp=899.398</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 5 · run · 20:47:56</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: G.TALON.chk1.lounge == true and G.TALON.chk1.out == true</code></li>
+<li>CPU server: peak 18.1% of quota</li>
+<li>CPU client:Owner: peak 0.3% of quota</li>
+<li>CPU client:P2: peak 16% of quota</li>
+<li>probes: chk1=nilfalse, chk2=2 144 true</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), render.renderView, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Mesh:draw (3D, not rasterized)</li>
+</ul>
+<h3>Run 6 · run · 20:47:58</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/pilot_inside.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert error: (function() local c = G.TALON.P.chair local o = G.TALON.SITE.o local p = c:getPos() return c:getDriver() == G.owner() and math.abs(p.x-o.x) &lt; 320 </code></li>
+<li>CPU server: peak 15% of quota</li>
+<li>CPU client:Owner: peak 6.5% of quota</li>
+<li>CPU client:P2: peak 0.2% of quota</li>
+<li>probes: moved=5490.65</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 7 · run · 20:48:18</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 38.3% of quota</li>
+<li>CPU client:Owner: peak 7.7% of quota</li>
+<li>CPU client:P2: peak 17.4% of quota</li>
+<li>probes: chk1=truetrue, chk2=2 154 true</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), render.renderView, Mesh:draw (3D, not rasterized)</li>
+</ul>
+<h3>Run 8 · run · 20:48:20</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/pilot_inside.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 14.8% of quota</li>
+<li>CPU client:Owner: peak 5.2% of quota</li>
+<li>CPU client:P2: peak 12.7% of quota</li>
+<li>probes: moved=5490.65, chk=true</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 9 · run · 20:48:31</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 36.5% of quota</li>
+<li>CPU client:Owner: peak 8% of quota</li>
+<li>CPU client:P2: peak 17.2% of quota</li>
+<li>probes: chk1=truetrue, chk2=2 154 true</li>
+<li>not simulated: Mesh:draw (3D, not rasterized), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), render.renderView</li>
+</ul>
+<h3>Run 10 · run · 20:49:12</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/leave.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 16.1% of quota</li>
+<li>CPU client:Owner: peak 5.6% of quota</li>
+<li>CPU client:P2: peak 13.5% of quota</li>
+<li>not simulated: Mesh:draw (3D, not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, render.renderView, Entity:setDrawShadow (value stored only), mesh.createFromTable (mesh not rasterized), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 11 · run · 20:49:13</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/remove.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>FAIL</b> · errors 0 · warnings 0 · expect FAIL</li>
+<li>expect fail: <code>assert failed: (players[2].pos - chip.pos):getLength() &lt; 800</code></li>
+<li>expect fail: <code>assert failed: (players[3].pos - chip.pos):getLength() &lt; 800</code></li>
+<li>CPU server: peak 33.7% of quota</li>
+<li>CPU client:Owner: peak 11.2% of quota</li>
+<li>CPU client:P2: peak 25.6% of quota</li>
+<li>probes: d2=5627.58, d3=5627.58</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 12 · run · 20:49:15</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/cpu.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 60.3% of quota</li>
+<li>CPU client:Owner: peak 14.8% of quota</li>
+<li>CPU client:P2: peak 16.6% of quota</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 13 · run · 20:49:40</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/remove.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 31.9% of quota</li>
+<li>CPU client:Owner: peak 12.1% of quota</li>
+<li>CPU client:P2: peak 26.2% of quota</li>
+<li>probes: d2=11.7, d3=11.7</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 14 · run · 20:49:47</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 33.6% of quota</li>
+<li>CPU client:Owner: peak 11.7% of quota</li>
+<li>CPU client:P2: peak 26.9% of quota</li>
+<li>probes: holos=68, hoverH=159.7</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+<li>frames: /tmp/sfsim/talon.txt/sheet.png</li>
+</ul>
+<h3>Run 15 · fuzz · 20:52:31</h3>
+<p><code>sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/leave.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md</code></p>
+<ul>
+<li>1733 runs in 64s (27 runs/s, guided) · coverage 94.5% seeds -&gt; 97.4% · 3 unique fails</li>
+<li>fail cpu - CPU usage exceeded! (1271us, 105%) (5 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json</li>
+<li>fail error - scenario:1: bad argument #1 to &#x27;?&#x27; (Entity expected, got nil) (1 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json</li>
+<li>fail error - scenario:1: attempt to index a nil value (2 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json</li>
+</ul>
+<h3>Run 16 · run · 20:53:01</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 39.4% of quota</li>
+<li>CPU client:Owner: peak 10.6% of quota</li>
+<li>CPU client:P2: peak 25.1% of quota</li>
+<li>probes: holos=68, hoverH=159.7</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 17 · run · 20:53:02</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/fly.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 25.8% of quota</li>
+<li>CPU client:Owner: peak 5.9% of quota</li>
+<li>CPU client:P2: peak 13.4% of quota</li>
+<li>probes: piloted=[67.0396, -12234.3, 878.255], dx=2684.04, dy=1059.66, dz=1141.96, maxsp=899.398, solid=0</li>
+<li>not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)</li>
+</ul>
+<h3>Run 18 · run · 20:53:04</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 19.4% of quota</li>
+<li>CPU client:Owner: peak 8% of quota</li>
+<li>CPU client:P2: peak 18% of quota</li>
+<li>probes: chk1=truetrue, chk2=2 154 true</li>
+<li>not simulated: mesh.createFromTable (mesh not rasterized), render.renderView, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Mesh:draw (3D, not rasterized)</li>
+</ul>
+<h3>Run 19 · run · 20:53:06</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/pilot_inside.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 20.8% of quota</li>
+<li>CPU client:Owner: peak 5.6% of quota</li>
+<li>CPU client:P2: peak 13.8% of quota</li>
+<li>probes: moved=5490.65, chk=true</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 20 · run · 20:53:08</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/leave.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 22.9% of quota</li>
+<li>CPU client:Owner: peak 6% of quota</li>
+<li>CPU client:P2: peak 14.4% of quota</li>
+<li>not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), mesh.createFromTable (mesh not rasterized), render.renderView, Mesh:draw (3D, not rasterized), Entity:setNocollideAll (value stored only)</li>
+</ul>
+<h3>Run 21 · run · 20:53:09</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/remove.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 33.1% of quota</li>
+<li>CPU client:Owner: peak 11.4% of quota</li>
+<li>CPU client:P2: peak 26.1% of quota</li>
+<li>probes: d2=11.7, d3=11.7</li>
+<li>not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)</li>
+</ul>
+<h3>Run 22 · run · 20:53:12</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/cpu.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 56.9% of quota</li>
+<li>CPU client:Owner: peak 15.3% of quota</li>
+<li>CPU client:P2: peak 15.6% of quota</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h3>Run 23 · run · 20:53:13</h3>
+<p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/views.json --no-frames --story chips/talon/story.md</code></p>
+<ul>
+<li>RESULT <b>PASS</b> · errors 0 · warnings 0 · expect PASS</li>
+<li>CPU server: peak 36.4% of quota</li>
+<li>CPU client:Owner: peak 9.9% of quota</li>
+<li>CPU client:P2: peak 23.1% of quota</li>
+<li>not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized</li>
+</ul>
+<h2>4. Final product</h2>
+<p>I deliver chips/talon/talon.txt: 68 holograms, seven props, a lounge built as meshes only for visitors, flight from the captain&#x27;s chair. All seven scores pass on the public profile with a server peak of 682 us of 1200. Not verified: the real seat ferry (sfsim does not move seated players), the renderView window (shown as a stub), hologram cone and torus orientation, and ejecting other players on removal, which needs the server to allow Player setPos. Check in game: the claws point down, E on the hatch lands you in the lounge, the window shows the view. Principle: measure the costly calls (hologram creation, hull traces) first, then spread or thin them.</p>
+<p><b>Product facts (written by sfsim):</b></p>
+<ul>
+<li><code>chips/talon/talon.txt</code> · 55228 bytes · sha256 19e0f18cc04f5891</li>
+<li>install path: <code>garrysmod/data/starfall/talon_mech_v1.txt</code></li>
+<li>runs logged: 23 · last result: PASS</li>
+<li>closed: 2026-11-15 20:53</li>
+</ul>

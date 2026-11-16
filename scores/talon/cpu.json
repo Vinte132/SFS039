@@ -1,0 +1,96 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "players": 3,
+ "duration": 30,
+ "track": {
+  "cpu": "cpu"
+ },
+ "events": [
+  {
+   "t": 5,
+   "chat": "/talon"
+  },
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[2]:setPos(TALON.SITE.o + Vector(-200, 60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[3]:setPos(TALON.SITE.o + Vector(-200, -60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 7,
+   "key": "W",
+   "dur": 8
+  },
+  {
+   "t": 10,
+   "key": "D",
+   "dur": 3
+  },
+  {
+   "t": 14,
+   "key": "SPACE",
+   "dur": 2
+  },
+  {
+   "t": 17,
+   "key": "LSHIFT",
+   "dur": 6
+  },
+  {
+   "t": 17,
+   "key": "W",
+   "dur": 6
+  },
+  {
+   "t": 25,
+   "key": "S",
+   "dur": 3
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 100
+ }
+}

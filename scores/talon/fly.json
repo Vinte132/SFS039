@@ -1,0 +1,81 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  }
+ ],
+ "duration": 16,
+ "track": {
+  "x": "(G.TALON.S.pos or chip.pos).x",
+  "y": "(G.TALON.S.pos or chip.pos).y",
+  "z": "(G.TALON.S.pos or chip.pos).z",
+  "sp": "G.TALON.S.vel:getLength()"
+ },
+ "track_every": 0.1,
+ "events": [
+  {
+   "t": 5,
+   "chat": "/talon"
+  },
+  {
+   "t": 7,
+   "key": "W",
+   "dur": 3
+  },
+  {
+   "t": 10.2,
+   "key": "A",
+   "dur": 1
+  },
+  {
+   "t": 11.4,
+   "key": "SPACE",
+   "dur": 1
+  }
+ ],
+ "probes": {
+  "dx": "last(track.x)-track.x[1]",
+  "dy": "last(track.y)-track.y[1]",
+  "dz": "last(track.z)-track.z[1]",
+  "maxsp": "maxv(track.sp)",
+  "piloted": "G.TALON.S.pos",
+  "solid": "G.TALON.S.solid or 0"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "last(track.x)-track.x[1] > 500",
+   "maxv(track.sp) <= 900*1.8",
+   "maxv(track.z) - track.z[1] > 20",
+   "(G.TALON.S.solid or 0) == 0"
+  ]
+ },
+ "prop_protection_owneraccess": true
+}

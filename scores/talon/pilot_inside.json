@@ -1,0 +1,79 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "prop_protection_owneraccess": true,
+ "duration": 18,
+ "track": {
+  "d": "((G.TALON.S.pos or chip.pos) - chip.pos):getLength()"
+ },
+ "track_every": 0.2,
+ "events": [
+  {
+   "t": 5,
+   "chat": "/talon"
+  },
+  {
+   "t": 7,
+   "key": "W",
+   "dur": 4
+  },
+  {
+   "t": 12,
+   "key": "W",
+   "dur": 2
+  },
+  {
+   "t": 16,
+   "lua": "TALON.chk = (function() local c = TALON.P.chair local o = TALON.SITE.o local p = c:getPos() return c:getDriver() == owner() and math.abs(p.x-o.x) < 320 and math.abs(p.y-o.y) < 210 and p.z-o.z < 170 end)()",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "moved": "maxv(track.d)",
+  "chk": "tostring(G.TALON.chk)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.d) > 2000",
+   "G.TALON.chk == true"
+  ]
+ }
+}

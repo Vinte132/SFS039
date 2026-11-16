@@ -17,28 +17,40 @@
   }
  ],
  "models": {
-  "models/props_combine/combine_barricade_short01a.mdl": {
-   "mins": [
-    -6,
-    -32,
-    0
-   ],
-   "maxs": [
-    6,
-    32,
-    46
-   ]
-  },
   "models/props_combine/combine_barricade_med01a.mdl": {
    "mins": [
-    -8,
-    -48,
-    0
+    -47.1,
+    -32.5,
+    -30.3
    ],
    "maxs": [
-    8,
-    48,
-    64
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
    ]
   }
  },
@@ -72,8 +84,8 @@
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8",
-   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do if e.pos.x>=160 and abs(e.pos.z-40)>3 then return false end if e.pos.x<140 and abs(e.pos.z)>3 then return false end end return true end)()"
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)()) >= 8",
+   "return (function() local function G(x,y) if x>=150 and x<=500 and abs(y)<=400 then return 40 end return 0 end for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)()) do local yr=math.rad(e.ang.y) local fx,fy=e.pos.x+math.cos(yr)*36,e.pos.y+math.sin(yr)*36 local rx,ry=-math.sin(yr)*32,math.cos(yr)*32 local lo=min(G(fx+rx,fy+ry),G(fx-rx,fy-ry),G(fx,fy)) local bt=e.pos.z-30.3 if bt>lo+0.5 or bt<lo-8 then return false end end return true end)()"
   ]
  },
  "cfg": {

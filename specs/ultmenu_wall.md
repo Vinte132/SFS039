@@ -137,3 +137,87 @@ assemble in square with one entrance".
   z = 1000 (came from the sky); by the end every segment is a frozen prop on the square, 0 barricade holograms are
   left, server CPU < 50%, 0 errors/warnings.
 - The v1 ring/ground/gap/undo scores now pass `ring instant` explicitly; they must still pass, as must full.md.
+
+---
+
+# v3 (user request): align both walls to the ground, better effects and visuals
+
+User's words: "Align the walls shield better and overall effects and visuals". Both walls. Problem seen in game:
+**pieces float / sink in the ground**.
+
+In-game file: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/ult_menu012.txt`
+(= `chips/ultmenu/Ult_menu01.txt` with `--@name Ult_menu012` and no `--@include libs/optimizer.txt`).
+Edit `chips/ultmenu/Ult_menu01.txt`, then write the in-game copy as `ult_menu013.txt` (`--@name Ult_menu013`,
+same form as 012). Do not overwrite 012.
+
+## Root cause (measured from the HL2 VPK model files, orchestrator did this)
+| model | real width (wall line) | local axis of width | depth | bottom z (origin → floor) | base foot centre x |
+|---|---|---|---|---|---|
+| combine_barricade_med01a  | 64 | **Y** | 94 (panel leans: foot at x 25..47, top at x −47) | **−30** | **+36** |
+| combine_barricade_tall01a | 64 | **Y** | 94 | −30 | +36 |
+| combine_barricade_short01a| 64 | **Y** | 18 | −30 | 0 |
+
+Two bugs in the Defensive Wall:
+1. Props spawn with the origin on the ground. The origin is 30 u above the model floor → every piece **sinks 30 u**.
+2. The "larger horizontal obb axis = width" rule picks X (94) for med/tall. That turns every panel 90° (side-on to
+   the wall line) and spaces them 94 u apart. The width is always along local **Y**.
+
+## A. Defensive Wall (Deploy) — alignment
+- `CFG.wallModels` entries get two more fields: `{ name, model, width, baseX, bottomZ }` with the values above
+  (med/tall: 64, 36, −30; short: 64, 0, −30). Width axis is always local Y. Remove the `alongX` rule.
+- After the first prop spawns, read `obbMins()/obbMaxs()`: use `maxs.y − mins.y` as width and `−mins.z` as the
+  bottom offset when they look sane (width 16–400, bottom 0–200); else keep the CFG values.
+- Segment yaw: local Y along the wall line (square side / ring tangent / line direction). The base foot lies ON the
+  wall line: prop origin = line point − forward × baseX.
+- New `CFG.wallLeanOut` (bool, default `false`): false = the panel top leans over the inside (local +X points
+  outward); true = flipped 180°. Add a toggle "Lean out" in the wall section, saved with the settings.
+- Ground: per segment, trace down at the base foot's two ends (± width/2 along the line) and at its centre, from
+  `center.z + 200`, 200 u deep past `center.z` (reuse `groundAt`). Use the **lowest** hit (never float; on a slope
+  the high end goes into the ground). Prop z = ground − bottomZ − `CFG.wallSink` (new, 0–6, default 2).
+  Layer 2 = layer 1 z + model height (`maxs.z − mins.z`).
+- The fly-in hologram lands at exactly the same position and angles as the prop that replaces it (no visible pop).
+- Square corners: keep corner-to-corner spacing, measured on the base line.
+
+## B. Defensive Wall — effects and visuals
+- Flying pieces get a thin smoke trail (`setTrails`, like the pods, smaller) in pcall.
+- Landing: `CFG.wallFx = { "ThumperDust", "ManhackSparks" }` at the base foot, plus the existing impact sound.
+  Both through `fx`/`snd` (burst limits and Silent mode respected). Skip effects when limits are near.
+- When a batch is done: one completion sound (Silent mode respected) and a 0.6 s cyan tint flash on its props
+  (`setColor` to cyan, back to white), done in steps from a timer/think, max 1 colour call per prop per 0.1 s.
+
+## C. Zombie Shield wall (Anti-Zombie tab, push box) — alignment
+- Ground: trace at the wall centre and both ends (± width/2 along the wall). Bottom = lowest hit − 2 u.
+  Fallback = the given position. The hologram panel bottom sits on that bottom (no float, no sink beyond 2 u).
+- The push box (`wallThink`) uses the same bottom and yaw as the visual.
+
+## D. Zombie Shield wall — effects and visuals
+- Panel: `CFG.az.shieldMat` (default `"models/effects/vortshield"`; fall back to `models/debug/debugwhite` if
+  `setMaterial` errors), colour `CFG.az.shieldCol` (default cyan-blue `Color(80,180,255,110)`).
+- Frame: 2 emitter posts at the ends (thin dark cubes, full height + 8 u) and a thin glowing edge beam on top and
+  bottom. Frame parts are optional: if the hologram limit is near, spawn only the panel.
+- Grow-in: the panel rises from height 0 to full in 0.35 s.
+- Idle pulse: panel alpha follows a slow sine (period ~2 s), updated at most every 0.1 s.
+- Hit flash: when `wallThink` pushes an NPC, the panel flashes bright for 0.15 s and one `ManhackSparks` effect plays
+  at the contact point (max 1 per wall per 0.3 s, `fx` limits respected).
+- Clear / replace removes all frame parts. Hologram count per wall ≤ 5. All sounds respect Silent mode.
+
+## Tunables (new)
+| name | min | max | default |
+|------|-----|-----|---------|
+| wallSink | 0 | 6 | 2 |
+| az.shieldPulse | 1 | 4 | 2 (s) |
+
+## Pass criteria (v3 scores, scores/ultmenu/)
+- Every wall scenario now uses the **real model bounds** (mins `[-47.1,-32.5,-30.3]`, maxs `[49.4,32.5,77.3]` for
+  med01a; tall/short from the table).
+- `wall_align.json` (written): `/um wall 300 square instant` on a flat floor → every prop: bottom
+  (`pos.z − 30.3`) within 3 u below to 0.5 u above the floor; yaw parallel to its side (local Y along the side,
+  ±3°); base foot (pos + forward × 36 × sign) within 8 u of the square line; neighbour spacing on each side within
+  ±10 % of the median; one entrance on +X. 0 errors/warnings.
+- `wall_slope.json` (written): a 40 u box under one corner → no prop floats (bottom ≤ its lowest ground + 0.5).
+- `wall_ground.json`, `wall_square.json`, `wall_fly.json`, `wall_ring.json`, `wall_gap.json`, `wall_undo.json`:
+  update to real bounds and the new z rule (prop z = ground + 30.3 − wallSink); all must pass.
+- `az_shield.json` (implementer writes it, start from `scen_az.json`): place a shield wall on a 40 u step → panel
+  bottom within 3 u of the lower ground, ≤ 5 holograms per wall, frame removed on clear, zombie pushed back,
+  0 errors/warnings. Silent mode on → no new sounds.
+- `full`: every existing scenario passes (see `full.md`).

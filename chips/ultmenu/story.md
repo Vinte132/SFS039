@@ -545,6 +545,224 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - probes: n=30
 - score: -0.0705273
 - not simulated: game.getWindSpeed, team.getName, Player:getDeaths, Player:isAlive, Player:getFrags, Player:getMaxArmor
+### Run 65 · run · 18:22:43
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_align.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 3.4% of quota
+- CPU client:Owner: peak 2.5% of quota
+- probes: first=300 -257.14285714286 0 0 90 0, n=27
+- not simulated: Player:getMaxArmor, game.getWindSpeed, Player:getDeaths, Player:isAlive, Player:getFrags, team.getName
+### Run 66 · run · 18:22:43
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_slope.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() local function G(x,y) if x>=150 and x<=500 and y>=150 and y<=500 then return 40 end return 0 end for _,e in ipairs((function()`
+- CPU server: peak 1.9% of quota
+- CPU client:Owner: peak 1.3% of quota
+- probes: n=27
+- not simulated: Player:getMaxArmor, Player:getDeaths, Player:isAlive, game.getWindSpeed, Player:getFrags, team.getName
+### Run 67 · run · 18:25:04
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_align.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 3.3% of quota
+- CPU client:Owner: peak 2.6% of quota
+- probes: first=264 -270 28.3 0 0 0, n=38
+- not simulated: Player:getDeaths, Player:isAlive, game.getWindSpeed, Player:getMaxArmor, Player:getFrags, team.getName
+### Run 68 · run · 18:25:15
+`sfsim.py run Ult_menu01.txt -s /tmp/x.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 1.5% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=38, first=264 -270 28.3 0 0 0, zs=28.3 133.9
+- not simulated: Player:getFrags, Player:isAlive, game.getWindSpeed, team.getName, Player:getDeaths, Player:getMaxArmor
+### Run 69 · run · 18:25:21
+`sfsim.py run Ult_menu01.txt -s /tmp/x.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 1.3% of quota
+- probes: zs=264,-270,28.3,0 264,-210,28.3,0 264,-150,28.3,0 264,-90,28.3,0 264,90,28.3,0 264,150,28.3,0 264,210,28.3,0 264,270,28.3,0 270,264,133.9,90 210,264,28.3,90 150,264,28.3,90 90,264,28.3,90 30,264,28.3,90 -29,264,28.3,90 -89,264,28.3,90 -149,264,28.3,90 -209,264,28.3,90 -270,264,28.3,90 -263,270,133.9,180 -264,210,28.3,180 -264,150,28.3,180 -264,90,28.3,180 -264,30,28.3,180 -264,-29,28.3,180 -264,-89,28.3,180 -264,-149,28.3,180 -264,-209,28.3,180 -264,-269,28.3,180 -270,-263,133.9,270 -210,-263,28.3,270 -150,-264,28.3,270 -90,-264,28.3,270 -30,-264,28.3,270 29,-264,28.3,270 89,-264,28.3,270 149,-264,28.3,270 209,-264,28.3,270 269,-264,133.9,270, n=38, first=264 -270 28.3 0 0 0
+- not simulated: Player:getMaxArmor, team.getName, Player:isAlive, Player:getFrags, game.getWindSpeed, Player:getDeaths
+### Run 70 · run · 18:25:28
+`sfsim.py run Ult_menu01.txt -s /tmp/x.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 1.1% of quota
+- probes: n=38, first=264 -270 28.3 0 0 0, zs=270,264,133.9,90 -263,270,133.9,180 -270,-263,133.9,270 269,-264,133.9,270
+- not simulated: team.getName, Player:getDeaths, Player:getFrags, game.getWindSpeed, Player:isAlive, Player:getMaxArmor
+### Run 71 · run · 18:25:55
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_align.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.1% of quota
+- probes: first=264 -270 28.3 0 0 0, n=38
+- not simulated: Player:isAlive, Player:getFrags, game.getWindSpeed, Player:getDeaths, Player:getMaxArmor, team.getName
+### Run 72 · run · 18:25:56
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_slope.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.6% of quota
+- CPU client:Owner: peak 2.5% of quota
+- probes: n=38
+- not simulated: Player:isAlive, Player:getFrags, Player:getMaxArmor, Player:getDeaths, team.getName, game.getWindSpeed
+### Run 73 · run · 18:25:56
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ground.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_`
+- CPU server: peak 1.9% of quota
+- CPU client:Owner: peak 2.3% of quota
+- probes: n=31
+- not simulated: Player:getFrags, team.getName, Player:getMaxArmor, game.getWindSpeed, Player:getDeaths, Player:isAlive
+### Run 74 · run · 18:25:57
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_square.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combin`
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=38
+- not simulated: Player:getFrags, Player:getMaxArmor, Player:getDeaths, game.getWindSpeed, Player:isAlive, team.getName
+### Run 75 · run · 18:26:13
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_align.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=38, first=264 -270 28.3 0 0 0
+- not simulated: game.getWindSpeed, Player:getMaxArmor, Player:isAlive, team.getName, Player:getDeaths, Player:getFrags
+### Run 76 · run · 18:26:13
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_slope.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=38
+- not simulated: Player:getDeaths, Player:getMaxArmor, team.getName, game.getWindSpeed, Player:getFrags, Player:isAlive
+### Run 77 · run · 18:26:14
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ground.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.5% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=31
+- not simulated: team.getName, game.getWindSpeed, Player:getFrags, Player:getMaxArmor, Player:getDeaths, Player:isAlive
+### Run 78 · run · 18:26:14
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_square.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.2% of quota
+- CPU client:Owner: peak 2.6% of quota
+- probes: n=38
+- not simulated: Player:getFrags, game.getWindSpeed, Player:getDeaths, Player:isAlive, Player:getMaxArmor, team.getName
+### Run 79 · run · 18:26:15
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_fly.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.8% of quota
+- CPU client:Owner: peak 2.4% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=38
+- not simulated: effect.create (visual effect), Player:getFrags, Entity:setTrails, Player:getMaxArmor, game.getWindSpeed, Player:getDeaths
+### Run 80 · run · 18:26:15
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_fly_loss.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 2.7% of quota
+- CPU client:Owner: peak 1.7% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=38
+- not simulated: effect.create (visual effect), Player:getFrags, Entity:setTrails, game.getWindSpeed, team.getName, Player:getDeaths
+### Run 81 · run · 18:26:16
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ring.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.2% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=31
+- score: -36.3229
+- not simulated: Player:isAlive, team.getName, game.getWindSpeed, Player:getFrags, Player:getMaxArmor, Player:getDeaths
+### Run 82 · run · 18:26:16
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_gap.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.5% of quota
+- CPU client:Owner: peak 1.1% of quota
+- probes: n=25
+- not simulated: Player:isAlive, game.getWindSpeed, Player:getFrags, Player:getDeaths, team.getName, Player:getMaxArmor
+### Run 83 · run · 18:26:17
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_undo.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.4% of quota
+- CPU client:Owner: peak 2.9% of quota
+- not simulated: team.getName, Player:getDeaths, game.getWindSpeed, Player:getMaxArmor, Player:getFrags, Player:isAlive
+### Run 84 · run · 18:26:22
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ui.json`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.9% of quota
+- CPU client:Owner: peak 14.9% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=12
+- not simulated: team.getName, Player:isAlive, Player:getFrags, effect.create (visual effect), Player:getMaxArmor, game.getWindSpeed
+- frames: /tmp/sfsim/Ult_menu01.txt/sheet.png
+### Run 85 · run · 18:26:23
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_ui_720.json`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 3.1% of quota
+- CPU client:Owner: peak 13.4% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: n=12
+- not simulated: effect.create (visual effect), Player:getMaxArmor, Entity:setTrails, team.getName, Player:getDeaths, Player:isAlive
+- frames: /tmp/sfsim/Ult_menu01.txt/sheet.png
+### Run 86 · run · 18:26:49
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/wall_align.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 1.2% of quota
+- probes: n=38, first=264 -270 28.3 0 0 0
+- not simulated: Player:getFrags, Player:isAlive, team.getName, Player:getMaxArmor, Player:getDeaths, game.getWindSpeed
+### Run 87 · run · 18:27:18
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/az_shield.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: maxv(track.py) > 60 -> ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:629: attempt to compare number with boolean`
+- CPU server: peak 2.2% of quota
+- CPU client:Owner: peak 1.9% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: zy=False, nh=0
+- not simulated: Player:getDeaths, Player:isAlive, effect.create (visual effect), Player:getMaxArmor, Player:getFrags, team.getName
+### Run 88 · run · 18:27:24
+`sfsim.py run Ult_menu01.txt -s /tmp/x.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: maxv(track.py) > 60 -> ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:629: attempt to compare number with boolean`
+- CPU server: peak 1% of quota
+- CPU client:Owner: peak 1.1% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: nh=0, zy=False
+- not simulated: team.getName, Player:getDeaths, Player:getMaxArmor, Player:isAlive, Player:getFrags, game.getWindSpeed
+### Run 89 · run · 18:27:29
+`sfsim.py run Ult_menu01.txt -s /tmp/x.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: maxv(track.py) > 60 -> ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:629: attempt to compare number with boolean`
+- CPU server: peak 1% of quota
+- CPU client:Owner: peak 1% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: zy=False, nh=0
+- not simulated: Player:getDeaths, game.getWindSpeed, Player:getFrags, team.getName, Player:isAlive, Player:getMaxArmor
+### Run 90 · run · 18:27:40
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/az_shield.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: return (function() local m=-99 for i,v in ipairs(track.pb) do if v < 90 and track.nh[i] and v > m then m = v end end return m end)() < 3 and (func`
+- CPU server: peak 2% of quota
+- CPU client:Owner: peak 1.4% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: bot=ERR: ...5-bc3a-c323a6cb7e5c/sfsim-iterate/scripts/engine/sim.lua:629: attempt to compare number with boolean, nh=0, hit=6.12
+- not simulated: Player:getFrags, effect.create (visual effect), game.getWindSpeed, Player:getDeaths, team.getName, Player:isAlive
+### Run 91 · run · 18:27:47
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/az_shield.json --no-frames`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 2.4% of quota
+- CPU client:Owner: peak 1.7% of quota
+- CPU client:Player2: peak 0% of quota
+- probes: bot=-0.97000000000001 -0.97, nh=0, hit=6.12
+- not simulated: Player:isAlive, effect.create (visual effect), game.getWindSpeed, Player:getFrags, Player:getDeaths, Player:getMaxArmor
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

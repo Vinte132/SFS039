@@ -21,16 +21,40 @@
   }
  ],
  "models": {
-  "models/props_combine/combine_barricade_short01a.mdl": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
    "mins": [
-    -6,
-    -32,
-    0
+    -47.1,
+    -32.5,
+    -30.3
    ],
    "maxs": [
-    6,
-    32,
-    46
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
    ]
   }
  },

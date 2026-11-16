@@ -1,0 +1,70 @@
+{
+ "duration": 9,
+ "players": 2,
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     150,
+     -400,
+     0
+    ],
+    "max": [
+     500,
+     400,
+     40
+    ]
+   }
+  ]
+ },
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    50,
+    25,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.2,
+   "lua": "for _, e in ipairs(find.byClass('npc_*')) do e:setHealth(60) end return #find.byClass('npc_*')",
+   "realm": "server"
+  },
+  {
+   "t": 1.0,
+   "lua": "net.start('UM_AZWall') net.writeVector(Vector(150,0,0)) net.writeFloat(90) net.send() return 'sent'",
+   "realm": "owner"
+  },
+  {
+   "t": 6.0,
+   "lua": "net.start('UM_AZWallClear') net.send() return 'sent'",
+   "realm": "owner"
+  }
+ ],
+ "track": {
+  "nh": "#holos",
+  "fl": "return (L.AZ and L.AZ.walls[1] and (L.AZ.walls[1].flashT or 0)) or 0",
+  "pb": "return (function() for _,h in ipairs(holos) do if h.valid and h.model and string.find(h.model,'holograms/cube',1,true) and h.scale.y>5 then return h.pos.z-h.scale.z*6 end end return 99 end)()"
+ },
+ "track_every": 0.1,
+ "probes": {
+  "nh": "#holos",
+  "hit": "maxv(track.fl)",
+  "bot": "return (function() local hi,lo=-99,99 for i,v in ipairs(track.pb) do if v<90 then hi=math.max(hi,v) lo=math.min(lo,v) end end return lo..' '..hi end)()"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.nh) >= 1 and maxv(track.nh) <= 5",
+   "last(track.nh) == 0",
+   "maxv(track.fl) > 0",
+   "return (function() local hi,lo=-99,99 for i,v in ipairs(track.pb) do if v<90 then hi=math.max(hi,v) lo=math.min(lo,v) end end return hi<3 and lo>-3 end)()"
+  ]
+ }
+}

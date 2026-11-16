@@ -22,7 +22,11 @@ Steps:
    (e.g. normal entity count) → report it, do not hide it. Report coverage % and fail count in the reply.
 5. Run scores/<chip>/full.lua once on the combined chip.
 6. Bundle to bundles/<chip>.lua if the chip uses @include.
-7. If everything passes: git commit `chip: <name> score <x>`. Never commit a failing chip.
+7. If everything passes: `git add` the chip, its scores and spec only (never unrelated files). Then:
+   - normal change, only in chips/ scores/ specs/ results/ bundles/ → git commit `chip: <name> score <x>` and push main;
+   - major rewrite (> ~50 % of the chip's lines changed, a feature removed, files deleted) or any file outside
+     those folders → do NOT commit; stage only and say "ASK FIRST: <reason>" in the reply.
+   Never commit a failing chip.
 
 Reply in ≤5 lines, NO code:
 path | lint: pass/fail | smoke: pass/fail | fuzz: coverage % / fails | best score | blockers (or "none")

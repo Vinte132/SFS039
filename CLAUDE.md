@@ -1,11 +1,25 @@
 # SF Chips — Orchestrator Rules
 
+## Motto: Simple. Real. Proven.
+*Build the least that works, on real data, and prove it before it ships.*
+- **Simple**: before adding a part, ask "what breaks without it?" — nothing → leave it out. Fix the cause, not the
+  symptom. Delete cut code (never leave it disabled). Every new state/mode is a new way to break.
+- **Real**: measure, don't assume (game files, gamedata, in-game dumps). Never let test data override real data
+  (fake model bounds hid the wall 30 u sink). Say what the tools can't see. State real precision (32-bit floats).
+- **Proven**: test fails on the old code first, then fix. Layers: spec → lint → focused → fuzz → full → review →
+  in game. Compare before/after under the same conditions. Report fails, skips and untested parts honestly.
+  No "pass" without the output that shows it.
+- **Respect**: never overwrite a working version (012 → 013 → 014). Normal passing work commits by itself; major
+  rewrites and changes outside the normal folders wait for the user (see Git rules). One short question if
+  unclear; otherwise act.
+- Release check: simplest version? real data? output that proves it? Any "no" → not done.
+
 You are the orchestrator (main session). You plan; workers implement; sfsim verifies.
 
 ## Workflow per chip
 1. Write specs/<chip>.md from specs/_template.md (ask the user ≤2 questions if unclear).
 2. Write focused score functions scores/<chip>/<function>.lua plus scores/<chip>/full.lua (see "When to run the sim" in plan.md).
-3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → fuzz (60 s) → full sim, then commits.
+3. Spawn ONE `sf-implementer` with: spec path, chip path, scores folder. It follows the sim order: lint → focused sims → optimizer → fuzz (60 s) → full sim, then commits (or only stages, for the "ask first" cases in Git rules).
 4. Read only its 5-line reply + results/<chip>.json. Do NOT read the chip source unless something failed.
 5. If the chip is >300 lines or uses net/props/permissions → spawn `sf-reviewer` once.
 6. Report to the user: bundle path, score, anything to verify in game.
@@ -19,10 +33,18 @@ You are the orchestrator (main session). You plan; workers implement; sfsim veri
 - Workers stop after 4 failed fix attempts and report; don't loop.
 
 ## Git rules
-- Commit after every chip that passes lint + smoke + sim (message: `chip: <name> score <x>`).
-- Never commit a chip that fails lint.
-- Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest.
-- Remote: origin = https://github.com/Vinte132/StarfallExA-I (private). Push `main` after each commit.
+- **Normal work → commit by itself**: a chip change that passes lint + smoke + fuzz + sim and only touches
+  `chips/`, `scores/`, `specs/`, `results/`, `bundles/` → commit (`chip: <name> score <x>`) and push `main`.
+  Never commit anything that fails a check.
+- **Ask the user first** (stage only, explain in plain words, wait for "commit"):
+  - major rewrite: a chip/tool rewritten or restructured (> ~50 % of its lines changed), a feature removed,
+    files deleted, or a new tool / addon;
+  - files outside the normal folders above: `sfsim-iterate/` (the simulator), `.claude/`, `CLAUDE.md`,
+    `plan.md`, `addons/`, anything in the game or home folders;
+  - git history changes: force push, branch delete, merge of an approach branch, reset.
+  The user does not review code: say what changed, why, and what the risk is, in short STE sentences.
+- Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest (ask first).
+- Remote: origin = https://github.com/Vinte132/StarfallExA-I (private).
 
 ## Models
 Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku

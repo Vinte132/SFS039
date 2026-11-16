@@ -1,0 +1,71 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  }
+ ],
+ "players": 2,
+ "duration": 18,
+ "events": [
+  {
+   "t": 8,
+   "lua": "TALON.P.chair:remove(); TALON.P.hatch:remove(); TALON.P.exit:remove()",
+   "realm": "server"
+  },
+  {
+   "t": 10.5,
+   "lua": "TALON.chk1 = isValid(TALON.P.chair) and isValid(TALON.P.hatch) and isValid(TALON.P.exit)",
+   "realm": "server"
+  },
+  {
+   "t": 11,
+   "lua": "TALON.P.base:remove()",
+   "realm": "server"
+  },
+  {
+   "t": 16,
+   "lua": "TALON.chk2 = { n = #TALON.HOLOS, built = TALON.built, glows = true }",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "chk1": "tostring(G.TALON.chk1)",
+  "holos": "#holos",
+  "n": "G.TALON.chk2 and G.TALON.chk2.n"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "holograms": 68,
+  "asserts": [
+   "G.TALON.chk1 == true",
+   "G.TALON.chk2.n <= 80 and G.TALON.chk2.n > 40",
+   "#holos <= 80",
+   "G.TALON.built == true"
+  ]
+ }
+}

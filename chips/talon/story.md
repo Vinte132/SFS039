@@ -406,6 +406,236 @@ happened, what it changed. -->
 - fail cpu - CPU usage exceeded! (1206us, 100%) (5 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
 - fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
 - fail cpu talon.txt:569 CPU usage exceeded! (1207us, 100%) (12 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_95809956.json
+### Run 49 · run · 21:03:06
+`sfsim.py run chips/talon/talon.txt -s scores/talon/regen.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 51.7% of quota
+- CPU client:Owner: peak 8% of quota
+- CPU client:P2: peak 18.6% of quota
+- probes: holos=68, chk1=true, n=68
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 50 · run · 21:03:08
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly_up.json --no-frames --story chips/talon/story.md`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: maxv(track.in) == 0 -> compile error`
+- CPU server: peak 92.8% of quota
+- CPU client:Owner: peak 8.6% of quota
+- CPU client:P2: peak 12% of quota
+- probes: zmax=5063.88, dz=5327.58, roomz=5324, inbox=ERR: compile error
+- not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
+### Run 51 · run · 21:03:17
+`sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 34.9% of quota
+- CPU client:Owner: peak 11.6% of quota
+- CPU client:P2: peak 28.5% of quota
+- probes: hoverH=159.7, holos=68
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 52 · run · 21:03:19
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 21.1% of quota
+- CPU client:Owner: peak 5.7% of quota
+- CPU client:P2: peak 13.8% of quota
+- probes: dx=2684.04, dy=1059.66, dz=1141.96, piloted=[67.0396, -12234.3, 878.255], maxsp=899.398, solid=0
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 53 · run · 21:03:21
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly_up.json --no-frames --story chips/talon/story.md`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert error: maxv(track.in) == 0 -> compile error`
+- CPU server: peak 97.1% of quota
+- CPU client:Owner: peak 8.7% of quota
+- CPU client:P2: peak 12% of quota
+- probes: zmax=5063.88, inbox=ERR: compile error, roomz=5324, dz=5327.58
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 54 · run · 21:03:23
+`sfsim.py run chips/talon/talon.txt -s scores/talon/regen.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 57.1% of quota
+- CPU client:Owner: peak 8.2% of quota
+- CPU client:P2: peak 18.2% of quota
+- probes: chk1=true, n=68, holos=68
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 55 · run · 21:03:24
+`sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 34.9% of quota
+- CPU client:Owner: peak 7.4% of quota
+- CPU client:P2: peak 20.7% of quota
+- probes: chk1=truetrue, chk2=2 154 true
+- not simulated: render.renderView, mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Mesh:draw (3D, not rasterized)
+### Run 56 · run · 21:03:26
+`sfsim.py run chips/talon/talon.txt -s scores/talon/pilot_inside.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 18.6% of quota
+- CPU client:Owner: peak 5.8% of quota
+- CPU client:P2: peak 14.1% of quota
+- probes: moved=5490.65, chk=true
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 57 · run · 21:03:28
+`sfsim.py run chips/talon/talon.txt -s scores/talon/leave.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 31.9% of quota
+- CPU client:Owner: peak 8.4% of quota
+- CPU client:P2: peak 19% of quota
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), render.renderView, Mesh:draw (3D, not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 58 · run · 21:03:29
+`sfsim.py run chips/talon/talon.txt -s scores/talon/remove.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 34.7% of quota
+- CPU client:Owner: peak 10.6% of quota
+- CPU client:P2: peak 28.3% of quota
+- probes: d2=5627.58
+- not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
+### Run 59 · run · 21:03:31
+`sfsim.py run chips/talon/talon.txt -s scores/talon/park.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 36.1% of quota
+- CPU client:Owner: peak 10.6% of quota
+- CPU client:P2: peak 26.9% of quota
+- probes: d2=11.7, empty=true, d3=11.7
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 60 · run · 21:03:33
+`sfsim.py run chips/talon/talon.txt -s scores/talon/talon_cmd.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 33.7% of quota
+- CPU client:Owner: peak 11.5% of quota
+- CPU client:P2: peak 26.7% of quota
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 61 · run · 21:03:35
+`sfsim.py run chips/talon/talon.txt -s scores/talon/cpu.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 55.5% of quota
+- CPU client:Owner: peak 8.5% of quota
+- CPU client:P2: peak 16.5% of quota
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 62 · run · 21:03:37
+`sfsim.py run chips/talon/talon.txt -s scores/talon/views.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 37.7% of quota
+- CPU client:Owner: peak 11.4% of quota
+- CPU client:P2: peak 27.3% of quota
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 63 · run · 21:03:45
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly_up.json --no-frames --story chips/talon/story.md`
+- RESULT **FAIL** · errors 1 · warnings 0 · expect FAIL
+- error: `CPU usage exceeded! (1209us, 100%)`
+- expect fail: `errors 1 > max_errors 0`
+- CPU server: peak 100.8% of quota
+- CPU client:Owner: peak 9.7% of quota
+- CPU client:P2: peak 12.1% of quota
+- probes: dz=5327.58, zmax=5063.88, inbox=0, roomz=5324
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 64 · fuzz · 21:04:49
+`sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/park.json -s scores/talon/regen.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
+- 2190 runs in 64s (34 runs/s, guided) · coverage 94.7% seeds -> 97.5% · 5 unique fails
+- fail error - scenario:1: attempt to index a nil value (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail cpu - CPU usage exceeded! (1207us, 100%) (7 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - Object no longer valid (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail error - scenario:1: attempt to index field 'chair' (a nil value) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
+### Run 65 · run · 21:06:00
+`sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 37.1% of quota
+- CPU client:Owner: peak 11.2% of quota
+- CPU client:P2: peak 27.2% of quota
+- probes: hoverH=159.7, holos=68
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 66 · run · 21:06:02
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 15.1% of quota
+- CPU client:Owner: peak 5.8% of quota
+- CPU client:P2: peak 14.1% of quota
+- probes: dz=1141.96, maxsp=899.398, dx=2684.04, piloted=[67.0396, -12234.3, 878.255], solid=0, dy=1059.66
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 67 · run · 21:06:04
+`sfsim.py run chips/talon/talon.txt -s scores/talon/fly_up.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 21.4% of quota
+- CPU client:Owner: peak 5.6% of quota
+- CPU client:P2: peak 13.6% of quota
+- probes: inbox=0, roomz=5324, dz=5327.58, zmax=5063.88
+- not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
+### Run 68 · run · 21:06:06
+`sfsim.py run chips/talon/talon.txt -s scores/talon/regen.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 54.6% of quota
+- CPU client:Owner: peak 8.4% of quota
+- CPU client:P2: peak 18.8% of quota
+- probes: holos=68, chk1=true, n=68
+- not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 69 · run · 21:06:07
+`sfsim.py run chips/talon/talon.txt -s scores/talon/enter_exit.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 35.3% of quota
+- CPU client:Owner: peak 8% of quota
+- CPU client:P2: peak 18% of quota
+- probes: chk1=truetrue, chk2=2 154 true
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), render.renderView, mesh.createFromTable (mesh not rasterized), Mesh:draw (3D, not rasterized)
+### Run 70 · run · 21:06:09
+`sfsim.py run chips/talon/talon.txt -s scores/talon/pilot_inside.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 19% of quota
+- CPU client:Owner: peak 5.7% of quota
+- CPU client:P2: peak 13.9% of quota
+- probes: moved=5504.22, chk=true
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 71 · run · 21:06:11
+`sfsim.py run chips/talon/talon.txt -s scores/talon/leave.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 36.2% of quota
+- CPU client:Owner: peak 9.1% of quota
+- CPU client:P2: peak 21.1% of quota
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, render.renderView, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), Mesh:draw (3D, not rasterized)
+### Run 72 · run · 21:06:12
+`sfsim.py run chips/talon/talon.txt -s scores/talon/remove.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 45.9% of quota
+- CPU client:Owner: peak 10.3% of quota
+- CPU client:P2: peak 30.6% of quota
+- probes: d2=5627.58
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 73 · run · 21:06:14
+`sfsim.py run chips/talon/talon.txt -s scores/talon/park.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 32.9% of quota
+- CPU client:Owner: peak 10.8% of quota
+- CPU client:P2: peak 25.9% of quota
+- probes: empty=true, d2=11.7, d3=11.7
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 74 · run · 21:06:16
+`sfsim.py run chips/talon/talon.txt -s scores/talon/talon_cmd.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 39.2% of quota
+- CPU client:Owner: peak 10.3% of quota
+- CPU client:P2: peak 29.1% of quota
+- not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
+### Run 75 · run · 21:06:18
+`sfsim.py run chips/talon/talon.txt -s scores/talon/cpu.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 47% of quota
+- CPU client:Owner: peak 9.8% of quota
+- CPU client:P2: peak 19.2% of quota
+- not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
+### Run 76 · run · 21:06:20
+`sfsim.py run chips/talon/talon.txt -s scores/talon/views.json --no-frames --story chips/talon/story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 32% of quota
+- CPU client:Owner: peak 11.7% of quota
+- CPU client:P2: peak 27.3% of quota
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
+### Run 77 · fuzz · 21:07:24
+`sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/park.json -s scores/talon/regen.json -s scores/talon/fly_up.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
+- 2045 runs in 64s (32 runs/s, guided) · coverage 95.1% seeds -> 97.9% · 7 unique fails
+- fail error - Object no longer valid (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
+- fail cpu - CPU usage exceeded! (1203us, 100%) (13 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - scenario:1: attempt to index a nil value (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
+- fail error - scenario:1: attempt to index field 'chair' (a nil value) (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
+- fail error - scenario:1: attempt to index field 'base' (a nil value) (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_9e3332dc.json
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

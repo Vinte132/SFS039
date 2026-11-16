@@ -304,8 +304,12 @@ if SERVER then
             sendInit(nil)
         end
     end
+    local SEATQ = {}                                           -- seats already waiting in the spawn queue
     local function makeSeat(key, model, pos, yaw, invisible)
+        if SEATQ[key] then return end
+        SEATQ[key] = true
         Q[#Q + 1] = function()
+            SEATQ[key] = nil
             local ok, st = pcall(prop.createSeat, pos, Angle(0, yaw, 0), model, true)
             if ok and st then
                 if invisible then hide(st) end
@@ -316,11 +320,11 @@ if SERVER then
             end
         end
     end
-    local function makeSeats()
+    local function makeSeats()                                 -- (re)creates every seat that is missing
         local o = SITE.o
-        makeSeat("hatch", SEAT_MODEL, CHIP:getPos() + Vector(0, 0, 200), 0, true)
-        makeSeat("chair", CHAIR_MODEL, toWorld(o, 190, 0, 14), 0, true)
-        makeSeat("exit", SEAT_MODEL, toWorld(o, -296, 0, 60), 0, true)
+        if not P.hatch then makeSeat("hatch", SEAT_MODEL, S.pos and mechPoint(-70, 0, -60) or (CHIP:getPos() + Vector(0, 0, 200)), 0, true) end
+        if not P.chair then makeSeat("chair", CHAIR_MODEL, toWorld(o, 190, 0, 14), 0, true) end
+        if not P.exit then makeSeat("exit", SEAT_MODEL, toWorld(o, -296, 0, 60), 0, true) end
     end
 
     -- ---- who is where ----
@@ -339,7 +343,8 @@ if SERVER then
     -- seat trick (the only way a chip moves a player): move the seat, eject, return the seat
     local function ferry(seat, ply, dest, home, away)
         if not alive(seat) then return end
-        LOG[#LOG + 1] = { ply = ply, dest = dest, t = now() }
+        LOG[#LOG + 1] = { dest = dest, t = now() }                -- ring of 32, no player references
+        if #LOG > 32 then table.remove(LOG, 1) end
         pcall(seat.setPos, seat, dest)
         timer.simple(0.15, function()
             if alive(seat) then
@@ -373,7 +378,7 @@ if SERVER then
             pcall(enableHud, ply, true)
             PEND[ply] = true
             pcall(function() net.start("tl_enter") net.send(ply) end)
-            timer.simple(6, function() if PEND[ply] then intoLounge(ply) end end)
+            timer.simple(4, function() if PEND[ply] then intoLounge(ply) end end)
         elseif veh == P.exit then
             local pt = exitPoint()
             pcall(enableHud, ply, false)
@@ -509,12 +514,13 @@ if SERVER then
         local cap = CFG.maxSpeed * CFG.boostMul
         local sp = V:getLength()
         if sp > cap then V = V * (cap / sp) end
-        -- move: every 3rd tick a hull trace looks 4 ticks ahead (traces are the costly part); in between the mech just moves
+        -- move: every 5th tick a hull trace looks 6 ticks ahead (traces are the costly part); in between the mech just moves
         local pos = S.pos
         local np = pos + V * dt
         tick = tick + 1
-        if sp > 1 and tick % 3 == 0 then
-            local ok, tr = pcall(trace.hull, pos, pos + V * (dt * 4), FILT_MIN * K, FILT_MAX * K, worldOnly, MASK.SOLID)
+        local gap = (S.g == false) and 10 or 5                  -- ticks between hull traces (sparser when high up)
+        if sp > 1 and tick % gap == 0 then
+            local ok, tr = pcall(trace.hull, pos, pos + V * (dt * (gap + 1)), FILT_MIN * K, FILT_MAX * K, worldOnly, MASK.SOLID)
             if ok and tr then
                 if tr.StartSolid then S.solid = (S.solid or 0) + 1 end        -- diagnostics: times the hull started inside geometry
                 if tr.Hit and not tr.StartSolid then
@@ -527,13 +533,25 @@ if SERVER then
             end
         end
         -- keep hoverHeight above the ground (a line trace every 12th tick)
-        if tick % 12 == 1 or S.g == nil then S.g = groundBelow(Vector(np.x, np.y, np.z + 60), 4000) or false end
+        if tick % 12 == 1 or S.g == nil then S.g = groundBelow(Vector(np.x, np.y, np.z + 60), CFG.hoverHeight + 900) or false end
         local g = S.g
         if g then
             local minZ = g.z + CFG.hoverHeight
             if np.z < minZ then
                 np = Vector(np.x, np.y, np.z + (minZ - np.z) * clamp(6 * dt, 0, 1))
                 if V.z < 0 then V = Vector(V.x, V.y, 0) end
+            end
+        end
+        -- never fly into the lounge shell: its column (footprint + clearance) is closed to the mech
+        local o = SITE.o
+        if o then
+            local function inCol(p) return mabs(p.x - o.x) < 600 and mabs(p.y - o.y) < 600 and p.z > o.z - 260 and p.z < o.z + 1000 end
+            if inCol(np) then
+                local a, b = Vector(np.x, np.y, pos.z), Vector(pos.x, pos.y, np.z)
+                if inCol(pos) then np = Vector(np.x, np.y, o.z - 260)
+                elseif not inCol(a) then np = a V = Vector(V.x, V.y, 0)
+                elseif not inCol(b) then np = b V = Vector(0, 0, V.z)
+                else np, V = pos, Vector(0, 0, 0) end
             end
         end
         S.pos, S.vel = np, V
@@ -557,7 +575,7 @@ if SERVER then
             pcall(P.base.setAngles, P.base, Angle(S.pitch, S.yaw + sway, S.roll))
         end
         -- the hatch seat rides under the hull
-        if alive(P.hatch) and not P.hatchAway then
+        if alive(P.hatch) and not P.hatchAway and next(PEND) == nil then      -- stays put while a visitor waits for the lounge
             if tick % 4 == 0 then
                 pcall(P.hatch.setPos, P.hatch, mechPoint(-70, 0, -60))
                 pcall(P.hatch.setAngles, P.hatch, Angle(0, S.yaw, 0))
@@ -600,11 +618,22 @@ if SERVER then
 
     -- ---- keep the props alive, search the site ----
     timer.create("tl_poll", 1, 0, function()
-        if P.base and not alive(P.base) then P.base = nil BUILD = nil for i = #HOLOS, 1, -1 do HOLOS[i] = nil end makeBase() end
-        if SITE.o and #P.plates > 0 then
+        if P.base and not alive(P.base) then
+            P.base, BUILD = nil, nil
+            timer.remove("tl_build")
+            for i = #HOLOS, 1, -1 do if alive(HOLOS[i]) then pcall(HOLOS[i].remove, HOLOS[i]) end HOLOS[i] = nil end
+            for i = #GLOWS, 1, -1 do GLOWS[i] = nil end
+            PIV[1], PIV[-1], P.hatchGlow = nil, nil, nil
+            TALON.built = false
+            makeBase()
+        end
+        if SITE.o and #P.plates >= 6 then
+            local missing = false
             for _, k in ipairs({ "hatch", "chair", "exit" }) do
                 if P[k] ~= nil and not alive(P[k]) then P[k] = nil end
+                if P[k] == nil then missing = true end
             end
+            if missing and #Q < 4 then makeSeats() end
         end
     end)
 
@@ -622,7 +651,7 @@ if SERVER then
                     end
                 end
                 local okp, errp = pcall(ply.setPos, ply, pt)
-                if not okp then print("[talon] could not set " .. tostring(ply:getName()) .. " down: " .. tostring(type(errp) == "table" and errp.message or errp)) end
+                if not okp then print("[talon] could not set " .. tostring(select(2, pcall(ply.getName, ply))) .. " down: " .. tostring(type(errp) == "table" and errp.message or errp)) end
                 if inRoom(ply) and alive(P.exit) then
                     pcall(P.exit.setPos, P.exit, pt)
                     pcall(ply.enterVehicle, ply, P.exit)
@@ -1074,6 +1103,8 @@ local CV = { origin = Vector(0, 0, 0), angles = Angle(0, 0, 0), znear = 2 }
 local function worldOnly() return false end
 hook.add("calcview", "tl_cam", function(pos, ang, fov)
     if not (DRIVE and BASE and isValid(BASE)) then CAM.init = false return end
+    local okr, inrv = pcall(render.isInRenderView)
+    if okr and inrv then return end                              -- the window view keeps its own camera
     local dt = timer.frametime()
     local bp = BASE:getPos()
     if not CAM.init then
@@ -1089,8 +1120,12 @@ hook.add("calcview", "tl_cam", function(pos, ang, fov)
     local fx, fy, fz = mcos(yr) * mcos(pr), msin(yr) * mcos(pr), -msin(pr)
     local sx, sy, sz = CAM.x, CAM.y, CAM.z + 40 * CFG.scale
     local tx, ty, tz = sx - fx * dist, sy - fy * dist, sz - fz * dist
-    local ok, tr = pcall(trace.line, Vector(sx, sy, sz), Vector(tx, ty, tz), worldOnly, MASK.SOLID_BRUSHONLY)
-    if ok and tr and tr.Hit then tx, ty, tz = tr.HitPos.x + fx * 10, tr.HitPos.y + fy * 10, tr.HitPos.z + fz * 10 end
+    CAM.n = (CAM.n or 0) + 1
+    if CAM.n % 3 == 1 then                                       -- the wall trace is reused for 3 frames
+        local ok, tr = pcall(trace.line, Vector(sx, sy, sz), Vector(tx, ty, tz), worldOnly, MASK.SOLID_BRUSHONLY)
+        CAM.hitD = (ok and tr and tr.Hit) and mmax(dist * tr.Fraction - 10, 20) or nil
+    end
+    if CAM.hitD and CAM.hitD < dist then tx, ty, tz = sx - fx * CAM.hitD, sy - fy * CAM.hitD, sz - fz * CAM.hitD end
     CV.origin.x, CV.origin.y, CV.origin.z = tx, ty, tz
     CV.angles.p, CV.angles.y, CV.angles.r = CAM.pitch, CAM.yaw, 0
     CV.fov = fov

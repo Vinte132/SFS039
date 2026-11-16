@@ -770,6 +770,126 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Owner: peak 1.3% of quota
 - CPU client:Player2: peak 0% of quota
 - not simulated: game.getWindSpeed, Player:getDeaths, Player:getFrags, Player:isAlive, Player:getMaxArmor, team.getName
+### Run 93 · run · 19:05:00
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 1.3% of quota
+- CPU client:Owner: peak 2% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: game.getWindSpeed, Player:getDeaths, Player:isAlive, Player:getMaxArmor, team.getName, Player:getFrags
+### Run 94 · run · 19:05:00
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: game.getWindSpeed, Player:getDeaths, team.getName, Player:getMaxArmor, Player:isAlive, Player:getFrags
+### Run 95 · run · 19:05:01
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 2.1% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getFrags, Player:isAlive, Player:getDeaths, game.getWindSpeed, Player:getMaxArmor, team.getName
+### Run 96 · run · 19:05:01
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getFrags, Player:getDeaths, Player:isAlive, team.getName, Player:getMaxArmor, game.getWindSpeed
+### Run 97 · run · 19:05:02
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 2.1% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getFrags, Player:getMaxArmor, Player:getDeaths, game.getWindSpeed, team.getName, Player:isAlive
+### Run 98 · run · 19:05:02
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getMaxArmor, game.getWindSpeed, team.getName, Player:getDeaths, Player:getFrags, Player:isAlive
+### Run 99 · run · 19:05:03
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 1.2% of quota
+- CPU client:Owner: peak 2% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getFrags, team.getName, Player:isAlive, Player:getDeaths, game.getWindSpeed, Player:getMaxArmor
+### Run 100 · run · 19:05:03
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:isAlive, Player:getFrags, game.getWindSpeed, team.getName, Player:getMaxArmor, Player:getDeaths
+### Run 101 · run · 19:05:04
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 1% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:isAlive, Player:getDeaths, Player:getFrags, Player:getMaxArmor, game.getWindSpeed, team.getName
+### Run 102 · run · 19:05:04
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: game.getWindSpeed, Player:getMaxArmor, team.getName, Player:isAlive, Player:getFrags, Player:getDeaths
+### Run 103 · run · 19:05:05
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 1% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getMaxArmor, Player:getDeaths, Player:getFrags, Player:isAlive, team.getName, game.getWindSpeed
+### Run 104 · run · 19:05:05
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.7% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: game.getWindSpeed, Player:getFrags, Player:getMaxArmor, Player:isAlive, Player:getDeaths, team.getName
+### Run 105 · run · 19:05:05
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 1.2% of quota
+- CPU client:Owner: peak 2% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getMaxArmor, team.getName, Player:isAlive, game.getWindSpeed, Player:getDeaths, Player:getFrags
+### Run 106 · run · 19:05:06
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.8% of quota
+- CPU client:Owner: peak 0.8% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getDeaths, team.getName, game.getWindSpeed, Player:isAlive, Player:getFrags, Player:getMaxArmor
+### Run 107 · run · 19:05:06
+`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
+- expect fail: `warnings 1 > 0`
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 1% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:isAlive, team.getName, game.getWindSpeed, Player:getDeaths, Player:getFrags, Player:getMaxArmor
+### Run 108 · run · 19:05:07
+`sfsim.py run Ult_menu01.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+- RESULT **PASS** · errors 0 · warnings 0 · expect PASS
+- CPU server: peak 0.7% of quota
+- CPU client:Owner: peak 0.8% of quota
+- CPU client:Player2: peak 0% of quota
+- not simulated: Player:getDeaths, Player:isAlive, Player:getFrags, Player:getMaxArmor, team.getName, game.getWindSpeed
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

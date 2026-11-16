@@ -1,0 +1,57 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "players": 3,
+ "duration": 10,
+ "events": [
+  {
+   "t": 5,
+   "chat": "/talon"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "print_contains": [
+   "server refused seating"
+  ],
+  "asserts": [
+   "G.TALON.S.pos ~= nil"
+  ]
+ }
+}

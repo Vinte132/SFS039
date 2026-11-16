@@ -36,7 +36,6 @@
    ]
   }
  ],
- "prop_protection_owneraccess": true,
  "players": 3,
  "duration": 14,
  "events": [
@@ -56,16 +55,17 @@
   }
  ],
  "probes": {
-  "d2": "(players[2].pos - chip.pos):getLength()",
-  "d3": "(players[3].pos - chip.pos):getLength()"
+  "d2": "(players[2].pos - chip.pos):getLength()"
  },
  "expect": {
   "max_errors": 0,
   "max_warnings": 0,
+  "print_contains": [
+   "could not set"
+  ],
   "asserts": [
-   "(players[2].pos - chip.pos):getLength() < 800",
-   "(players[3].pos - chip.pos):getLength() < 800"
+   "(players[2].pos - chip.pos):getLength() > 800",
+   "(players[3].pos - chip.pos):getLength() > 800"
   ]
- },
- "prop_protection": false
+ }
 }

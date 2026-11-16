@@ -32,7 +32,7 @@ TALON = { SITE = SITE }                                        -- global: lets t
 -- room-local -> world
 local function toWorld(o, x, y, z) return Vector(o.x + x, o.y + y, o.z + z) end
 
-local NOTES = { "Owner only", "Lounge not ready yet" }
+local NOTES = { "Owner only", "Lounge not ready yet", "Press E on the hatch under the mech, then E on the chair", "Owner is closing Talon: E on the red door", "Lounge empty, safe to remove" }
 
 -- ============================================================================
 -- SERVER
@@ -402,8 +402,9 @@ if SERVER then
         pcall(function() net.start("tl_enter") net.send(OWNER) end)
         local ok, err = pcall(OWNER.enterVehicle, OWNER, P.chair)
         if not ok then
-            print("[talon] could not seat you (" .. tostring(type(err) == "table" and err.message or err) .. "); use the hatch under the hull")
+            print("[talon] the server refused seating (" .. tostring(type(err) == "table" and err.message or err) .. "): press E on the hatch under the mech, then E on the chair")
             PEND[OWNER] = nil
+            note(OWNER, 3)
         end
     end
     local function leaveAll(ply)
@@ -411,10 +412,61 @@ if SERVER then
         if alive(P.chair) then local okd, d = pcall(P.chair.getDriver, P.chair) if okd and d == ply then pcall(P.chair.ejectDriver, P.chair) end end
         if alive(P.exit) then pcall(ply.enterVehicle, ply, P.exit) end
     end
+    -- players inside (not the owner), for the warning and /talon park
+    local function insideList()
+        local l = {}
+        for _, ply in ipairs(find.allPlayers()) do if ply ~= OWNER and inRoom(ply) then l[#l + 1] = ply end end
+        return l
+    end
+    local CNT = { n = -1 }
+    timer.create("tl_count", 1, 0, function()
+        if not SITE.o then return end
+        local n = #insideList()
+        if n == CNT.n then return end
+        CNT.n = n
+        if alive(OWNER) then
+            pcall(function() net.start("tl_cnt") net.writeUInt(mmin(n, 63), 6) net.send(OWNER) end)
+            if n > 0 then print("[talon] " .. n .. " player(s) inside - /talon park before removing") end
+        end
+    end)
+    -- /talon park: ask everyone inside to leave through the door, one per step; the engine's E on the door does the move
+    -- (a chip cannot seat or move other players unless the server allows it, so a refused seat falls back to a toast)
+    local PARK = { q = nil, t = 0 }
+    TALON.PARK = PARK
+    local function parkStep()
+        local ply = table.remove(PARK.q, 1)
+        if alive(ply) and inRoom(ply) then
+            if alive(P.chair) then local okd, d = pcall(P.chair.getDriver, P.chair) if okd and d == ply then pcall(P.chair.ejectDriver, P.chair) end end
+            local ok = alive(P.exit) and pcall(ply.enterVehicle, ply, P.exit)
+            if not ok then note(ply, 4) end
+        end
+        if #PARK.q == 0 then
+            PARK.q = nil
+            timer.remove("tl_park")
+            TALON.parkDone = now()
+            timer.create("tl_parkwait", 1, 0, function()
+                if now() - TALON.parkDone > 90 then timer.remove("tl_parkwait") return end
+                if #insideList() == 0 then
+                    timer.remove("tl_parkwait")
+                    TALON.parkEmpty = true
+                    note(OWNER, 5)
+                    print("[talon] Lounge empty, safe to remove")
+                end
+            end)
+        end
+    end
+    local function park()
+        PARK.q = insideList()
+        TALON.parkEmpty = false
+        timer.remove("tl_parkwait")
+        if #PARK.q == 0 then TALON.parkEmpty = true note(OWNER, 5) print("[talon] Lounge empty, safe to remove") PARK.q = nil return end
+        timer.create("tl_park", 0.05, 0, function() local ok, err = pcall(parkStep) if not ok then print("[talon] park error: " .. tostring(err)) PARK.q = nil timer.remove("tl_park") end end)
+    end
     hook.add("PlayerSay", "tl_chat", function(ply, text)
         if ply ~= OWNER then return end
         local cmd = string.lower(string.trim(text))
-        if cmd == "/talon" or cmd == "!talon" then enterChair() return ""
+        if cmd == "/talon park" or cmd == "!talon park" then park() return ""
+        elseif cmd == "/talon" or cmd == "!talon" then enterChair() return ""
         elseif cmd == "/talon out" or cmd == "!talon out" then leaveAll(ply) return "" end
     end)
 
@@ -619,6 +671,8 @@ end)
 net.receive("tl_drive", function() DRIVE = net.readBool() if DRIVE then CAM.init = false end end)
 net.receive("tl_note", function() NOTE.text, NOTE.t = NOTES[net.readUInt(3)], timer.curtime() end)
 net.receive("tl_enter", function() LOUNGE.wantReady = true end)
+local INSIDE_N = 0
+net.receive("tl_cnt", function() INSIDE_N = net.readUInt(6) end)
 
 -- a client that has not got the base yet asks again (entities may not be networked at first)
 local needT = 0
@@ -1057,6 +1111,11 @@ hook.add("drawhud", "tl_hud", function()
         render.setRGBA(255, 120, 110, 255)
         if HF.mid then render.setFont(HF.mid) end
         render.drawSimpleText(sw / 2, sh * 0.2 + 20, NOTE.text, 1, 1)
+    end
+    if IS_OWNER and INSIDE_N > 0 then
+        render.setRGBA(255, 190, 90, 230)
+        if HF.mid then render.setFont(HF.mid) end
+        render.drawSimpleText(sw / 2, 60, INSIDE_N .. " player(s) inside - /talon park before removing", 1, 1)
     end
     if INSIDE and not DRIVE then
         render.setRGBA(255, 255, 255, 170)

@@ -7,4 +7,4 @@
 | fuzz_out/ | fuzz output (not committed); the two scenario-side errors and the load-flaky CPU fail are explained in the report |
 
 Seat moves (ferry) cannot be simulated by sfsim (players do not follow seats): enter_exit asserts the ferry destination from the chip log and that the player was ejected.
-remove.json sets prop_protection false: with the default entity protection a chip may not move other players (setPos is refused), so ejectOnRemove only works on servers that allow it.
+All scores use sfsim's default protection (on, owneraccess off), like the public server. The owner sits by the engine's E on the chair (lua enterVehicle, unchecked); talon_cmd.json checks that /talon fails softly. remove.json documents that other players are NOT moved on removal (setPos refused): use /talon park first (park.json).

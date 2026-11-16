@@ -1,0 +1,96 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2650,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "P2",
+   "pos": [
+    -2600,
+    -13250,
+    -263.7
+   ]
+  },
+  {
+   "name": "P3",
+   "pos": [
+    -2640,
+    -13230,
+    -263.7
+   ]
+  }
+ ],
+ "players": 3,
+ "duration": 20,
+ "events": [
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[2]:setPos(TALON.SITE.o + Vector(-200, 60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 6,
+   "lua": "find.allPlayers()[3]:setPos(TALON.SITE.o + Vector(-200, -60, 36))",
+   "realm": "server"
+  },
+  {
+   "t": 8,
+   "chat": "/talon park"
+  },
+  {
+   "t": 10,
+   "lua": "find.allPlayers()[2]:enterVehicle(TALON.P.exit)",
+   "realm": "server"
+  },
+  {
+   "t": 11,
+   "lua": "find.allPlayers()[2]:setPos(TALON.LOG[#TALON.LOG].dest)",
+   "realm": "server"
+  },
+  {
+   "t": 12,
+   "lua": "find.allPlayers()[3]:enterVehicle(TALON.P.exit)",
+   "realm": "server"
+  },
+  {
+   "t": 13,
+   "lua": "find.allPlayers()[3]:setPos(TALON.LOG[#TALON.LOG].dest)",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "empty": "tostring(G.TALON.parkEmpty)",
+  "d2": "(players[2].pos - chip.pos):getLength()",
+  "d3": "(players[3].pos - chip.pos):getLength()"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "print_contains": [
+   "2 player(s) inside",
+   "Lounge empty, safe to remove"
+  ],
+  "asserts": [
+   "G.TALON.parkEmpty == true",
+   "#G.TALON.LOG == 2",
+   "(players[2].pos - chip.pos):getLength() < 800",
+   "(players[3].pos - chip.pos):getLength() < 800"
+  ]
+ }
+}

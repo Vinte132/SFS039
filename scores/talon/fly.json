@@ -40,7 +40,8 @@
  "events": [
   {
    "t": 5,
-   "chat": "/talon"
+   "lua": "find.allPlayers()[1]:enterVehicle(TALON.P.chair)",
+   "realm": "server"
   },
   {
    "t": 7,
@@ -76,6 +77,5 @@
    "maxv(track.z) - track.z[1] > 20",
    "(G.TALON.S.solid or 0) == 0"
   ]
- },
- "prop_protection_owneraccess": true
+ }
 }

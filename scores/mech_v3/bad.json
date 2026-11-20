@@ -1,0 +1,75 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "chip_ang": [
+  0,
+  150,
+  0
+ ],
+ "duration": 9,
+ "track": {
+  "x": "G.MECHX.S.pos.x",
+  "y": "G.MECHX.S.pos.y",
+  "yaw": "G.MECHX.S.yaw",
+  "sp": "G.MECHX.S.speed",
+  "gap": "G.MECHX.S.pos.z-G.MECHX.S.gnd",
+  "bob": "G.MECHX.S.bob",
+  "lx": "G.MECHX.S.footL.x",
+  "ly": "G.MECHX.S.footL.y",
+  "rx": "G.MECHX.S.footR.x",
+  "ry": "G.MECHX.S.footR.y",
+  "pl": "G.MECHX.S.plantL and 1 or 0",
+  "pr": "G.MECHX.S.plantR and 1 or 0"
+ },
+ "track_every": 0.05,
+ "events": [
+  {
+   "t": 2,
+   "lua": "if MECHX.seat then find.allPlayers()[1]:enterVehicle(MECHX.seat) end",
+   "realm": "server"
+  },
+  {
+   "t": 3,
+   "key": "W",
+   "dur": 5
+  },
+  {
+   "t": 4,
+   "lua": "TUNE.parts.hood.pos = 'x'; TUNE.cfg.walkSpeed = nil; TUNE.rev = TUNE.rev + 1",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "err": "tostring(G.TUNE.err)",
+  "dist": "math.sqrt((last(track.x)-track.x[1])^2+(last(track.y)-track.y[1])^2)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 40,
+  "asserts": [
+   "type(G.TUNE.err) == 'string' and #G.TUNE.err > 0",
+   "math.sqrt((last(track.x)-track.x[1])^2+(last(track.y)-track.y[1])^2) > 100"
+  ]
+ }
+}

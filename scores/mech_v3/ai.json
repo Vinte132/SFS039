@@ -1,0 +1,82 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "chip_ang": [
+  0,
+  150,
+  0
+ ],
+ "duration": 14,
+ "track": {
+  "x": "G.MECHX.S.pos.x",
+  "y": "G.MECHX.S.pos.y",
+  "yaw": "G.MECHX.S.yaw",
+  "sp": "G.MECHX.S.speed",
+  "gap": "G.MECHX.S.pos.z-G.MECHX.S.gnd",
+  "bob": "G.MECHX.S.bob",
+  "lx": "G.MECHX.S.footL.x",
+  "ly": "G.MECHX.S.footL.y",
+  "rx": "G.MECHX.S.footR.x",
+  "ry": "G.MECHX.S.footR.y",
+  "pl": "G.MECHX.S.plantL and 1 or 0",
+  "pr": "G.MECHX.S.plantR and 1 or 0"
+ },
+ "track_every": 0.05,
+ "events": [
+  {
+   "t": 3,
+   "lua": "TUNE.ai = {fwd=1, turn=0, untilT=timer.curtime()+3}",
+   "realm": "server"
+  },
+  {
+   "t": 7.9,
+   "lua": "MECHX.p7 = MECHX.S.pos; MECHX.sp7 = MECHX.S.speed",
+   "realm": "server"
+  },
+  {
+   "t": 8,
+   "lua": "if MECHX.seat then find.allPlayers()[1]:enterVehicle(MECHX.seat) end",
+   "realm": "server"
+  },
+  {
+   "t": 9,
+   "lua": "TUNE.ai = {fwd=1, turn=0, untilT=timer.curtime()+3}; MECHX.p9 = MECHX.S.pos",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "walked": "(G.MECHX.p7-Vector(track.x[1],track.y[1],G.MECHX.p7.z)):getLength()",
+  "sp7": "G.MECHX.sp7",
+  "seated_drift": "(G.MECHX.S.pos-G.MECHX.p9):getLength()"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 40,
+  "asserts": [
+   "(G.MECHX.p7-Vector(track.x[1],track.y[1],G.MECHX.p7.z)):getLength() > 100",
+   "math.abs(G.MECHX.sp7) < 1",
+   "(G.MECHX.S.pos-G.MECHX.p9):getLength() < 5"
+  ]
+ }
+}

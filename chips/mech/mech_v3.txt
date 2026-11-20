@@ -1,0 +1,402 @@
+--@name Simple Mech v3
+--@author v
+--@server
+-- mech_v2 made live-tunable. Sit (E), W/S walk, A/D turn. All numbers live in TUNE (see DEFAULTS below):
+-- cfg = gait/IK/body numbers (read every tick), parts = one hologram each, ai = scripted drive when nobody sits.
+-- An outside helper edits TUNE and bumps TUNE.rev; the chip then re-applies the parts over a few ticks.
+-- parts[name].scale[1] of thigh*/shin* is multiplied by cfg.thigh/shin over its default, so bone length follows cfg.
+
+local DEFAULTS = [==[
+{
+  "cfg": {
+    "walkSpeed":65,"turnSpeed":45,"accel":2.3,"stepLen":70,"stepHeight":14,"stepTime":0.4,"bobAmt":5,"swayAmt":4,
+    "thigh":40,"shin":40,"hipY":30,"ankle":8,"hipH":60,"hipZ":-26,"maxStep":40,"idleThr":6,"leanAmt":4,"footOut":0
+  },
+  "parts": {
+    "pelvis": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,0,-18],"ang":[0,0,0],"scale":[40,56,14],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "hipL": {"parent":"pelvis","model":"models/holograms/hq_sphere.mdl","pos":[0,30,-8],"ang":[0,0,0],"scale":[24,24,24],"color":[40,42,48,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "thighL": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,30,-46],"ang":[0,0,0],"scale":[40,18,20],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "kneeL": {"parent":"seat","model":"models/holograms/hq_sphere.mdl","pos":[0,30,-66],"ang":[0,0,0],"scale":[20,20,20],"color":[40,42,48,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "shinL": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,30,-86],"ang":[0,0,0],"scale":[40,12,12],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "footL": {"parent":"world","model":"models/holograms/cube.mdl","pos":[0,0,0],"ang":[0,0,0],"scale":[36,26,6],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "hipR": {"parent":"pelvis","model":"models/holograms/hq_sphere.mdl","pos":[0,-30,-8],"ang":[0,0,0],"scale":[24,24,24],"color":[40,42,48,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "thighR": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,-30,-46],"ang":[0,0,0],"scale":[40,18,20],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "kneeR": {"parent":"seat","model":"models/holograms/hq_sphere.mdl","pos":[0,-30,-66],"ang":[0,0,0],"scale":[20,20,20],"color":[40,42,48,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "shinR": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,-30,-86],"ang":[0,0,0],"scale":[40,12,12],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "footR": {"parent":"world","model":"models/holograms/cube.mdl","pos":[0,0,0],"ang":[0,0,0],"scale":[36,26,6],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "cabin": {"parent":"seat","model":"models/holograms/cube.mdl","pos":[0,0,0],"ang":[0,0,0],"scale":[1,1,1],"color":[255,255,255,0],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "floor": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-2,0,-9],"ang":[0,0,0],"scale":[54,52,4],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "back": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-26,0,24],"ang":[0,0,0],"scale":[4,48,66],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "sideL": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-2,25,4],"ang":[0,0,0],"scale":[44,4,26],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "sideR": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-2,-25,4],"ang":[0,0,0],"scale":[44,4,26],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "hood": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[28,0,-2],"ang":[0,0,0],"scale":[14,46,14],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "glass": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[22,0,18],"ang":[-35,0,0],"scale":[3,44,38],"color":[150,200,230,90],"mat":"models/debug/debugwhite","hide":false},
+    "eye": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[36,0,0],"ang":[0,0,0],"scale":[3,14,6],"color":[255,60,30,255],"mat":"models/debug/debugwhite","hide":false},
+    "armL": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-4,36,4],"ang":[0,0,0],"scale":[14,10,22],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "podL": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[16,36,-2],"ang":[0,0,0],"scale":[34,14,14],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "armR": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[-4,-36,4],"ang":[0,0,0],"scale":[14,10,22],"color":[62,64,72,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false},
+    "podR": {"parent":"cabin","model":"models/holograms/cube.mdl","pos":[16,-36,-2],"ang":[0,0,0],"scale":[34,14,14],"color":[128,132,142,255],"mat":"phoenix_storms/metalfloor_2-3","hide":false}
+  }
+}
+]==]
+local ORDER = { "pelvis","hipL","thighL","kneeL","shinL","footL","hipR","thighR","kneeR","shinR","footR","cabin","floor","back","sideL","sideR","hood","glass","eye","armL","podL","armR","podR" }
+
+TUNE = json.decode(DEFAULTS)
+local DEF = json.decode(DEFAULTS)
+TUNE.rev, TUNE.err, TUNE.hash = 0, "", "0:0"
+TUNE.ai = { fwd = 0, turn = 0, untilT = 0 }
+
+-- one cfg number; a missing or non-number value falls back to the shipped default
+local function CF(k)
+    local v = TUNE.cfg and TUNE.cfg[k]
+    if type(v) == "number" then return v end
+    return DEF.cfg[k]
+end
+
+local CHIP = chip()
+local SEAT_MODEL = "models/nova/airboat_seat.mdl"
+local IK = IN_KEY
+local function noFilter() return false end            -- trace filter: world only
+
+MECHX = { seat = nil, P = {}, S = { pos = Vector(), yaw = 0, speed = 0, holos = 0, gnd = 0, bob = 0,
+    footL = Vector(), footR = Vector(), plantL = true, plantR = true, over = 0, rev = nil } }
+local S = MECHX.S
+local P = MECHX.P                                     -- holograms by name
+local PB = {}                                         -- last applied model / parent / base local pos+ang by name
+local F = {}                                          -- feet state (1 = left, 2 = right)
+local turnRate, pulse, sway, lean, roll = 0, 0, 0, 0, 0
+local built, tickN, gTarget, dirty, blocked = false, 0, 0, true, false
+local applying = nil
+
+local rad, deg, sin, cos, sqrt, atan2, acos = math.rad, math.deg, math.sin, math.cos, math.sqrt, math.atan2, math.acos
+local function angDiff(a, b) return (a - b + 180) % 360 - 180 end
+local function Hs() return CF("hipH") - CF("hipZ") end   -- seat height above ground
+
+local function groundAt(p)
+    local tr = trace.line(p + Vector(0, 0, 150), p - Vector(0, 0, 600), noFilter, MASK.SOLID)
+    if tr.Hit then return tr.HitPos.z end
+    return nil
+end
+
+-- ---- parts: validated read of TUNE.parts[name], create, apply ----
+local function nums(t, n, label)
+    if type(t) ~= "table" then error(label .. " must be a table of numbers", 0) end
+    for i = 1, n do
+        if type(t[i]) ~= "number" then error(label .. "[" .. i .. "] must be a number", 0) end
+    end
+end
+
+local function readPart(name)
+    local d = TUNE.parts and TUNE.parts[name]
+    if type(d) ~= "table" then error(name .. ": part missing", 0) end
+    nums(d.pos, 3, name .. ".pos")
+    nums(d.ang, 3, name .. ".ang")
+    nums(d.scale, 3, name .. ".scale")
+    nums(d.color, 3, name .. ".color")
+    if type(d.model) ~= "string" then error(name .. ".model must be a string", 0) end
+    if type(d.mat) ~= "string" then error(name .. ".mat must be a string", 0) end
+    if type(d.parent) ~= "string" then error(name .. ".parent must be a string", 0) end
+    return d
+end
+
+local function parentOf(p)
+    if p == "seat" then return MECHX.seat end
+    if p == "world" then return nil end
+    return P[p]
+end
+
+local function applyPart(name, d)
+    local h, pb = P[name], PB[name]
+    if d.model ~= pb.model then h:setModel(d.model); pb.model = d.model end
+    local k = 1
+    if name:sub(1, 5) == "thigh" then k = CF("thigh") / DEF.cfg.thigh
+    elseif name:sub(1, 4) == "shin" then k = CF("shin") / DEF.cfg.shin end
+    h:setScale(Vector(d.scale[1] * k / 12, d.scale[2] / 12, d.scale[3] / 12))
+    pb.pos = Vector(d.pos[1], d.pos[2], d.pos[3])
+    pb.ang = Angle(d.ang[1], d.ang[2], d.ang[3])
+    if pb.parent ~= "world" then
+        h:setLocalPos(pb.pos)
+        h:setLocalAngles(pb.ang)
+    end
+    local a = d.hide and 0 or (type(d.color[4]) == "number" and d.color[4] or 255)
+    h:setColor(Color(d.color[1], d.color[2], d.color[3], a))
+    h:setMaterial(d.mat)
+    h:setRenderMode(a < 255 and RENDERMODE.TRANSALPHA or RENDERMODE.NORMAL)
+end
+
+local function makePart(name)
+    local d = readPart(name)
+    local par = parentOf(d.parent)
+    local base = par or CHIP
+    local h = hologram.create(base:getPos(), base:getAngles(), d.model, Vector(1 / 12, 1 / 12, 1 / 12))
+    if par then h:setParent(par) end
+    P[name] = h
+    PB[name] = { model = d.model, parent = d.parent }
+    S.holos = S.holos + 1
+    applyPart(name, d)
+    if cpuUsed() > 0.0003 then coroutine.yield() end   -- build in slices to stay under quota
+end
+
+local function build()
+    S.rev = TUNE.rev
+    for _, name in ipairs(ORDER) do makePart(name) end
+end
+
+local function setErr(e) TUNE.err = tostring(type(e) == "table" and e.message or e) end
+
+-- re-apply parts after TUNE.rev changed: a few parts per tick while CPU allows
+local function applyStep()
+    local rv = TUNE.rev
+    if not applying or applying.rev ~= rv then
+        if S.rev == rv then applying = nil return end
+        applying = { rev = rv, i = 1, n = 0 }
+        TUNE.err = ""
+    end
+    local a = applying
+    repeat
+        local name = ORDER[a.i]
+        local ok, e = pcall(function() applyPart(name, readPart(name)) end)
+        if ok then a.n = a.n + 1 else setErr(e) end
+        a.i = a.i + 1
+    until a.i > #ORDER or cpuUsed() > 0.0003
+    if a.i > #ORDER then
+        S.rev = a.rev
+        TUNE.hash = tostring(a.rev) .. ":" .. a.n
+        applying, dirty = nil, true
+    end
+end
+
+-- world position of foot i's rest spot for a body at (px,py) facing yaw
+local function rest(i, px, py, yaw)
+    local hy = CF("hipY") + CF("footOut")
+    local ly = i == 1 and hy or -hy
+    local r = rad(yaw)
+    return px - ly * sin(r), py + ly * cos(r)
+end
+
+local function setFoot(f, x, y, z)
+    f.x, f.y, f.z, f.moved = x, y, z, true
+    if f.i == 1 then S.footL = Vector(x, y, z) else S.footR = Vector(x, y, z) end
+end
+
+local function initState()
+    local base = CHIP:getPos() + CHIP:getForward() * 80
+    local g = groundAt(base) or CHIP:getPos().z
+    S.pos, S.yaw, S.gnd = Vector(base.x, base.y, g + Hs()), CHIP:getAngles().y, g
+    gTarget = g
+    for i = 1, 2 do
+        local x, y = rest(i, base.x, base.y, S.yaw)
+        F[i] = { i = i, plant = true, t = 0, yaw = S.yaw }
+        setFoot(F[i], x, y, groundAt(Vector(x, y, g)) or g)
+    end
+end
+initState()
+
+-- begin a swing of foot f toward where its rest spot will be when it lands
+local function startSwing(f, vx, vy, spd)
+    local T = CF("stepTime")
+    local px, py, yaw = S.pos.x, S.pos.y, S.yaw
+    local ex, ey = rest(f.i, px + vx * T, py + vy * T, yaw + turnRate * T)
+    local cx, cy = rest(f.i, px, py, yaw)
+    local lx, ly = (ex - cx) * 0.5, (ey - cy) * 0.5          -- lead: half the travel during the swing
+    local ll = sqrt(lx * lx + ly * ly)
+    local maxLead = CF("stepLen") * 0.5
+    if ll > maxLead then lx, ly = lx * maxLead / ll, ly * maxLead / ll end
+    f.sx, f.sy, f.sz, f.syaw = f.x, f.y, f.z, f.yaw
+    f.tx, f.ty = ex + lx, ey + ly
+    local g = groundAt(Vector(f.tx, f.ty, S.gnd + Hs() * 0.5)) or S.gnd
+    f.tz = math.max(S.gnd - 30, math.min(S.gnd + 30, g))   -- ledges: the foot hovers, the body follows
+    f.tyaw = yaw + turnRate * T
+    f.t, f.plant = 0, false
+end
+
+local function smooth(t) return t * t * (3 - 2 * t) end
+
+-- advance the gait: land finished swings, start new ones (one foot always planted)
+local function gait(dt, vx, vy, spd)
+    for i = 1, 2 do
+        local f = F[i]
+        if not f.plant then
+            f.t = f.t + dt / CF("stepTime")
+            if f.t >= 1 then
+                f.plant, f.yaw = true, f.tyaw
+                setFoot(f, f.tx, f.ty, f.tz)
+                pulse = 1
+            else
+                local s = smooth(f.t)
+                setFoot(f, f.sx + (f.tx - f.sx) * s, f.sy + (f.ty - f.sy) * s,
+                    f.sz + (f.tz - f.sz) * s + CF("stepHeight") * sin(f.t * math.pi))
+                f.yaw = f.syaw + angDiff(f.tyaw, f.syaw) * s
+            end
+        end
+    end
+    if not (F[1].plant and F[2].plant) then return end
+    local sf = math.min(1, math.abs(spd) / CF("walkSpeed"))
+    local trig = CF("idleThr") + (CF("stepLen") * 0.5 - CF("idleThr")) * sf
+    local best, bestErr = nil, trig
+    for i = 1, 2 do
+        local f = F[i]
+        local rx, ry = rest(i, S.pos.x, S.pos.y, S.yaw)
+        local dx, dy = f.x - rx, f.y - ry
+        local e = sqrt(dx * dx + dy * dy) + 0.25 * math.abs(angDiff(f.yaw, S.yaw))
+        if e > bestErr then best, bestErr = f, e end
+    end
+    if best then startSwing(best, vx, vy, spd) end
+end
+
+-- 2-bone IK in seat-local coordinates; returns knee xyz and the (possibly clamped) ankle xyz
+local function ik(hx, hy, hz, ax, ay, az)
+    local THIGH, SHIN = CF("thigh"), CF("shin")
+    local dx, dy, dz = ax - hx, ay - hy, az - hz
+    local len = sqrt(dx * dx + dy * dy + dz * dz)
+    local maxL, minL = THIGH + SHIN - 0.5, math.abs(THIGH - SHIN) + 1
+    if len > S.over then S.over = len end
+    local l = math.max(minL, math.min(maxL, len))
+    local ux, uy, uz = dx / len, dy / len, dz / len
+    if l ~= len then ax, ay, az = hx + ux * l, hy + uy * l, hz + uz * l end
+    local cosA = (THIGH * THIGH + l * l - SHIN * SHIN) / (2 * THIGH * l)
+    local a = acos(math.max(-1, math.min(1, cosA)))
+    -- knee bends forward: perpendicular component of the forward axis
+    local d = ux
+    local px, py, pz = 1 - d * ux, -d * uy, -d * uz
+    local pl = sqrt(px * px + py * py + pz * pz)
+    if pl < 1e-3 then px, py, pz, pl = 0, 1, 0, 1 end
+    px, py, pz = px / pl, py / pl, pz / pl
+    local ca, sa = cos(a), sin(a)
+    return hx + (ux * ca + px * sa) * THIGH, hy + (uy * ca + py * sa) * THIGH,
+        hz + (uz * ca + pz * sa) * THIGH, ax, ay, az
+end
+
+-- put a box hologram (long axis x) between two local points
+local function bone(h, x1, y1, z1, x2, y2, z2)
+    local dx, dy, dz = x2 - x1, y2 - y1, z2 - z1
+    h:setLocalPos(Vector((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2))
+    h:setLocalAngles(Angle(-deg(atan2(dz, sqrt(dx * dx + dy * dy))), deg(atan2(dy, dx)), 0))
+end
+
+-- pose the whole body from the seat pose and the foot state
+local function pose()
+    local yaw = S.yaw
+    local r = rad(yaw)
+    local c, s = cos(r), sin(r)
+    S.over = 0
+    local HIPY, HIPZ, ANK = CF("hipY"), CF("hipZ"), CF("ankle")
+    for i = 1, 2 do
+        local f, n = F[i], i == 1 and "L" or "R"
+        local hy = (i == 1 and HIPY or -HIPY) + sway
+        local dx, dy = f.x - S.pos.x, f.y - S.pos.y
+        local ax, ay, az = dx * c + dy * s, -dx * s + dy * c, f.z + ANK - S.pos.z
+        local kx, ky, kz, bx, by, bz = ik(0, hy, HIPZ, ax, ay, az)
+        bone(P["thigh" .. n], 0, hy, HIPZ, kx, ky, kz)
+        P["knee" .. n]:setLocalPos(Vector(kx, ky, kz))
+        bone(P["shin" .. n], kx, ky, kz, bx, by, bz)
+        if f.moved then                               -- planted feet stay where they were put
+            local fy = rad(f.yaw)
+            P["foot" .. n]:setPos(Vector(f.x + 8 * cos(fy), f.y + 8 * sin(fy), f.z + 3))
+            P["foot" .. n]:setAngles(Angle(0, f.yaw, 0))
+            f.moved = false
+        end
+    end
+    local pp = PB.pelvis.pos
+    P.pelvis:setLocalPos(Vector(pp.x, pp.y + sway, pp.z))
+    local ca = PB.cabin.ang
+    P.cabin:setLocalAngles(Angle(lean + ca.p, ca.y, roll + ca.r))
+end
+
+local function spawn()
+    local pos = S.pos
+    local ok, seat = pcall(prop.createSeat, pos, Angle(0, CHIP:getAngles().y, 0), SEAT_MODEL, true)
+    if not ok or not seat then return false end
+    MECHX.seat = seat
+    return true
+end
+
+-- seat first, then the holograms in slices (a coroutine resumed every 50 ms)
+local builder
+timer.create("mech_spawn", 0.2, 0, function()
+    if not (prop.canSpawn() and spawn()) then return end
+    timer.remove("mech_spawn")
+    builder = coroutine.create(function() build() end)
+    timer.create("mech_build", 0.05, 0, function()
+        local ok, err = pcall(coroutine.resume, builder)
+        if not ok then print("[mech] build failed: " .. tostring(type(err) == "table" and err.message or err)) end
+        if coroutine.status(builder) == "dead" then
+            timer.remove("mech_build")
+            pose()
+            built = true
+        end
+    end)
+end)
+
+local function keys(drv)
+    local f = (drv:keyDown(IK.FORWARD) and 1 or 0) - (drv:keyDown(IK.BACK) and 1 or 0)
+    local t = (drv:keyDown(IK.MOVELEFT) and 1 or 0) - (drv:keyDown(IK.MOVERIGHT) and 1 or 0)
+    return f, t
+end
+
+hook.add("tick", "mech_tick", function()
+    local seat = MECHX.seat
+    if not (built and seat and seat:isValid()) then return end
+    applyStep()
+    local dt = math.min(timer.frametime(), 0.1)
+    local f, t = 0, 0
+    local drv = seat:getDriver()
+    if drv and drv:isValid() then f, t = keys(drv)
+    else
+        local ai = TUNE.ai                                -- scripted drive only while nobody sits
+        if type(ai) == "table" and type(ai.untilT) == "number" and timer.curtime() < ai.untilT then
+            f = math.max(-1, math.min(1, tonumber(ai.fwd) or 0))
+            t = math.max(-1, math.min(1, tonumber(ai.turn) or 0))
+        end
+    end
+
+    local k = 1 - math.exp(-CF("accel") * dt)
+    S.speed = S.speed + (f * CF("walkSpeed") - S.speed) * k
+    turnRate = turnRate + (t * CF("turnSpeed") - turnRate) * k
+    S.yaw = (S.yaw + turnRate * dt + 180) % 360 - 180
+
+    local fwd = Angle(0, S.yaw, 0):getForward()
+    local pos = S.pos
+    local step = S.speed * dt
+    if math.abs(step) > 0.01 then
+        tickN = tickN + 1
+        if tickN % 6 == 1 then                           -- wall/ledge check every 6th tick, ground every 12th
+            local dir = fwd * (step > 0 and 1 or -1)
+            local ahead = pos + dir * (math.abs(step) * 6 + 40)
+            local ga = groundAt(ahead)
+            -- a wall, a ledge or a step too tall for the legs stops the mech
+            blocked = trace.line(pos, ahead, noFilter, MASK.SOLID).Hit or not ga or math.abs(ga - S.gnd) > CF("maxStep")
+        elseif tickN % 12 == 4 then
+            gTarget = groundAt(pos) or gTarget
+        end
+        if blocked then S.speed = 0 else pos = pos + fwd * step end
+    else
+        blocked = false
+    end
+    local moving = math.abs(S.speed) > 0.05 or math.abs(turnRate) > 0.05
+
+    -- gait, pelvis bob / sway, cabin lean
+    local sp = S.speed
+    gait(dt, fwd.x * sp, fwd.y * sp, sp)
+    pulse = pulse * math.exp(-5 * dt)
+    local kb = 1 - math.exp(-14 * dt)
+    S.bob = S.bob + (-CF("bobAmt") * pulse - S.bob) * kb
+    local ks = 1 - math.exp(-6 * dt)
+    local swayT = ((F[1].plant and 1 or 0) - (F[2].plant and 1 or 0)) * CF("swayAmt")
+    sway = sway + (swayT - sway) * ks
+    local leanT = CF("leanAmt") * math.max(-1, math.min(1, (f * CF("walkSpeed") - sp) / CF("walkSpeed")))
+    lean = lean + (leanT - lean) * ks
+    roll = sway * 0.3
+
+    local active = moving or not (F[1].plant and F[2].plant) or pulse > 0.002 or math.abs(S.bob) > 0.01
+        or math.abs(sway) > 0.01 or math.abs(lean) > 0.01 or dirty
+    S.plantL, S.plantR = F[1].plant, F[2].plant
+    if active then
+        S.gnd = S.gnd + (gTarget - S.gnd) * math.min(1, 12 * dt)
+        S.pos = Vector(pos.x, pos.y, S.gnd + Hs() + S.bob)
+        seat:setPos(S.pos)
+        seat:setAngles(Angle(0, S.yaw, 0))
+        pose()
+        dirty = false
+    end
+end)

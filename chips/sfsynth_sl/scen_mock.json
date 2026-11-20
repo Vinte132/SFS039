@@ -1,0 +1,70 @@
+{
+ "duration": 4,
+ "players": 2,
+ "screen": false,
+ "events": [
+  {
+   "t": 0.3,
+   "chat": "!syn info"
+  },
+  {
+   "t": 0.5,
+   "chat": "!syn bell -5 0.9"
+  },
+  {
+   "t": 0.8,
+   "wire": {
+    "Patch": "kick"
+   }
+  },
+  {
+   "t": 0.9,
+   "wire": {
+    "Play": 1
+   }
+  },
+  {
+   "t": 1.0,
+   "wire": {
+    "Play": 0
+   }
+  },
+  {
+   "t": 1.1,
+   "chat": "!syn snare"
+  },
+  {
+   "t": 1.2,
+   "chat": "!syn pluck 12"
+  },
+  {
+   "t": 1.3,
+   "chat": "!syn tone 440"
+  },
+  {
+   "t": 1.4,
+   "chat": "!syn bogus"
+  },
+  {
+   "t": 3.6,
+   "chat": "!syn stop"
+  }
+ ],
+ "probes": {
+  "pool": "#CL.pool",
+  "sounds_created": "#CG.SFS_LOG"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 50,
+  "print_contains": [
+   "sine files: synth/sine_440.wav, synth/sine_880.wav, synth/sine_1760.wav | noise: synth/white_noise.wav",
+   "tone 440.0 Hz via synth/sine_440.wav at pitch 100.0",
+   "unknown patch 'bogus'"
+  ],
+  "asserts": [
+   "#CL.pool <= 18",
+   "#CL.pool >= 12"
+  ]
+ }
+}

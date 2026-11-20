@@ -1,0 +1,26 @@
+--@name sfsound demo
+--@author sfsound
+--@server
+--@include lib/sfsound.txt
+
+-- Example integration: any project only needs the two lines marked (1) and (2).
+local SFSound = require("lib/sfsound.txt")      -- (1) load the library once
+
+wire.adjustPorts({ Fire = "number" }, {})
+hook.add("input", "demo_fire", function(name, value)
+    if name == "Fire" and value ~= 0 then
+        SFSound.play("laser", { ent = chip(), vol = 0.9 })   -- (2) play a converted sound anywhere
+    end
+end)
+
+hook.add("playersay", "demo_chat", function(ply, text)
+    if ply ~= owner() then return end
+    local a = {}
+    for w in string.gmatch(text, "%S+") do a[#a + 1] = w end   -- simple pattern: SF caps regex complexity
+    if a[1] == "!snd" and a[2] then
+        SFSound.play(a[2], { semis = tonumber(a[3]) or 0 })
+        return ""
+    end
+end)
+
+print("[demo] sounds: " .. table.concat(SFSound.list(), ", "))

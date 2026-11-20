@@ -1,0 +1,191 @@
+-- SFSynth DSP core: pure Lua, no StarfallEx APIs, so it runs the same in the
+-- chip and in a plain LuaJIT test harness. Renders a patch to a 16-bit mono WAV string.
+-- Patch modes:
+--   "resynth": additive partials (freq/amp breakpoint envelopes) + band-passed noise bands
+--   "pcm":     the original sample, mu-law encoded and base64'd (needs a base64 decoder)
+local C = ... or {}
+
+local M = {}
+local sin, cos, floor, pi = math.sin, math.cos, math.floor, math.pi
+local schar, concat = string.char, table.concat
+local TAU = 2 * pi
+local BLOCK = 32          -- control-rate block (samples); must match the Python analyzer
+
+-- Breakpoint envelope {t1,v1,t2,v2,...} with a moving cursor (times only increase)
+local function envNew(bp) return { bp = bp, i = 1, n = #bp } end
+local function envVal(e, t)
+    local bp, i, n = e.bp, e.i, e.n
+    while i + 2 <= n - 1 and bp[i + 2] <= t do i = i + 2 end
+    e.i = i
+    if i >= n - 1 or t <= bp[i] then return bp[i + 1] end
+    local t0, t1 = bp[i], bp[i + 2]
+    return bp[i + 1] + (bp[i + 3] - bp[i + 1]) * (t - t0) / (t1 - t0)
+end
+
+-- RBJ band-pass (0 dB peak) coefficients, normalised by a0
+local function bpf(fc, q, sr)
+    local w0 = TAU * fc / sr
+    local alpha = sin(w0) / (2 * q)
+    local a0 = 1 + alpha
+    return alpha / a0, -alpha / a0, (-2 * cos(w0)) / a0, (1 - alpha) / a0
+end
+
+-- Renders "resynth" patches into a float array out[1..N]. yield() is called every few blocks.
+local function renderResynth(p, yield)
+    local sr = p.rate
+    local N = floor(p.len * sr + 0.5)
+    local out = {}
+    for i = 1, N do out[i] = 0 end
+
+    -- partials: phase accumulators, constant freq per block, linear amp ramp per block
+    local parts = p.partials or {}
+    for pi_ = 1, #parts do
+        local pt = parts[pi_]
+        local fe, ae = envNew(pt.f), envNew(pt.a)
+        local ph = pt.p or 0
+        local s = 0
+        local aPrev = envVal(ae, 0)
+        while s < N do
+            local t0 = s / sr
+            local nb = BLOCK
+            if s + nb > N then nb = N - s end
+            local f = envVal(fe, t0)
+            local aNext = envVal(ae, (s + BLOCK) / sr)
+            local inc = TAU * f / sr
+            if f >= sr * 0.5 then aPrev, aNext = 0, 0 end
+            local da = (aNext - aPrev) / BLOCK
+            local a = aPrev
+            if aPrev ~= 0 or aNext ~= 0 then
+                for k = s + 1, s + nb do
+                    out[k] = out[k] + a * sin(ph)
+                    ph = ph + inc
+                    a = a + da
+                end
+            else
+                ph = ph + inc * nb
+            end
+            if ph > 1e6 then ph = ph % TAU end
+            aPrev = aNext
+            s = s + nb
+            if s % 512 == 0 and yield then yield() end
+        end
+        if yield then yield() end
+    end
+
+    -- noise: one Park-Miller white source through cascaded band-passes
+    local bands = p.noise or {}
+    if #bands > 0 then
+        local nb_ = #bands
+        local B = {}
+        for b = 1, nb_ do
+            local bd = bands[b]
+            local fc = math.sqrt(bd.lo * bd.hi)
+            local q = fc / (bd.hi - bd.lo)
+            local b0, b2, a1, a2 = bpf(fc, q, sr)
+            B[b] = { env = envNew(bd.a), b0 = b0, b2 = b2, a1 = a1, a2 = a2,
+                     x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, w1 = 0, w2 = 0, aPrev = 0 }
+            B[b].aPrev = envVal(B[b].env, 0)
+        end
+        local seed = p.seed or 12345
+        local s = 0
+        while s < N do
+            local nb = BLOCK
+            if s + nb > N then nb = N - s end
+            -- generate this block of white noise once
+            local wn = {}
+            for k = 1, nb do
+                seed = (seed * 16807) % 2147483647
+                wn[k] = seed / 1073741823.5 - 1
+            end
+            for b = 1, nb_ do
+                local q = B[b]
+                local aNext = envVal(q.env, (s + BLOCK) / sr)
+                local a, da = q.aPrev, (aNext - q.aPrev) / BLOCK
+                local b0, b2, a1, a2 = q.b0, q.b2, q.a1, q.a2
+                local x1, x2, y1, y2, z1, z2, w1, w2 = q.x1, q.x2, q.y1, q.y2, q.z1, q.z2, q.w1, q.w2
+                for k = 1, nb do
+                    local x = wn[k]
+                    local y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+                    x2 = x1; x1 = x; y2 = y1; y1 = y
+                    local w = b0 * y + b2 * z2 - a1 * w1 - a2 * w2
+                    z2 = z1; z1 = y; w2 = w1; w1 = w
+                    local o = s + k
+                    out[o] = out[o] + a * w
+                    a = a + da
+                end
+                q.x1, q.x2, q.y1, q.y2, q.z1, q.z2, q.w1, q.w2 = x1, x2, y1, y2, z1, z2, w1, w2
+                q.aPrev = aNext
+            end
+            s = s + nb
+            if s % 256 == 0 and yield then yield() end
+        end
+    end
+    return out, N
+end
+
+-- mu-law byte -> float
+local MU = {}
+for b = 0, 255 do
+    local u = 255 - b
+    local sign = (u >= 128) and -1 or 1
+    u = u % 128
+    local exp = floor(u / 16)
+    local mant = u % 16
+    local mag = ((mant * 8 + 132) * 2 ^ exp) - 132
+    MU[b] = sign * mag / 32124
+end
+
+local function renderPCM(p, yield)
+    local dec = C.b64decode
+    if not dec then error("pcm patch needs a base64 decoder") end
+    local raw = dec(p.pcm)
+    local N = #raw
+    local out = {}
+    local byte = string.byte
+    for i = 1, N do
+        out[i] = MU[byte(raw, i)]
+        if i % 4096 == 0 and yield then yield() end
+    end
+    return out, N
+end
+
+-- Float array -> 16-bit mono WAV string
+function M.toWav(out, N, sr, gain, yield)
+    gain = gain or 1
+    local parts = {}
+    local chunk = {}
+    local cn = 0
+    for i = 1, N do
+        local v = floor(out[i] * gain * 32767 + 0.5)
+        if v > 32767 then v = 32767 elseif v < -32768 then v = -32768 end
+        if v < 0 then v = v + 65536 end
+        cn = cn + 1
+        chunk[cn] = schar(v % 256, floor(v / 256))
+        if cn == 1024 then
+            parts[#parts + 1] = concat(chunk, "", 1, cn)
+            cn = 0
+            if yield then yield() end
+        end
+    end
+    if cn > 0 then parts[#parts + 1] = concat(chunk, "", 1, cn) end
+    local data = concat(parts)
+    local function u32(n) return schar(n % 256, floor(n / 256) % 256, floor(n / 65536) % 256, floor(n / 16777216) % 256) end
+    local function u16(n) return schar(n % 256, floor(n / 256) % 256) end
+    return "RIFF" .. u32(36 + #data) .. "WAVE" .. "fmt " .. u32(16) .. u16(1) .. u16(1)
+        .. u32(sr) .. u32(sr * 2) .. u16(2) .. u16(16) .. "data" .. u32(#data) .. data
+end
+
+-- Render a patch to floats. Returns out, N.
+function M.render(p, yield)
+    if p.mode == "pcm" then return renderPCM(p, yield) end
+    return renderResynth(p, yield)
+end
+
+-- Render a patch straight to a WAV string.
+function M.renderWav(p, yield)
+    local out, N = M.render(p, yield)
+    return M.toWav(out, N, p.rate, p.gain or 1, yield)
+end
+
+M.BLOCK = BLOCK
+return M

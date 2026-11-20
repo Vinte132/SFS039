@@ -1,0 +1,46 @@
+{
+ "duration": 3,
+ "players": 2,
+ "screen": false,
+ "events": [
+  {
+   "t": 0.5,
+   "wire": {
+    "Fire": 1
+   }
+  },
+  {
+   "t": 0.6,
+   "wire": {
+    "Fire": 0
+   }
+  },
+  {
+   "t": 1.0,
+   "chat": "!snd bell -5"
+  },
+  {
+   "t": 1.5,
+   "chat": "!snd nothere"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "print_contains": [
+   "[demo] sounds: bell, laser",
+   "unknown patch 'nothere'"
+  ]
+ },
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ]
+}

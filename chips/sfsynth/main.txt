@@ -1,0 +1,225 @@
+--@name SFSynth
+--@author SFSynth
+--@shared
+--@include core.txt
+--@includedir patches
+
+-- SFSynth: plays patches made by sfsynth_analyze.py from your own samples.
+-- Each client renders every patch to a temp .wav once (cached), then plays it through bass at the chip.
+-- Trigger from chat (owner): !syn <patch> [semitones] [volume]   |   !syn list   |   !syn stop
+-- Or from wire: Play (rising edge), Patch (string), Semitones, Volume.
+
+local CFG = {
+    prefix    = "!syn",   -- chat command prefix (owner only)
+    volume    = 1.0,      -- master volume (0-1)
+    voices    = 2,        -- bass channels per patch, so quick retriggers overlap instead of cutting
+    fadeMin   = 300,      -- full volume within this distance (units)
+    fadeMax   = 2500,     -- inaudible beyond this distance
+    cpuFrac   = 0.4,      -- share of the client CPU quota the renderer may use per frame
+    sliceMs   = 2,        -- hard wall-clock cap per frame for rendering (ms), independent of CPU accounting
+    maxRate   = 20,       -- max triggers per second (server side)
+    hideChat  = true,     -- hide !syn commands from chat
+}
+
+-- Patch names come from the file names in patches/ (no patch code runs at startup;
+-- clients load each patch lazily inside the render coroutine)
+local PATCHES, ORDER = {}, {}   -- name -> script path
+for path in pairs(getScripts()) do
+    local n = string.match(path, "patches/([%w_]+)%.txt$")
+    if n then PATCHES[n] = path; ORDER[#ORDER + 1] = n end
+end
+table.sort(ORDER)
+
+if SERVER then
+    local lastTimes = {}
+
+    -- Broadcast a play event to every client (rate limited)
+    local function trigger(name, semis, vol)
+        if not PATCHES[name] then
+            print("[SFSynth] unknown patch '" .. tostring(name) .. "'. Try " .. CFG.prefix .. " list")
+            return
+        end
+        local now = timer.curtime()
+        while lastTimes[1] and now - lastTimes[1] > 1 do table.remove(lastTimes, 1) end
+        if #lastTimes >= CFG.maxRate then return end
+        lastTimes[#lastTimes + 1] = now
+        net.start("sfs_play")
+        net.writeString(name)
+        net.writeFloat(semis or 0)
+        net.writeFloat(vol or 1)
+        net.send()
+    end
+
+    local function stopAll()
+        net.start("sfs_stop")
+        net.send()
+    end
+
+    -- Wire control
+    wire.adjustPorts({ Play = "number", Patch = "string", Semitones = "number", Volume = "number" }, {})
+    local W = { Play = 0, Patch = ORDER[1] or "", Semitones = 0, Volume = 1 }
+    hook.add("input", "sfs_wire", function(name, value)
+        local prev = W[name]
+        W[name] = value
+        if name == "Play" and (value or 0) ~= 0 and (prev or 0) == 0 then
+            local vol = W.Volume
+            if vol == nil or vol == 0 then vol = 1 end
+            trigger(W.Patch, W.Semitones or 0, vol)
+        end
+    end)
+
+    -- Chat control (owner only)
+    hook.add("playersay", "sfs_chat", function(ply, text)
+        if ply ~= owner() then return end
+        local args = {}
+        for w in string.gmatch(text, "%S+") do args[#args + 1] = w end
+        if string.lower(args[1] or "") ~= CFG.prefix then return end
+        local cmd = args[2] and string.lower(args[2]) or "list"
+        if cmd == "list" then
+            print("[SFSynth] patches: " .. (#ORDER > 0 and table.concat(ORDER, ", ") or "(none in patches/)"))
+        elseif cmd == "stop" then
+            stopAll()
+        else
+            trigger(cmd, tonumber(args[3]) or 0, tonumber(args[4]) or 1)
+        end
+        if CFG.hideChat then return "" end
+    end)
+    return
+end
+
+-- ================================================================ client
+local core = require("core.txt", { b64decode = http.base64Decode })
+local me, own = player(), owner()
+local function say(msg) if me == own then print("[SFSynth] " .. msg) end end
+
+local voices = {}       -- name -> { list of Bass, next index }
+local status = {}       -- name -> "rendering" | "loading" | "ready" | "failed"
+local pending = {}      -- plays that arrived before a patch finished loading
+
+-- pcall: privilege names differ between StarfallEx versions; unknown names must not kill the chip
+pcall(setupPermissionRequest, { "file.writeTemp", "bass.loadFile" },
+    "SFSynth renders its sounds into temporary .wav files and plays them at the chip.", true)
+
+local function allowed()
+    local ok, a = pcall(hasPermission, "file.writeTemp")
+    local ok2, b = pcall(hasPermission, "bass.loadFile")
+    return (not ok or a) and (not ok2 or b)
+end
+
+-- Yield the render coroutine whenever this frame's CPU share is used up
+local sliceStart = 0
+local function cpuYield()
+    local lim = cpuMax() * CFG.cpuFrac
+    if cpuUsed() > lim or cpuAverage() > lim or timer.systime() - sliceStart > CFG.sliceMs / 1000 then
+        coroutine.yield()
+    end
+end
+
+local function playVoice(name, semis, vol)
+    local v = voices[name]
+    if not v or #v.list == 0 then
+        if status[name] ~= "failed" then pending[#pending + 1] = { name, semis, vol, timer.curtime() } end
+        return
+    end
+    local snd = v.list[v.nextI]
+    v.nextI = v.nextI % #v.list + 1
+    if not isValid(snd) then return end
+    snd:pause()
+    snd:setTime(0)
+    snd:setPitch(2 ^ ((semis or 0) / 12))
+    snd:setVolume(math.clamp((vol or 1) * CFG.volume, 0, 1))
+    snd:setPos(chip():getPos())
+    snd:play()
+end
+
+-- Load CFG.voices bass channels for one rendered file
+local function loadVoices(name, path)
+    voices[name] = { list = {}, nextI = 1 }
+    for i = 1, CFG.voices do
+        bass.loadFile(path, "3d noblock noplay", function(snd, errNum, errName)
+            if not snd then
+                status[name] = "failed"
+                say("bass could not load '" .. name .. "': " .. tostring(errName or errNum))
+                return
+            end
+            snd:setFade(CFG.fadeMin, CFG.fadeMax)
+            snd:setPos(chip():getPos())
+            table.insert(voices[name].list, snd)
+            status[name] = "ready"
+        end)
+    end
+end
+
+-- Render every patch once; reuse temp files whose content hash matches
+local function renderAll()
+    for _, name in ipairs(ORDER) do
+        local spath = PATCHES[name]
+        status[name] = "rendering"
+        local src = getScript(spath) or name
+        local fname = "sfsynth_" .. name .. "_" .. crc(src) .. ".wav"
+        local path = file.existsTemp(fname)
+        if not path then
+            local p = require(spath)
+            coroutine.yield()
+            local wav = core.renderWav(p, cpuYield)
+            while file.getWriteTempBurstBytes() < #wav do coroutine.yield() end
+            local ok, res = pcall(file.writeTemp, fname, wav)
+            if ok then path = res else
+                status[name] = "failed"
+                say("could not write temp file for '" .. name .. "': " .. tostring(res))
+            end
+        end
+        if path then
+            status[name] = "loading"
+            loadVoices(name, path)
+        end
+        coroutine.yield()
+    end
+    say("ready: " .. #ORDER .. " patch(es). " .. CFG.prefix .. " list")
+end
+
+local job
+hook.add("think", "sfs_think", function()
+    if not job then
+        if not allowed() then return end      -- waits until the viewer grants permissions
+        job = coroutine.create(renderAll)
+        say("rendering " .. #ORDER .. " patch(es)...")
+    end
+    if coroutine.status(job) ~= "dead" and cpuAverage() < cpuMax() * CFG.cpuFrac then
+        sliceStart = timer.systime()
+        coroutine.resume(job)
+    end
+    -- retry plays that arrived early
+    if #pending > 0 then
+        local q = pending
+        pending = {}
+        for _, e in ipairs(q) do
+            if status[e[1]] == "ready" then playVoice(e[1], e[2], e[3])
+            elseif status[e[1]] ~= "failed" and timer.curtime() - e[4] < 5 then pending[#pending + 1] = e end
+        end
+    end
+    -- keep the sound on the chip
+    local pos = chip():getPos()
+    for _, v in pairs(voices) do
+        for _, snd in ipairs(v.list) do
+            if isValid(snd) and snd:isPlaying() then snd:setPos(pos) end
+        end
+    end
+end)
+
+net.receive("sfs_play", function()
+    local name, semis, vol = net.readString(), net.readFloat(), net.readFloat()
+    playVoice(name, semis, vol)
+end)
+
+net.receive("sfs_stop", function()
+    for _, v in pairs(voices) do
+        for _, snd in ipairs(v.list) do if isValid(snd) then snd:pause() end end
+    end
+end)
+
+hook.add("removed", "sfs_cleanup", function()
+    for _, v in pairs(voices) do
+        for _, snd in ipairs(v.list) do if isValid(snd) then snd:stop() end end
+    end
+end)

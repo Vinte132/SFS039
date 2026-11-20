@@ -1,0 +1,313 @@
+--@name SFSynth SL
+--@author SFSynth
+--@shared
+--@includedir patches
+
+-- SFSynth (sound-library engine): recreates your samples using only GMod/HL2 stock synth sounds.
+-- Every patch is a set of sine partials + low-passed white-noise layers. Each one is a looping
+-- synth/*.wav driven with Sound:setPitch / Sound:setVolume fades, run on every client.
+-- Chat (owner):  !syn list | !syn <patch> [semitones] [volume] | !syn stop | !syn tone <hz> | !syn info
+-- Wire inputs:   Patch (string), Semitones, Volume, Play (fires on 0 -> nonzero)
+
+
+-- TEST MOCK (not shipped): realistic sound library that logs every pitch/volume command
+if CLIENT then
+    SFS_LOG = {}
+    local made, nid = 0, 0
+    local S = {}
+    S.__index = S
+    function S:play() end
+    function S:stop() end
+    function S:isValid() return true end
+    function S:destroy() made = made - 1 end
+    function S:setSoundLevel() end
+    function S:setPitch(p, f) SFS_LOG[#SFS_LOG + 1] = string.format("%.5f %d P %.5f %.5f %s", timer.realtime(), self.id, p, f or 0, self.path) end
+    function S:setVolume(v, f) SFS_LOG[#SFS_LOG + 1] = string.format("%.5f %d V %.5f %.5f %s", timer.realtime(), self.id, v, f or 0, self.path) end
+    sound = {
+        exists = function() return true end,
+        canCreate = function() return made < 20 end,
+        soundsLeft = function() return 20 - made end,
+        create = function(ent, path) made = made + 1; nid = nid + 1; return setmetatable({ id = nid, path = path }, S) end,
+    }
+end
+local CFG = {
+    prefix     = "!syn",
+    volume     = 1.0,     -- master volume (0-1)
+    maxSounds  = 18,      -- voices this chip may create per client (StarfallEx default limit is 20)
+    soundLevel = 80,      -- dB; higher = audible from further away
+    tuneCents  = 0,       -- global tuning trim if the stock files are off-pitch on your install
+    maxRate    = 20,      -- triggers per second (server side)
+    hideChat   = true,
+    lead       = 0.25,    -- fire envelope points this many frames early (cancels average frame lag)
+    -- sine sources: {path, frequency at pitch 100}. Missing files are skipped at startup.
+    sines = {
+        { "synth/sine_440.wav", 440 },
+        { "synth/sine_880.wav", 880 },
+        { "synth/sine_1760.wav", 1760 },
+        { "synth/sine.wav", 440 },
+    },
+    -- white noise source and its sample rate (pitch 100 = full band up to rate/2)
+    noise = { "synth/white_noise.wav", 44100 },
+}
+
+-- Patch names = file names in patches/ (no patch code runs at startup)
+local PATCHES, ORDER = {}, {}
+for path in pairs(getScripts()) do
+    local n = string.match(path, "patches/([%w_]+)%.txt$")
+    if n then PATCHES[n] = path; ORDER[#ORDER + 1] = n end
+end
+table.sort(ORDER)
+
+if SERVER then
+    local recent = {}
+
+    -- Send one event to every client: kind 1 = play patch, 2 = stop, 3 = test tone, 4 = info
+    local function send(kind, name, a, b)
+        local now = timer.curtime()
+        while recent[1] and now - recent[1] > 1 do table.remove(recent, 1) end
+        if #recent >= CFG.maxRate then return end
+        recent[#recent + 1] = now
+        net.start("sfs")
+        net.writeUInt(kind, 4)
+        net.writeString(name or "")
+        net.writeFloat(a or 0)
+        net.writeFloat(b or 1)
+        net.send()
+    end
+
+    local function play(name, semis, vol)
+        if not PATCHES[name] then
+            print("[SFSynth] unknown patch '" .. tostring(name) .. "'. Try " .. CFG.prefix .. " list")
+            return
+        end
+        send(1, name, semis, vol)
+    end
+
+    wire.adjustPorts({ Play = "number", Patch = "string", Semitones = "number", Volume = "number" }, {})
+    local W = { Play = 0, Patch = ORDER[1] or "", Semitones = 0, Volume = 1 }
+    hook.add("input", "sfs_wire", function(name, value)
+        local prev = W[name]
+        W[name] = value
+        if name == "Play" and (value or 0) ~= 0 and (prev or 0) == 0 then
+            local vol = W.Volume
+            if vol == nil or vol == 0 then vol = 1 end
+            play(W.Patch, W.Semitones or 0, vol)
+        end
+    end)
+
+    hook.add("playersay", "sfs_chat", function(ply, text)
+        if ply ~= owner() then return end
+        local a = {}
+        for w in string.gmatch(text, "%S+") do a[#a + 1] = w end
+        if string.lower(a[1] or "") ~= CFG.prefix then return end
+        local cmd = string.lower(a[2] or "list")
+        if cmd == "list" then
+            print("[SFSynth] patches: " .. (#ORDER > 0 and table.concat(ORDER, ", ") or "(none in patches/)"))
+        elseif cmd == "stop" then
+            send(2)
+        elseif cmd == "tone" then
+            send(3, "", tonumber(a[3]) or 440, tonumber(a[4]) or 0.8)
+        elseif cmd == "info" then
+            send(4)
+        else
+            play(cmd, tonumber(a[3]) or 0, tonumber(a[4]) or 1)
+        end
+        if CFG.hideChat then return "" end
+    end)
+    return
+end
+
+-- ================================================================ client
+local me, own = player(), owner()
+local function say(msg) if me == own then print("[SFSynth] " .. msg) end end
+local clock = timer.realtime
+
+-- Which stock files exist on this install (sorted by base frequency)
+local SINES = {}
+for _, s in ipairs(CFG.sines) do
+    local ok, ex = pcall(sound.exists, s[1])
+    if (not ok or ex) and not SINES[s[2]] then
+        SINES[s[2]] = true
+        SINES[#SINES + 1] = { path = s[1], base = s[2] }
+    end
+end
+table.sort(SINES, function(x, y) return x.base < y.base end)
+local okN, exN = pcall(sound.exists, CFG.noise[1])
+local HAS_NOISE = (not okN) or exN
+
+-- Lowest base frequency that keeps pitch <= 255 (finest pitch steps); nil if no sine file at all
+local function pickSine(fmax)
+    for _, s in ipairs(SINES) do
+        if fmax / s.base * 100 <= 255 then return s end
+    end
+    return SINES[#SINES]
+end
+
+-- ---------------------------------------------------------------- voice pool
+-- voice = { snd, path, busy, pts, stride, k, t0, conv, gain, owner }
+local pool = {}
+
+local function makeSound(path, replacing)
+    if not sound.canCreate() or sound.soundsLeft() <= 0 then return nil end
+    if not replacing and #pool >= CFG.maxSounds then return nil end
+    local ok, snd = pcall(sound.create, chip(), path)
+    if not ok or not snd then
+        say("could not create sound " .. path .. ": " .. tostring(snd))
+        return nil
+    end
+    snd:setSoundLevel(CFG.soundLevel)
+    snd:play()
+    snd:setVolume(0, 0)
+    return snd
+end
+
+-- Get a voice playing `path`: reuse an idle one, create one, else recycle the oldest voice
+-- (idle first, then the longest-playing busy voice of another patch: newest trigger wins)
+local function getVoice(path, tag)
+    local victim
+    for _, v in ipairs(pool) do
+        if not v.busy then
+            if v.path == path then return v end
+            if not victim or victim.busy or v.idleSince < victim.idleSince then victim = v end
+        end
+    end
+    local snd = makeSound(path)
+    if snd then
+        local v = { snd = snd, path = path, busy = false, idleSince = 0 }
+        pool[#pool + 1] = v
+        return v
+    end
+    if not victim then
+        for _, v in ipairs(pool) do
+            if v.tag ~= tag and (not victim or v.t0 < victim.t0) then victim = v end
+        end
+        if not victim then return nil end
+        victim.busy = false
+        if victim.path == path then return victim end
+    end
+    victim.snd:destroy()
+    snd = makeSound(path, true)
+    if snd then victim.snd, victim.path = snd, path; return victim end
+    for i, v in ipairs(pool) do if v == victim then table.remove(pool, i) break end end
+    return nil
+end
+
+local function release(v)
+    if v.busy then
+        v.busy = false
+        v.idleSince = clock()
+        if isValid(v.snd) then v.snd:setVolume(0, 0.03) end
+    end
+end
+
+-- Apply point k of a voice: pitch/volume ramp to it over `fade` seconds
+local function applyPoint(v, k, fade)
+    local pts, st = v.pts, v.stride
+    local i = (k - 1) * st + 1
+    local pitch, amp
+    if st == 3 then pitch, amp = v.conv * pts[i + 1], pts[i + 2]
+    else pitch, amp = v.conv, pts[i + 1] end
+    if pitch > 255 then amp, pitch = 0, 255 elseif pitch < 1 then amp, pitch = 0, 1 end
+    v.snd:setPitch(pitch, fade)
+    v.snd:setVolume(math.clamp(amp * v.gain, 0, 1), fade)
+end
+
+-- Start one voice. pts is flat {t,f,a,...} (stride 3) or {t,a,...} (stride 2, noise; conv = fixed pitch)
+local function startVoice(path, pts, stride, conv, gain, tag)
+    local v = getVoice(path, tag)
+    if not v then return false end
+    v.busy, v.pts, v.stride, v.conv, v.gain, v.tag = true, pts, stride, conv, gain, tag
+    v.n = math.floor(#pts / stride)
+    v.t0 = clock()
+    applyPoint(v, 1, 0)
+    v.k = 2
+    return true
+end
+
+-- ---------------------------------------------------------------- patches
+local loaded = {}
+local function getPatch(name)
+    if loaded[name] == nil then
+        local ok, p = pcall(require, PATCHES[name])
+        loaded[name] = (ok and type(p) == "table") and p or false
+        if not ok then say("patch '" .. name .. "' failed to load: " .. tostring(p)) end
+    end
+    return loaded[name] or nil
+end
+
+local function maxFreq(pts)
+    local m = 0
+    for i = 2, #pts, 3 do if pts[i] > m then m = pts[i] end end
+    return m
+end
+
+local function stopTag(tag)
+    for _, v in ipairs(pool) do if v.busy and v.tag == tag then release(v) end end
+end
+
+local function playPatch(p, tag, semis, vol)
+    stopTag(tag)                       -- retrigger restarts the same patch
+    local mul = 2 ^ (((semis or 0) * 100 + CFG.tuneCents) / 1200)
+    local gain = (vol or 1) * CFG.volume
+    local started, wanted = 0, 0
+    for _, pts in ipairs(p.voices or {}) do
+        wanted = wanted + 1
+        local s = pickSine(maxFreq(pts) * mul)
+        if s and startVoice(s.path, pts, 3, mul * 100 / s.base, gain, tag) then started = started + 1 end
+    end
+    if HAS_NOISE then
+        local half = CFG.noise[2] / 2
+        for _, nz in ipairs(p.noise or {}) do
+            wanted = wanted + 1
+            local conv = math.clamp(nz.cut * mul / half * 100, 1, 255)
+            if startVoice(CFG.noise[1], nz, 2, conv, gain, tag) then started = started + 1 end
+        end
+    end
+    if started < wanted then say(p.name .. ": played " .. started .. "/" .. wanted .. " voices (sound limit " .. CFG.maxSounds .. ")") end
+end
+
+local lastNow, frameDt = clock(), 1 / 60
+hook.add("think", "sfs_think", function()
+    local now = clock()
+    frameDt = frameDt * 0.9 + math.min(now - lastNow, 0.1) * 0.1   -- smoothed frame time
+    lastNow = now
+    for _, v in ipairs(pool) do
+        if v.busy then
+            local el = now - v.t0 + frameDt * CFG.lead
+            local pts, st, n = v.pts, v.stride, v.n
+            -- once point k-1 is reached, ramp toward point k
+            while v.k <= n and el >= pts[(v.k - 2) * st + 1] do
+                applyPoint(v, v.k, math.max(pts[(v.k - 1) * st + 1] - el, 0))
+                v.k = v.k + 1
+            end
+            if v.k > n and el >= pts[(n - 1) * st + 1] then release(v) end
+        end
+    end
+end)
+
+net.receive("sfs", function()
+    local kind, name, a, b = net.readUInt(4), net.readString(), net.readFloat(), net.readFloat()
+    if kind == 1 then
+        local p = getPatch(name)
+        if p then playPatch(p, name, a, b) end
+    elseif kind == 2 then
+        for _, v in ipairs(pool) do release(v) end
+    elseif kind == 3 then
+        local hz = a
+        playPatch({ name = "tone", voices = { { 0, hz, 0, 0.02, hz, 1, 1.5, hz, 1, 1.55, hz, 0 } } }, "__tone", 0, b)
+        local s = pickSine(hz)
+        if s then say(string.format("tone %.1f Hz via %s at pitch %.1f", hz, s.path, hz / s.base * 100)) end
+    elseif kind == 4 then
+        local names = {}
+        for _, s in ipairs(SINES) do names[#names + 1] = s.path end
+        say("sine files: " .. (#names > 0 and table.concat(names, ", ") or "NONE FOUND")
+            .. " | noise: " .. (HAS_NOISE and CFG.noise[1] or "missing")
+            .. " | voices " .. #pool .. "/" .. CFG.maxSounds .. ", sounds left " .. sound.soundsLeft())
+    end
+end)
+
+if #SINES == 0 then say("no synth sine files found; check CFG.sines") end
+
+hook.add("removed", "sfs_cleanup", function()
+    for _, v in ipairs(pool) do if isValid(v.snd) then v.snd:stop() end end
+end)

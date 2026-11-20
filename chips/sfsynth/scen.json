@@ -1,0 +1,70 @@
+{
+ "duration": 8,
+ "players": 2,
+ "screen": false,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!syn list"
+  },
+  {
+   "t": 6.0,
+   "chat": "!syn bell -12 0.8"
+  },
+  {
+   "t": 6.2,
+   "wire": {
+    "Patch": "kick",
+    "Volume": 1
+   }
+  },
+  {
+   "t": 6.3,
+   "wire": {
+    "Play": 1
+   }
+  },
+  {
+   "t": 6.4,
+   "wire": {
+    "Play": 0
+   }
+  },
+  {
+   "t": 6.5,
+   "chat": "!syn nosuchpatch"
+  },
+  {
+   "t": 7.0,
+   "chat": "!syn stop"
+  }
+ ],
+ "probes": {
+  "status_owner": "CL.status",
+  "pending": "#CL.pending"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 60,
+  "print_contains": [
+   "patches: bell, kick, kick_pcm, laser, pluck, snare",
+   "ready: 6 patch(es)",
+   "unknown patch 'nosuchpatch'"
+  ],
+  "asserts": [
+   "CL.status.bell == 'loading'",
+   "CL.status.kick_pcm == 'loading'",
+   "CL.status.snare == 'loading'"
+  ]
+ },
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ]
+}

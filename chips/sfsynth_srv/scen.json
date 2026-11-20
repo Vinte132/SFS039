@@ -1,0 +1,72 @@
+{
+ "duration": 5,
+ "players": 2,
+ "screen": false,
+ "events": [
+  {
+   "t": 0.3,
+   "chat": "!syn list"
+  },
+  {
+   "t": 0.5,
+   "chat": "!syn demo_hl2"
+  },
+  {
+   "t": 0.8,
+   "chat": "!syn bell -3"
+  },
+  {
+   "t": 1.0,
+   "wire": {
+    "Patch": "kick"
+   }
+  },
+  {
+   "t": 1.1,
+   "wire": {
+    "Play": 1
+   }
+  },
+  {
+   "t": 1.2,
+   "wire": {
+    "Play": 0
+   }
+  },
+  {
+   "t": 1.5,
+   "chat": "!syn tone 440"
+  },
+  {
+   "t": 1.7,
+   "chat": "!syn nope"
+  },
+  {
+   "t": 2.0,
+   "chat": "!syn info"
+  },
+  {
+   "t": 3.0,
+   "chat": "!syn stop"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "print_contains": [
+   "patches: bell, demo_hl2, kick, laser, pluck, snare",
+   "unknown patch 'nope'"
+  ]
+ },
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ]
+}

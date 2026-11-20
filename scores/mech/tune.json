@@ -1,0 +1,83 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "duration": 14,
+ "track": {
+  "x": "G.MECHX.S.pos.x",
+  "y": "G.MECHX.S.pos.y",
+  "z": "G.MECHX.S.pos.z",
+  "yaw": "G.MECHX.S.yaw",
+  "gap": "G.MECHX.S.pos.z-G.MECHX.S.gnd",
+  "hl": "G.MECHX.S.hipL",
+  "hr": "G.MECHX.S.hipR",
+  "prod": "-(G.MECHX.S.hipL*G.MECHX.S.hipR)",
+  "ahl": "math.abs(G.MECHX.S.hipL)",
+  "ahr": "math.abs(G.MECHX.S.hipR)"
+ },
+ "track_every": 0.1,
+ "events": [
+  {
+   "t": 2,
+   "lua": "if MECHX.seat then find.allPlayers()[1]:enterVehicle(MECHX.seat) end",
+   "realm": "server"
+  },
+  {
+   "t": 3,
+   "key": "W",
+   "dur": 3
+  },
+  {
+   "t": 6.5,
+   "key": "A",
+   "dur": 2
+  },
+  {
+   "t": 9,
+   "key": "W",
+   "dur": 2
+  },
+  {
+   "t": 11.5,
+   "lua": "find.allPlayers()[1]:exitVehicle()",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "holos": "G.MECHX.S.holos",
+  "dist": "math.sqrt((last(track.x)-track.x[1])^2+(last(track.y)-track.y[1])^2)",
+  "maxhip": "maxv(track.ahl)",
+  "cpu": "cpu"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 40,
+  "asserts": [
+   "G.MECHX.S.holos <= 12",
+   "math.sqrt((last(track.x)-track.x[1])^2+(last(track.y)-track.y[1])^2) > 300",
+   "maxv(track.ahl) > 10",
+   "math.max(math.abs(G.MECHX.S.hipL),math.abs(G.MECHX.S.hipR)) < 2"
+  ]
+ },
+ "score": "math.min(math.sqrt((last(track.x)-track.x[1])^2+(last(track.y)-track.y[1])^2),500)/500 + math.min(maxv(track.ahl),30)/30 + math.min(math.abs(maxv(track.yaw)-minv(track.yaw)),100)/100 - 0.01*cpu"
+}

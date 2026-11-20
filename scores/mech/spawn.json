@@ -1,0 +1,38 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "duration": 4,
+ "probes": {
+  "holos": "G.MECHX.S.holos",
+  "seat": "tostring(G.MECHX.seat)"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 40,
+  "asserts": [
+   "G.MECHX.S.holos > 0 and G.MECHX.S.holos <= 12",
+   "G.MECHX.seat ~= nil and G.MECHX.seat:isValid()"
+  ]
+ }
+}

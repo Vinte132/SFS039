@@ -1,0 +1,151 @@
+--@name Simple Mech
+--@author v
+--@server
+-- A very simple two-legged walker: holograms on a frozen seat. Sit (E), W/S walk, A/D turn.
+
+local CFG = {
+    walkSpeed = 280,   -- u/s at full W
+    turnSpeed = 60,    -- deg/s at full A/D
+    accel = 7,         -- speed response (1/s)
+    stride = 41,       -- hip swing (deg)
+    stepRate = 0.79,    -- walk cycles per 100 u
+}
+local H = 80           -- seat height above the ground (feet on the ground)
+local THIGH, SHIN = 28, 28
+
+local CHIP = chip()
+local SEAT_MODEL = "models/nova/airboat_seat.mdl"
+local CUBE = "models/holograms/cube.mdl"
+local IK = IN_KEY
+local function noFilter() return false end            -- trace filter: world only
+
+MECHX = { seat = nil, S = { pos = Vector(), yaw = 0, speed = 0, phase = 0, hipL = 0, hipR = 0, holos = 0, gnd = 0 } }
+local S = MECHX.S
+local P = { hipL = nil, hipR = nil, shinL = nil, shinR = nil }
+local turnRate = 0
+local built = false
+local tickN, gTarget, legsMoved = 0, 0, false
+
+local function groundAt(p)
+    local tr = trace.line(p + Vector(0, 0, 150), p - Vector(0, 0, 600), noFilter, MASK.SOLID)
+    if tr.Hit then return tr.HitPos.z end
+    return nil
+end
+
+-- box hologram of size (x,y,z) units at a local pos under parent
+local function box(parent, x, y, z, sx, sy, sz, col, glow)
+    local h = hologram.create(parent:getPos(), parent:getAngles(), CUBE, Vector(sx / 12, sy / 12, sz / 12))
+    h:setParent(parent)
+    h:setLocalPos(Vector(x, y, z))
+    h:setLocalAngles(Angle(0, 0, 0))
+    h:setColor(col)
+    if glow then h:setMaterial("models/debug/debugwhite") end
+    S.holos = S.holos + 1
+    if cpuUsed() > 0.0003 then coroutine.yield() end   -- build in slices to stay under quota
+    return h
+end
+
+local GREY, DARK, EYE = Color(120, 124, 132), Color(70, 72, 80), Color(255, 60, 30)
+
+-- hip pivot (invisible) with thigh, shin and foot; the shin is placed per tick to bend the knee
+local function leg(seat, y)
+    local hip = box(seat, 0, y, -22, 1, 1, 1, Color(255, 255, 255, 0))
+    hip:setRenderMode(RENDERMODE.TRANSALPHA)
+    box(hip, 0, 0, -THIGH / 2, 10, 10, THIGH, GREY)
+    local shin = box(hip, 0, 0, -THIGH - SHIN / 2, 8, 8, SHIN, DARK)
+    box(shin, 6, 0, -SHIN / 2 - 2, 20, 11, 4, GREY)
+    return hip, shin
+end
+
+local function build(seat)
+    box(seat, -6, 0, -10, 40, 44, 24, GREY)             -- torso under the seat
+    box(seat, 22, 0, -6, 6, 30, 16, DARK)               -- front plate
+    box(seat, 26, 0, -2, 4, 6, 6, EYE, true)            -- eye
+    P.hipL, P.shinL = leg(seat, 14)
+    P.hipR, P.shinR = leg(seat, -14)
+end
+
+local function setLeg(hip, shin, a)
+    hip:setLocalAngles(Angle(a, 0, 0))
+    local k = a > 0 and 0 or -a * 0.8                    -- knee bends on the forward swing
+    local r = math.rad(k)
+    shin:setLocalPos(Vector(-SHIN / 2 * math.sin(r), 0, -THIGH - SHIN / 2 * math.cos(r)))
+    shin:setLocalAngles(Angle(k, 0, 0))
+end
+
+local function initState()
+    local base = CHIP:getPos() + CHIP:getForward() * 80
+    local g = groundAt(base) or CHIP:getPos().z
+    S.pos, S.yaw, S.gnd = Vector(base.x, base.y, g + H), CHIP:getAngles().y, g
+    gTarget = g
+end
+initState()
+
+local function spawn()
+    local pos = S.pos
+    local ok, seat = pcall(prop.createSeat, pos, Angle(0, CHIP:getAngles().y, 0), SEAT_MODEL, true)
+    if not ok or not seat then return false end
+    MECHX.seat = seat
+    return true
+end
+
+-- seat first, then the holograms in slices (a coroutine resumed every 50 ms)
+local builder
+timer.create("mech_spawn", 0.2, 0, function()
+    if not (prop.canSpawn() and spawn()) then return end
+    timer.remove("mech_spawn")
+    builder = coroutine.create(function() build(MECHX.seat) end)
+    timer.create("mech_build", 0.05, 0, function()
+        local ok, err = pcall(coroutine.resume, builder)
+        if not ok then print("[mech] build failed: " .. tostring(type(err) == "table" and err.message or err)) end
+        if coroutine.status(builder) == "dead" then timer.remove("mech_build") built = true end
+    end)
+end)
+
+local function keys(drv)
+    local f = (drv:keyDown(IK.FORWARD) and 1 or 0) - (drv:keyDown(IK.BACK) and 1 or 0)
+    local t = (drv:keyDown(IK.MOVELEFT) and 1 or 0) - (drv:keyDown(IK.MOVERIGHT) and 1 or 0)
+    return f, t
+end
+
+hook.add("tick", "mech_tick", function()
+    local seat = MECHX.seat
+    if not (built and seat and seat:isValid()) then return end
+    local dt = math.min(timer.frametime(), 0.1)
+    local f, t = 0, 0
+    local drv = seat:getDriver()
+    if drv and drv:isValid() then f, t = keys(drv) end
+
+    local k = 1 - math.exp(-CFG.accel * dt)
+    S.speed = S.speed + (f * CFG.walkSpeed - S.speed) * k
+    turnRate = turnRate + (t * CFG.turnSpeed - turnRate) * k
+    S.yaw = (S.yaw + turnRate * dt + 180) % 360 - 180
+
+    local fwd = Angle(0, S.yaw, 0):getForward()
+    local pos = S.pos
+    local step = S.speed * dt
+    if math.abs(step) > 0.01 then
+        local dir = fwd * (step > 0 and 1 or -1)
+        local tr = trace.line(pos, pos + dir * (math.abs(step) + 40), noFilter, MASK.SOLID)
+        if tr.Hit then S.speed = 0 else pos = pos + fwd * step end
+    end
+    local moving = math.abs(S.speed) > 0.05 or math.abs(turnRate) > 0.05
+    if moving then
+        tickN = tickN + 1
+        if tickN % 3 == 1 then gTarget = groundAt(pos) or gTarget end   -- ground trace every 3rd tick
+        S.gnd = S.gnd + (gTarget - S.gnd) * math.min(1, 12 * dt)
+        S.pos = Vector(pos.x, pos.y, S.gnd + H)
+        seat:setPos(S.pos)
+        seat:setAngles(Angle(0, S.yaw, 0))
+    end
+
+    S.phase = S.phase + S.speed * dt / 100 * CFG.stepRate
+    local amp = CFG.stride * math.min(1, math.abs(S.speed) / CFG.walkSpeed)
+    S.hipL = amp * math.sin(S.phase * 2 * math.pi)
+    S.hipR = -S.hipL
+    if moving or legsMoved then                          -- skip hologram updates once the legs are straight
+        setLeg(P.hipL, P.shinL, S.hipL)
+        setLeg(P.hipR, P.shinR, S.hipR)
+        legsMoved = math.abs(S.hipL) > 0.01
+    end
+end)

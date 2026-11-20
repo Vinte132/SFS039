@@ -1,0 +1,72 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2700,
+    -13294,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "duration": 10,
+ "track": {
+  "x": "G.MECHX.S.pos.x",
+  "y": "G.MECHX.S.pos.y",
+  "yaw": "G.MECHX.S.yaw",
+  "sp": "G.MECHX.S.speed",
+  "gap": "G.MECHX.S.pos.z-G.MECHX.S.gnd",
+  "bob": "G.MECHX.S.bob",
+  "lx": "G.MECHX.S.footL.x",
+  "ly": "G.MECHX.S.footL.y",
+  "rx": "G.MECHX.S.footR.x",
+  "ry": "G.MECHX.S.footR.y",
+  "pl": "G.MECHX.S.plantL and 1 or 0",
+  "pr": "G.MECHX.S.plantR and 1 or 0"
+ },
+ "track_every": 0.1,
+ "events": [
+  {
+   "t": 2,
+   "lua": "if MECHX.seat then find.allPlayers()[1]:enterVehicle(MECHX.seat) end",
+   "realm": "server"
+  },
+  {
+   "t": 3,
+   "key": "W",
+   "dur": 2
+  }
+ ],
+ "probes": {
+  "plants": "tostring(G.MECHX.S.plantL)..tostring(G.MECHX.S.plantR)",
+  "speed": "G.MECHX.S.speed",
+  "bobtail": "maxv({track.bob[#track.bob],track.bob[#track.bob-5]})-minv({track.bob[#track.bob],track.bob[#track.bob-5]})"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 40,
+  "asserts": [
+   "G.MECHX.S.plantL == true and G.MECHX.S.plantR == true",
+   "math.abs(G.MECHX.S.speed) < 1",
+   "math.abs(track.bob[#track.bob]-track.bob[#track.bob-5]) < 0.5"
+  ]
+ },
+ "chip_ang": [
+  0,
+  150,
+  0
+ ]
+}

@@ -1,0 +1,315 @@
+--@name Simple Mech v2
+--@author v
+--@server
+-- Heavy two-legged walker: holograms on a frozen seat. Sit (E), W/S walk, A/D turn.
+-- Feet are locked to the ground while planted; a 2-bone IK moves hips/knees to follow them.
+
+local CFG = {
+    walkSpeed = 65,    -- u/s at full W
+    turnSpeed = 45,    -- deg/s at full A/D
+    accel = 2.3,       -- speed response (1/s)
+    stepLen = 70,      -- max stride of one foot (u)
+    stepHeight = 14,   -- foot lift on the swing arc (u)
+    stepTime = 0.4,    -- seconds a foot is in the air
+    bobAmt = 5,        -- pelvis dip at each footfall (u)
+    swayAmt = 4,       -- pelvis side shift toward the stance foot (u)
+}
+local THIGH, SHIN = 40, 40        -- bone lengths
+local HIPY, ANK = 30, 8           -- hip half-width, ankle height over the sole
+local HIPH = 60                   -- rest hip height above ground
+local HIPZ = -26                  -- hip below the seat origin
+local H = HIPH - HIPZ             -- seat height above ground
+local MAX_STEP = 40               -- tallest ground step (up or down) the legs can take
+local IDLE_THR = 6                -- foot error (u) that triggers a re-plant when standing
+
+local CHIP = chip()
+local SEAT_MODEL = "models/nova/airboat_seat.mdl"
+local CUBE, SPHERE = "models/holograms/cube.mdl", "models/holograms/hq_sphere.mdl"
+local MAT, WHITE = "phoenix_storms/metalfloor_2-3", "models/debug/debugwhite"
+local IK = IN_KEY
+local function noFilter() return false end            -- trace filter: world only
+
+MECHX = { seat = nil, S = { pos = Vector(), yaw = 0, speed = 0, holos = 0, gnd = 0, bob = 0,
+    footL = Vector(), footR = Vector(), plantL = true, plantR = true, over = 0 } }
+local S = MECHX.S
+local P = {}                                          -- holograms by name
+local F = {}                                          -- feet state (1 = left, 2 = right)
+local turnRate, pulse, sway, lean, roll = 0, 0, 0, 0, 0
+local built, tickN, gTarget, dirty, blocked = false, 0, 0, true, false
+
+local rad, deg, sin, cos, sqrt, atan2, acos = math.rad, math.deg, math.sin, math.cos, math.sqrt, math.atan2, math.acos
+local function angDiff(a, b) return (a - b + 180) % 360 - 180 end
+
+local function groundAt(p)
+    local tr = trace.line(p + Vector(0, 0, 150), p - Vector(0, 0, 600), noFilter, MASK.SOLID)
+    if tr.Hit then return tr.HitPos.z end
+    return nil
+end
+
+-- hologram of size (x,y,z) units at a local pos under parent
+local function part(name, parent, model, x, y, z, sx, sy, sz, col, mat, pitch)
+    local h = hologram.create((parent or CHIP):getPos(), (parent or CHIP):getAngles(), model, Vector(sx / 12, sy / 12, sz / 12))
+    if parent then
+        h:setParent(parent)
+        h:setLocalPos(Vector(x, y, z))
+        h:setLocalAngles(Angle(pitch or 0, 0, 0))
+    end
+    h:setColor(col)
+    h:setMaterial(mat or MAT)
+    if col.a < 255 then h:setRenderMode(RENDERMODE.TRANSALPHA) end
+    P[name] = h
+    S.holos = S.holos + 1
+    if cpuUsed() > 0.0003 then coroutine.yield() end   -- build in slices to stay under quota
+    return h
+end
+
+local DARK, PANEL, JOINT = Color(62, 64, 72), Color(128, 132, 142), Color(40, 42, 48)
+local EYE, GLASS = Color(255, 60, 30), Color(150, 200, 230, 90)
+
+local function build(seat)
+    local pel = part("pelvis", seat, CUBE, 0, 0, -18, 40, 56, 14, DARK)
+    for i, y in ipairs({ HIPY, -HIPY }) do
+        local n = i == 1 and "L" or "R"
+        part("hip" .. n, pel, SPHERE, 0, y, HIPZ + 18, 24, 24, 24, JOINT)   -- rides with the pelvis, never updated
+        part("thigh" .. n, seat, CUBE, 0, y, HIPZ - 20, THIGH, 18, 20, PANEL)
+        part("knee" .. n, seat, SPHERE, 0, y, HIPZ - 40, 20, 20, 20, JOINT)
+        part("shin" .. n, seat, CUBE, 0, y, HIPZ - 60, SHIN, 12, 12, DARK)
+        part("foot" .. n, nil, CUBE, 0, 0, 0, 36, 26, 6, PANEL)
+    end
+    -- cabin: pivot (invisible) leans with acceleration, parts hang under it
+    local piv = part("cabin", seat, CUBE, 0, 0, 0, 1, 1, 1, Color(255, 255, 255, 0))
+    part("floor", piv, CUBE, -2, 0, -9, 54, 52, 4, DARK)
+    part("back", piv, CUBE, -26, 0, 24, 4, 48, 66, PANEL)
+    part("sideL", piv, CUBE, -2, 25, 4, 44, 4, 26, PANEL)
+    part("sideR", piv, CUBE, -2, -25, 4, 44, 4, 26, PANEL)
+    part("hood", piv, CUBE, 28, 0, -2, 14, 46, 14, DARK)
+    part("glass", piv, CUBE, 22, 0, 18, 3, 44, 38, GLASS, WHITE, -35)
+    part("eye", piv, CUBE, 36, 0, 0, 3, 14, 6, EYE, WHITE)
+    for i, y in ipairs({ 36, -36 }) do
+        local n = i == 1 and "L" or "R"
+        part("arm" .. n, piv, CUBE, -4, y, 4, 14, 10, 22, DARK)
+        part("pod" .. n, piv, CUBE, 16, y, -2, 34, 14, 14, PANEL)
+    end
+end
+
+-- world position of foot i's rest spot for a body at (px,py) facing yaw
+local function rest(i, px, py, yaw)
+    local ly = i == 1 and HIPY or -HIPY
+    local r = rad(yaw)
+    return px - ly * sin(r), py + ly * cos(r)
+end
+
+local function setFoot(f, x, y, z)
+    f.x, f.y, f.z, f.moved = x, y, z, true
+    if f.i == 1 then S.footL = Vector(x, y, z) else S.footR = Vector(x, y, z) end
+end
+
+local function initState()
+    local base = CHIP:getPos() + CHIP:getForward() * 80
+    local g = groundAt(base) or CHIP:getPos().z
+    S.pos, S.yaw, S.gnd = Vector(base.x, base.y, g + H), CHIP:getAngles().y, g
+    gTarget = g
+    for i = 1, 2 do
+        local x, y = rest(i, base.x, base.y, S.yaw)
+        F[i] = { i = i, plant = true, t = 0, yaw = S.yaw }
+        setFoot(F[i], x, y, groundAt(Vector(x, y, g)) or g)
+    end
+end
+initState()
+
+-- begin a swing of foot f toward where its rest spot will be when it lands
+local function startSwing(f, vx, vy, spd)
+    local T = CFG.stepTime
+    local px, py, yaw = S.pos.x, S.pos.y, S.yaw
+    local ex, ey = rest(f.i, px + vx * T, py + vy * T, yaw + turnRate * T)
+    local cx, cy = rest(f.i, px, py, yaw)
+    local lx, ly = (ex - cx) * 0.5, (ey - cy) * 0.5          -- lead: half the travel during the swing
+    local ll = sqrt(lx * lx + ly * ly)
+    local maxLead = CFG.stepLen * 0.5
+    if ll > maxLead then lx, ly = lx * maxLead / ll, ly * maxLead / ll end
+    f.sx, f.sy, f.sz, f.syaw = f.x, f.y, f.z, f.yaw
+    f.tx, f.ty = ex + lx, ey + ly
+    local g = groundAt(Vector(f.tx, f.ty, S.gnd + H * 0.5)) or S.gnd
+    f.tz = math.max(S.gnd - 30, math.min(S.gnd + 30, g))   -- ledges: the foot hovers, the body follows
+    f.tyaw = yaw + turnRate * T
+    f.t, f.plant = 0, false
+end
+
+local function smooth(t) return t * t * (3 - 2 * t) end
+
+-- advance the gait: land finished swings, start new ones (one foot always planted)
+local function gait(dt, vx, vy, spd)
+    for i = 1, 2 do
+        local f = F[i]
+        if not f.plant then
+            f.t = f.t + dt / CFG.stepTime
+            if f.t >= 1 then
+                f.plant, f.yaw = true, f.tyaw
+                setFoot(f, f.tx, f.ty, f.tz)
+                pulse = 1
+            else
+                local s = smooth(f.t)
+                setFoot(f, f.sx + (f.tx - f.sx) * s, f.sy + (f.ty - f.sy) * s,
+                    f.sz + (f.tz - f.sz) * s + CFG.stepHeight * sin(f.t * math.pi))
+                f.yaw = f.syaw + angDiff(f.tyaw, f.syaw) * s
+            end
+        end
+    end
+    if not (F[1].plant and F[2].plant) then return end
+    local sf = math.min(1, math.abs(spd) / CFG.walkSpeed)
+    local trig = IDLE_THR + (CFG.stepLen * 0.5 - IDLE_THR) * sf
+    local best, bestErr = nil, trig
+    for i = 1, 2 do
+        local f = F[i]
+        local rx, ry = rest(i, S.pos.x, S.pos.y, S.yaw)
+        local dx, dy = f.x - rx, f.y - ry
+        local e = sqrt(dx * dx + dy * dy) + 0.25 * math.abs(angDiff(f.yaw, S.yaw))
+        if e > bestErr then best, bestErr = f, e end
+    end
+    if best then startSwing(best, vx, vy, spd) end
+end
+
+-- 2-bone IK in seat-local coordinates; returns knee xyz and the (possibly clamped) ankle xyz
+local function ik(hx, hy, hz, ax, ay, az)
+    local dx, dy, dz = ax - hx, ay - hy, az - hz
+    local len = sqrt(dx * dx + dy * dy + dz * dz)
+    local maxL, minL = THIGH + SHIN - 0.5, math.abs(THIGH - SHIN) + 1
+    if len > S.over then S.over = len end
+    local l = math.max(minL, math.min(maxL, len))
+    local ux, uy, uz = dx / len, dy / len, dz / len
+    if l ~= len then ax, ay, az = hx + ux * l, hy + uy * l, hz + uz * l end
+    local cosA = (THIGH * THIGH + l * l - SHIN * SHIN) / (2 * THIGH * l)
+    local a = acos(math.max(-1, math.min(1, cosA)))
+    -- knee bends forward: perpendicular component of the forward axis
+    local d = ux
+    local px, py, pz = 1 - d * ux, -d * uy, -d * uz
+    local pl = sqrt(px * px + py * py + pz * pz)
+    if pl < 1e-3 then px, py, pz, pl = 0, 1, 0, 1 end
+    px, py, pz = px / pl, py / pl, pz / pl
+    local ca, sa = cos(a), sin(a)
+    return hx + (ux * ca + px * sa) * THIGH, hy + (uy * ca + py * sa) * THIGH,
+        hz + (uz * ca + pz * sa) * THIGH, ax, ay, az
+end
+
+-- put a box hologram (long axis x) between two local points
+local function bone(h, x1, y1, z1, x2, y2, z2)
+    local dx, dy, dz = x2 - x1, y2 - y1, z2 - z1
+    h:setLocalPos(Vector((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2))
+    h:setLocalAngles(Angle(-deg(atan2(dz, sqrt(dx * dx + dy * dy))), deg(atan2(dy, dx)), 0))
+end
+
+-- pose the whole body from the seat pose and the foot state
+local function pose()
+    local yaw = S.yaw
+    local r = rad(yaw)
+    local c, s = cos(r), sin(r)
+    S.over = 0
+    for i = 1, 2 do
+        local f, n = F[i], i == 1 and "L" or "R"
+        local hy = (i == 1 and HIPY or -HIPY) + sway
+        local dx, dy = f.x - S.pos.x, f.y - S.pos.y
+        local ax, ay, az = dx * c + dy * s, -dx * s + dy * c, f.z + ANK - S.pos.z
+        local kx, ky, kz, bx, by, bz = ik(0, hy, HIPZ, ax, ay, az)
+        bone(P["thigh" .. n], 0, hy, HIPZ, kx, ky, kz)
+        P["knee" .. n]:setLocalPos(Vector(kx, ky, kz))
+        bone(P["shin" .. n], kx, ky, kz, bx, by, bz)
+        if f.moved then                               -- planted feet stay where they were put
+            local fy = rad(f.yaw)
+            P["foot" .. n]:setPos(Vector(f.x + 8 * cos(fy), f.y + 8 * sin(fy), f.z + 3))
+            P["foot" .. n]:setAngles(Angle(0, f.yaw, 0))
+            f.moved = false
+        end
+    end
+    P.pelvis:setLocalPos(Vector(0, sway, -18))
+    P.cabin:setLocalAngles(Angle(lean, 0, roll))
+end
+
+local function spawn()
+    local pos = S.pos
+    local ok, seat = pcall(prop.createSeat, pos, Angle(0, CHIP:getAngles().y, 0), SEAT_MODEL, true)
+    if not ok or not seat then return false end
+    MECHX.seat = seat
+    return true
+end
+
+-- seat first, then the holograms in slices (a coroutine resumed every 50 ms)
+local builder
+timer.create("mech_spawn", 0.2, 0, function()
+    if not (prop.canSpawn() and spawn()) then return end
+    timer.remove("mech_spawn")
+    builder = coroutine.create(function() build(MECHX.seat) end)
+    timer.create("mech_build", 0.05, 0, function()
+        local ok, err = pcall(coroutine.resume, builder)
+        if not ok then print("[mech] build failed: " .. tostring(type(err) == "table" and err.message or err)) end
+        if coroutine.status(builder) == "dead" then
+            timer.remove("mech_build")
+            pose()
+            built = true
+        end
+    end)
+end)
+
+local function keys(drv)
+    local f = (drv:keyDown(IK.FORWARD) and 1 or 0) - (drv:keyDown(IK.BACK) and 1 or 0)
+    local t = (drv:keyDown(IK.MOVELEFT) and 1 or 0) - (drv:keyDown(IK.MOVERIGHT) and 1 or 0)
+    return f, t
+end
+
+hook.add("tick", "mech_tick", function()
+    local seat = MECHX.seat
+    if not (built and seat and seat:isValid()) then return end
+    local dt = math.min(timer.frametime(), 0.1)
+    local f, t = 0, 0
+    local drv = seat:getDriver()
+    if drv and drv:isValid() then f, t = keys(drv) end
+
+    local k = 1 - math.exp(-CFG.accel * dt)
+    S.speed = S.speed + (f * CFG.walkSpeed - S.speed) * k
+    turnRate = turnRate + (t * CFG.turnSpeed - turnRate) * k
+    S.yaw = (S.yaw + turnRate * dt + 180) % 360 - 180
+
+    local fwd = Angle(0, S.yaw, 0):getForward()
+    local pos = S.pos
+    local step = S.speed * dt
+    if math.abs(step) > 0.01 then
+        tickN = tickN + 1
+        if tickN % 6 == 1 then                           -- wall/ledge check every 6th tick, ground every 12th
+            local dir = fwd * (step > 0 and 1 or -1)
+            local ahead = pos + dir * (math.abs(step) * 6 + 40)
+            local ga = groundAt(ahead)
+            -- a wall, a ledge or a step too tall for the legs stops the mech
+            blocked = trace.line(pos, ahead, noFilter, MASK.SOLID).Hit or not ga or math.abs(ga - S.gnd) > MAX_STEP
+        elseif tickN % 12 == 4 then
+            gTarget = groundAt(pos) or gTarget
+        end
+        if blocked then S.speed = 0 else pos = pos + fwd * step end
+    else
+        blocked = false
+    end
+    local moving = math.abs(S.speed) > 0.05 or math.abs(turnRate) > 0.05
+
+    -- gait, pelvis bob / sway, cabin lean
+    local sp = S.speed
+    gait(dt, fwd.x * sp, fwd.y * sp, sp)
+    pulse = pulse * math.exp(-5 * dt)
+    local kb = 1 - math.exp(-14 * dt)
+    S.bob = S.bob + (-CFG.bobAmt * pulse - S.bob) * kb
+    local ks = 1 - math.exp(-6 * dt)
+    local swayT = ((F[1].plant and 1 or 0) - (F[2].plant and 1 or 0)) * CFG.swayAmt
+    sway = sway + (swayT - sway) * ks
+    local leanT = 4 * math.max(-1, math.min(1, (f * CFG.walkSpeed - sp) / CFG.walkSpeed))
+    lean = lean + (leanT - lean) * ks
+    roll = sway * 0.3
+
+    local active = moving or not (F[1].plant and F[2].plant) or pulse > 0.002 or math.abs(S.bob) > 0.01
+        or math.abs(sway) > 0.01 or math.abs(lean) > 0.01 or dirty
+    S.plantL, S.plantR = F[1].plant, F[2].plant
+    if active then
+        S.gnd = S.gnd + (gTarget - S.gnd) * math.min(1, 12 * dt)
+        S.pos = Vector(pos.x, pos.y, S.gnd + H + S.bob)
+        seat:setPos(S.pos)
+        seat:setAngles(Angle(0, S.yaw, 0))
+        pose()
+        dirty = false
+    end
+end)

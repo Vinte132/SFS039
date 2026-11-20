@@ -1,0 +1,18 @@
+{
+ "chip": "chips/mocap/mocap.txt",
+ "bundle": "bundles/mocap.txt",
+ "converter": "chips/mocap/bvh2sf.py",
+ "clip": "chips/mocap/clips/test_walk.txt (SYNTHETIC test walk in RGB MoCap's BVH format, 1.5 deg / 5 mm jitter)",
+ "scenario": {"scores/mocap/play.json": "PASS (chip and bundle)"},
+ "assert_proven": "interpolation-off copy (w = 0) fails the 1 u bone-midpoint assert",
+ "peak_cpu_pct": {"server": 0, "client_owner": 2.2, "client_viewer": 7.7, "profile": "public, gm_graveltown"},
+ "client_init_ms": 7.2,
+ "holograms_per_client": 21,
+ "offline_tuning": {
+  "fps": "auto: 10:9.96u 12:7.93u 15:5.89u 20:2.92u 24:1.47u 30:0.08u -> 24 (tol 1.5 u)",
+  "smooth_vs_truth_at_30fps_mean_u": {"k0": 1.723, "k1": 0.990, "k2": 0.804, "k3": 0.840},
+  "chosen": "k=2 for the synthetic clip only; re-pick on real RGB MoCap data"
+ },
+ "fuzz": "skipped: the chip has no inputs (no wire, net, keys or chat), so there are no event orders to fuzz",
+ "unverified": ["live-server chip size / load time", "look next to real players", "real RGB MoCap clip quality"]
+}

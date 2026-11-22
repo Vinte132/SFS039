@@ -1,0 +1,6 @@
+{"chip":"battlesim","scores":{"spawn":"pass","ai_fight":"pass","chair":"pass","round":"pass","full":"pass"},
+ "tune_score":53.59,"cpu_pct_peak":{"spawn":12.6,"ai_fight":10.8,"chair":27.4,"round":9.9,"full":34.4},
+ "best_cfg":{"ringR":348,"dashSpeed":2490,"knockback":485,"skidDecel":2602,"hopMax":8,"atkSpeed":0.4869,"dmg":0.58795,"skill":0.39283,"dustScale":0.57272,"dustPuffMax":20},
+ "probes_ai_fight":{"moves":42,"takedowns":10,"hits":[18,11],"maxHop":7.98,"maxSpeed":2490,"dustSpawned":278,"dustMaxR":19.23,"seqPlayed":2},
+ "fuzz":{"coverage":97.5,"fails":4,"note":"2 scenario artifacts (event enters seat of player 2 when absent), 1 growth 44>32 (2 clients x 22 holograms, normal), 1 CPU flaky (0/2 reproduce, only under 16-worker load). Optimizer: 913 runs, score = moves + both-hit + dash speed + takedown - rule breaks - cpu - 0.05*hopMax"},
+ "scenario_fixes":"ai_fight/full: chip():getPos() -> chip.pos in track; da track guarded against nil client table at t=0. Thresholds unchanged. New: tune.json, fuzz_rules.json"}

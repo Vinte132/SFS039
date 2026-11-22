@@ -1,0 +1,1195 @@
+--@name Battle Sim - Grounded v1
+--@author
+--@shared
+-- ============================================================================
+-- Two full-size fighters fight on the ground in a ring around the chip. Superhuman (very fast dashes, blows that
+-- send the other skidding across the floor, takedowns that slam into the ground) but never flying: no beams, no
+-- ki. Every dash, pivot, skid, landing and slam kicks up small dust puffs. A = Wing Chun, B = Grappler.
+-- Two bots fight by default. Sit in a corner chair (blue A, red B) or !bs join to take a fighter over.
+-- The server runs the fight and sends a snapshot (16 Hz); every client draws the fighters, the dust and the HUD.
+-- Moves come from the Wing Chun / takedown / 1v1 sequence dataset (WC-01..25, TD-01..25, RL-01..15).
+--
+--   W / S  in / out     A / D  circle     SHIFT  dash (with a direction)     M1  strike     M2  kick
+--   M1 + M2  takedown / throw (in range)     SPACE  guard (tap as a blow comes: parry)     hold E  leave the chair
+-- Chat (anyone): !bs join | leave | style wingchun|grappler
+-- Chat (owner):  !bs start | stop | reset | here | speed x | skill a|b x | a|b wingchun|grappler | cam
+-- ============================================================================
+local CFG = {
+    modelA = "models/gman_high.mdl",
+    modelB = "models/gman_high.mdl",
+    ringR = 348,            -- the ring's radius around the chip
+    dashSpeed = 2490,       -- u/s along the ground in a dash
+    knockback = 485,        -- u/s a full-strength blow throws the target along the floor (horizontal only)
+    skidDecel = 2602,       -- u/s^2 the skid slows by
+    hopMax = 8,            -- most a kick or sweep lifts the body off the ground (u)
+    atkSpeed = 0.4869,         -- every move's timing is multiplied by this (lower = faster)
+    dmg = 0.58795,              -- damage scale
+    skill = 0.39283,           -- 0.2 .. 1: how well the bots read and answer
+    dustScale = 0.57272,        -- size of the dust puffs
+    dustPuffMax = 20,       -- puff hologram pool (never more alive at once)
+    roundTime = 60,         -- seconds a round lasts
+    walk = 230,             -- footwork speed (u/s)
+    styleA = "wingchun",
+    styleB = "grappler",
+    speed = 1,              -- simulation speed (slow motion < 1)
+    seatLock = true,        -- lock the chair while fighting and switch the game's own keys off
+    hitStop = true,         -- a split-second freeze of the picture on a clean hit
+    cam = false,            -- side-on spectator view for the owner (!bs cam)
+    armIn = 1,              -- flip to -1 if arms swing out where they should come in
+    fistRoll = 80,
+}
+
+BSIMX = { used = {}, seqN = 0, tdN = 0, seat = {}, R = { n = 1, t = CFG.roundTime }, F = {} }
+
+-- ---- the move table (shared): id, name, kind, range class (c close, m mid, l long, k clinch), follow-up, counters, clip
+local RAW = {
+    { "WC-01", "Pak Sao", "trap", "m", "WC-22", "s", "trap" },
+    { "WC-02", "Tan Sao", "defence", "c", "palm", "s", "guard" },
+    { "WC-03", "Bong Sao", "defence", "c", "WC-04", "s", "guard" },
+    { "WC-04", "Lap Sao", "trap", "c", "WC-16", "s", "trap" },
+    { "WC-05", "Lin Wan Kuen", "strike", "c", "WC-19", "s", "chain" },
+    { "WC-06", "Jut Sao", "trap", "c", "WC-07", "s", "trap" },
+    { "WC-07", "Biu Jee", "strike", "m", "WC-18", "s", "jab" },
+    { "WC-08", "Gan Sao", "defence", "m", "WC-22", "k", "guard" },
+    { "WC-09", "Fook Sao", "trap", "c", "WC-01", "s", "trap" },
+    { "WC-10", "Wu Sao", "defence", "c", "WC-02", "s", "guard" },
+    { "WC-11", "Huen Sao", "trap", "c", "palm", "t", "trap" },
+    { "WC-12", "Lop Da", "strike", "c", "knee", "s", "palm" },
+    { "WC-13", "Jum Sao", "defence", "c", "WC-23", "t", "guard" },
+    { "WC-14", "Gum Sao", "defence", "c", "WC-17", "t", "guard" },
+    { "WC-15", "Seung Bong Sao", "defence", "c", "WC-24", "t", "guard" },
+    { "WC-16", "Gwaat Jarn", "elbow", "k", "WC-18", "t", "elbow" },
+    { "WC-17", "Kup Jarn", "elbow", "k", "knee", "t", "elbow" },
+    { "WC-18", "Pai Jarn", "elbow", "k", "TD-25", "t", "elbow" },
+    { "WC-19", "Jik Tek", "kick", "m", "WC-05", "t", "kick" },
+    { "WC-20", "Jaak Tek", "kick", "m", "WC-01", "t", "low" },
+    { "WC-21", "Sou Geuk", "sweep", "c", "ground", "k", "low" },
+    { "WC-22", "Yat Ji Kuen", "strike", "m", "WC-05", "s", "jab" },
+    { "WC-23", "Seung Jeung", "strike", "c", "WC-19", "t", "palm" },
+    { "WC-24", "Juen Ma", "footwork", "m", "WC-03", "t", "pivot" },
+    { "WC-25", "Chi Sao", "trap", "c", "WC-06", "s", "trap" },
+    { "TD-01", "Double Leg", "takedown", "l", nil, nil, "shoot" },
+    { "TD-02", "Single Leg", "takedown", "l", nil, nil, "shoot" },
+    { "TD-03", "High Crotch", "takedown", "l", nil, nil, "shoot" },
+    { "TD-04", "Ankle Pick", "takedown", "l", nil, nil, "shoot" },
+    { "TD-05", "Osoto Gari", "takedown", "m", nil, nil, "trip" },
+    { "TD-06", "O Goshi", "takedown", "c", nil, nil, "throw" },
+    { "TD-07", "Seoi Nage", "takedown", "c", nil, nil, "throw" },
+    { "TD-08", "De Ashi Barai", "takedown", "m", nil, nil, "trip" },
+    { "TD-09", "Uchi Mata", "takedown", "c", nil, nil, "throw" },
+    { "TD-10", "Body Lock", "takedown", "k", nil, nil, "slam" },
+    { "TD-11", "Ouchi Gari", "takedown", "m", nil, nil, "trip" },
+    { "TD-12", "Kosoto Gari", "takedown", "m", nil, nil, "trip" },
+    { "TD-13", "Arm Drag", "takedown", "c", nil, nil, "throw" },
+    { "TD-14", "Snap Down", "takedown", "c", nil, nil, "slam" },
+    { "TD-15", "Duck Under", "takedown", "m", nil, nil, "shoot" },
+    { "TD-16", "Harai Goshi", "takedown", "c", nil, nil, "throw" },
+    { "TD-17", "Tomoe Nage", "takedown", "c", nil, nil, "throw" },
+    { "TD-18", "Lateral Drop", "takedown", "c", nil, nil, "throw" },
+    { "TD-19", "Suplex", "takedown", "k", nil, nil, "slam" },
+    { "TD-20", "Clinch Dump", "takedown", "k", nil, nil, "slam" },
+    { "TD-21", "Catch Kick Sweep", "takedown", "m", nil, nil, "trip" },
+    { "TD-22", "Imanari Roll", "takedown", "l", nil, nil, "shoot" },
+    { "TD-23", "Fireman's Carry", "takedown", "l", nil, nil, "slam" },
+    { "TD-24", "Tani Otoshi", "takedown", "c", nil, nil, "throw" },
+    { "TD-25", "Lap Sao Knee-Buckle", "takedown", "m", nil, nil, "trip" },
+}
+-- the 15 one-on-one sequences: a chain of move ids, each played by the fighter whose style owns it
+local RL = {
+    { "TD-01", "WC-14", "WC-17", "WC-24", "WC-05" }, { "WC-01", "WC-03", "WC-04", "TD-25" },
+    { "WC-19", "TD-21", "WC-16", "TD-15", "TD-11" }, { "WC-25", "TD-06", "TD-24" }, { "TD-02", "WC-02", "TD-14" },
+    { "WC-03", "WC-06", "WC-18", "WC-23" }, { "WC-22", "TD-13", "TD-19" }, { "WC-07", "WC-16", "TD-20" },
+    { "WC-20", "TD-04" }, { "WC-12", "WC-11", "TD-05" }, { "WC-05", "TD-17" }, { "WC-24", "WC-01", "TD-08" },
+    { "WC-15", "TD-10", "WC-17", "TD-18" }, { "WC-09", "TD-07" }, { "WC-10", "TD-22", "WC-20" },
+}
+-- per kind: s startup, a active, r recovery (s, before atkSpeed); reach (u); dmg; stun (s); kb (share of CFG.knockback)
+local KIND = {
+    strike = { s = 0.10, a = 0.05, r = 0.16, reach = 62, dmg = 7, stun = 0.30, kb = 0.25, lv = 60 },
+    trap = { s = 0.10, a = 0.06, r = 0.18, reach = 66, dmg = 3, stun = 0.55, kb = 0.1, lv = 60 },
+    defence = { s = 0.05, a = 0.25, r = 0.14, def = true },
+    kick = { s = 0.20, a = 0.08, r = 0.28, reach = 105, dmg = 10, stun = 0.45, kb = 1, lv = 44, hop = true },
+    sweep = { s = 0.18, a = 0.08, r = 0.30, reach = 90, dmg = 5, stun = 0.4, kb = 0.3, lv = 18, hop = true, floor = 0.7 },
+    footwork = { s = 0.05, a = 0.10, r = 0.12, pivot = true },
+    elbow = { s = 0.10, a = 0.05, r = 0.20, reach = 44, dmg = 9, stun = 0.40, kb = 0.2, lv = 60 },
+    takedown = { s = 0.22, a = 0.08, r = 0.45, reach = 84, dmg = 10, stun = 0.9, kb = 0, lv = 40, td = true },
+}
+local M, MI = {}, {}
+for i, r in ipairs(RAW) do
+    local m = { id = r[1], name = r[2], kind = r[3], fol = r[5], ct = r[6], clip = r[7], i = i }
+    for k, v in pairs(KIND[r[3]]) do m[k] = v end
+    if m.reach then m.reach = m.reach + ({ l = 36, k = -22, c = -4, m = 0 })[r[4]] end
+    if r[1] == "WC-05" then m.dmg, m.s, m.r = 5, 0.07, 0.12 end
+    if r[1] == "WC-07" then m.dmg = 9 end
+    M[i], MI[r[1]] = m, i
+end
+local NM = #RAW
+local IDLE, HIT, DOWN = NM + 1, NM + 2, NM + 3
+M[IDLE] = { id = "idle", s = 0, a = 0, r = 0, i = IDLE }
+M[HIT] = { id = "idle", s = 0, a = 0, r = 0.3, i = HIT, clip = "hit" }
+M[DOWN] = { id = "down", s = 0.5, a = 0, r = 0, i = DOWN, clip = "down" }
+for i = 1, NM + 3 do
+    local m = M[i]
+    if i <= NM then m.s, m.a, m.r = m.s * CFG.atkSpeed, m.a * CFG.atkSpeed, m.r * CFG.atkSpeed end
+    if m.stun and not m.td then m.stun = m.stun * (0.4 + 0.6 * CFG.atkSpeed) end
+end
+local function cls(m) return m.td and "t" or ((m.kind == "kick" or m.kind == "sweep") and "k" or "s") end
+local DEFS = {}                                       -- the defence moves
+for i = 1, NM do if M[i].def then DEFS[#DEFS + 1] = i end end
+-- the two styles: preferred range, circling, guard share, move pool, the moves a player's keys play
+local STY = {
+    wingchun = { name = "WING CHUN", range = 46, circle = 0.2, guard = 0.4, grap = false,
+        keys = { strike = { "WC-22", "WC-05", "WC-07", "WC-12" }, kick = { "WC-19", "WC-20", "WC-21" }, td = { "TD-25", "TD-05", "TD-08" } } },
+    grappler = { name = "GRAPPLER", range = 66, circle = 0.5, guard = 0.5, grap = true,
+        keys = { strike = { "WC-23", "WC-17", "WC-16", "WC-18" }, kick = { "WC-19", "WC-21" }, td = { "TD-01", "TD-06", "TD-19", "TD-10" } } },
+}
+for _, s in pairs(STY) do                             -- the pool the bot draws from
+    s.pool = {}
+    for i = 1, NM do
+        local m = M[i]
+        local id = m.id
+        local own = s.grap and (m.td or id == "WC-16" or id == "WC-17" or id == "WC-18" or id == "WC-23")
+                    or (not s.grap and (id:sub(1, 2) == "WC" or id == "TD-25" or id == "TD-05"))
+        if own and not m.def then s.pool[#s.pool + 1] = i end
+    end
+end
+local mabs, mmin, mmax, msqrt, mcos, msin, matan2 = math.abs, math.min, math.max, math.sqrt, math.cos, math.sin, math.atan2
+local function mrand(a, b) return a + math.random() * (b - a) end
+local function clamp(x, a, b) return x < a and a or (x > b and b or x) end
+local function angd(a, b) return ((a - b + 180) % 360) - 180 end
+local DEG = 180 / math.pi
+
+if SERVER then
+    -- ========================================================================
+    -- THE FIGHT (server)
+    -- ========================================================================
+    local OWNER, CHIP = owner(), chip()
+    local C = { x = 0, y = 0, z = 0, ang = 0, ax = 1, ay = 0 }
+    local RS = { state = "intro", t0 = 0, endT = 0, running = true }
+    local F = {}
+    local simT = 0
+    BSIMX.C = C                                       -- the ring's centre (moves with !bs here)
+    local SLOT, QUEUE, PREF, CIN, READY = {}, {}, {}, {}, {}
+    local SEAT = BSIMX.seat
+    local HITS, SKILL = { 0, 0 }, { CFG.skill, CFG.skill }
+    local SEQ
+    local humanThink
+    local function ready() local l = {} for p in pairs(READY) do if isValid(p) then l[#l + 1] = p end end return l end
+    local function ground(x, y, z)                    -- ground height under (x, y) near z, or nil when there is none
+        local tr = trace.line(Vector(x, y, z + 40), Vector(x, y, z - 120), CHIP)
+        return (tr and tr.Hit) and tr.HitPos.z or nil
+    end
+    local function flatLine(ang)                      -- is the strip along this axis flat enough to start a fight on?
+        local ax, ay = mcos(ang / DEG), msin(ang / DEG)
+        for r = -(CFG.ringR + 45), CFG.ringR + 45, 40 do
+            local g = ground(C.x + ax * r, C.y + ay * r, C.z)
+            if not g or mabs(g - C.z) > 12 then return false end
+        end
+        return true
+    end
+    local function placeRing(pos)
+        C.x, C.y = pos.x, pos.y
+        local tr = trace.line(Vector(pos.x, pos.y, pos.z + 60), Vector(pos.x, pos.y, pos.z - 2000), CHIP)
+        C.z = (tr and tr.Hit) and tr.HitPos.z or pos.z
+        C.ang = 0                                     -- the corners lie on a flat axis through the chip (a wall or prop may block one)
+        for a = 0, 315, 45 do if flatLine(a) then C.ang = a break end end
+        C.ax, C.ay = mcos(C.ang / DEG), msin(C.ang / DEG)
+    end
+    local function newFighter(i)
+        local s = (SLOT[i] and PREF[SLOT[i]]) or ((i == 1) and CFG.styleA or CFG.styleB)
+        local sg = (i == 1) and -160 or 160
+        local x, y = C.x + C.ax * sg, C.y + C.ay * sg
+        local f = { i = i, style = STY[s] and s or "wingchun", x = x, y = y, yaw = C.ang + ((i == 1) and 0 or 180), vx = 0, vy = 0,
+                    hp = 100, mv = IDLE, t0 = 0, sx = 0, mvN = 0, done = true, stunT = 0, downT = 0, dashT = 0, dashCd = 0, hop = 0,
+                    guard = false, guardT = 0, combo = nil, ci = 0, nextT = 0, decT = 0, reactTo = -1, ko = false, strafe = 1,
+                    ply = SLOT[i], px = x, py = y, lt = 0 }
+        f.gz = ground(x, y, C.z) or C.z
+        return f
+    end
+    -- ---- the corners, the line and the chairs (wing_chun_brawl's structure) --------------------------
+    local function queueSend()
+        local l = ready()
+        if #l == 0 then return end
+        net.start("bs_q")
+        local n = mmin(#QUEUE, 8)
+        net.writeUInt(n, 4)
+        for i = 1, n do net.writeEntity(QUEUE[i]) end
+        net.send(l)
+    end
+    local function inQueue(ply) for i, q in ipairs(QUEUE) do if q == ply then return i end end end
+    local function slotOf(ply) for i = 1, 2 do if SLOT[i] == ply then return i end end end
+    local function setSlot(i, ply)
+        local old = SLOT[i]
+        if SEAT[i] and isValid(SEAT[i]) then pcall(SEAT[i].unlock, SEAT[i]) end
+        if old and old ~= ply and isValid(old) then
+            if old ~= OWNER then pcall(enableHud, old, false) end
+            if SEAT[i] and isValid(SEAT[i]) then local ok, drv = pcall(SEAT[i].getDriver, SEAT[i]) if ok and drv == old then pcall(SEAT[i].ejectDriver, SEAT[i]) end end
+        end
+        SLOT[i] = ply
+        if F[i] then F[i].ply, F[i].buf, F[i].combo = ply, nil, nil end
+        if ply then
+            local q = inQueue(ply)
+            if q then table.remove(QUEUE, q) end
+            pcall(enableHud, ply, true)
+            if SEAT[i] and isValid(SEAT[i]) and not ply:inVehicle() then pcall(ply.enterVehicle, ply, SEAT[i]) end
+            if CFG.seatLock and SEAT[i] and isValid(SEAT[i]) then timer.simple(0.3, function() if isValid(SEAT[i]) and SLOT[i] == ply then pcall(SEAT[i].lock, SEAT[i]) end end) end
+        end
+        queueSend()
+    end
+    local function join(ply)
+        if slotOf(ply) then return "is already fighting" end
+        for i = 1, 2 do if not SLOT[i] then setSlot(i, ply) return "takes corner " .. ((i == 1) and "A" or "B") end end
+        if not inQueue(ply) then QUEUE[#QUEUE + 1] = ply queueSend() end
+        return "is #" .. inQueue(ply) .. " in line to fight"
+    end
+    local function leave(ply)
+        local i = slotOf(ply)
+        if i then setSlot(i, nil) end
+        local q = inQueue(ply)
+        if q then table.remove(QUEUE, q) queueSend() end
+    end
+    local function seatPos(i)
+        local r = ((i == 1) and -1 or 1) * (CFG.ringR + 45)
+        local sx, sy = C.x + C.ax * r, C.y + C.ay * r
+        return Vector(sx, sy, (ground(sx, sy, C.z) or C.z) + 2)
+    end
+    local function makeSeats()
+        pcall(prop.setPropUndo, false)
+        for i = 1, 2 do
+            if not (SEAT[i] and isValid(SEAT[i])) and prop.canSpawn() then
+                local ok, s = pcall(prop.createSeat, seatPos(i), Angle(0, C.ang + ((i == 1) and 0 or 180), 0), "models/nova/airboat_seat.mdl", true)
+                if ok and s then
+                    SEAT[i] = s
+                    pcall(s.setColor, s, (i == 1) and Color(90, 150, 255) or Color(255, 90, 80))
+                end
+            end
+        end
+    end
+    local function rotate()                           -- after a round: the loser to the back of the line, the next one in
+        local w = BSIMX.R.winner
+        local L = (w == 1) and 2 or ((w == 2) and 1 or ((not SLOT[2]) and 2 or 1))
+        while #QUEUE > 0 and not isValid(QUEUE[1]) do table.remove(QUEUE, 1) end
+        if #QUEUE == 0 then return end
+        local old, nxt = SLOT[L], table.remove(QUEUE, 1)
+        setSlot(L, nxt)
+        if old and isValid(old) then QUEUE[#QUEUE + 1] = old end
+    end
+    local function expose(i)                          -- the numbers the sims read
+        local f = F[i]
+        local e = BSIMX.F[i] or {}
+        BSIMX.F[i] = e
+        e.pos, e.gnd, e.hp, e.pilot, e.hits = Vector(f.x, f.y, f.gz + (f.hop or 0)), f.gz, f.hp, f.ply, HITS[i]
+        e.act = (f.mv == DOWN) and "down" or M[f.mv].id
+        e.spd = msqrt(f.vx * f.vx + f.vy * f.vy)
+    end
+    local function resetRound()
+        F[1], F[2] = newFighter(1), newFighter(2)
+        F[1].skill, F[2].skill = SKILL[1], SKILL[2]
+        RS.state, RS.t0, RS.endT = "intro", simT, simT + 3
+        BSIMX.R.winner, SEQ = nil, nil
+        expose(1) expose(2)
+    end
+    local function dist(a, b) return msqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+    local function busyUntil(f) local m = M[f.mv] return f.t0 + f.sx + m.a + m.r end
+    local function event(att, res, mv, x, y, z, dmg)  -- res: 0 hit 1 block 2 parry 3 whiff 4 sprawl 5 ko 6 slam
+        local l = ready()
+        if #l == 0 then return end
+        net.start("bs_h")
+        net.writeUInt(att, 2) net.writeUInt(res, 3) net.writeUInt(mv, 6)
+        net.writeVector(Vector(x, y, z)) net.writeUInt(clamp(math.floor(dmg + 0.5), 0, 63), 6)
+        net.send(l, true)
+    end
+    local function dash(f, ang, t)                    -- a burst along the ground
+        f.dashT, f.dashCd = t + 0.16, t + 0.9
+        f.dx, f.dy = mcos(ang / DEG), msin(ang / DEG)
+    end
+    local function start(f, mi, t)
+        local m = M[mi]
+        f.mv, f.t0, f.mvN, f.done = mi, t, (f.mvN + 1) % 256, false
+        f.sx = m.s
+        if m.reach then                               -- the lunge: the blow lands when the body has crossed the gap at dash speed
+            local o = F[3 - f.i]
+            local need = dist(f, o) - m.reach * 0.7
+            if need > 0 then f.sx = mmax(m.s, mmin(need, 320) / CFG.dashSpeed) end
+        end
+        f.guard = false
+        if mi <= NM then
+            BSIMX.used[m.id] = (BSIMX.used[m.id] or 0) + 1
+            f.last = m
+            if m.pivot then                           -- Juen Ma: a fast sidestep round the other one
+                local o = F[3 - f.i]
+                dash(f, matan2(o.y - f.y, o.x - f.x) * DEG + ((math.random() < 0.5) and 90 or -90), t)
+            end
+        end
+    end
+    local function facing(a, b, cone)
+        return mabs(angd(matan2(b.y - a.y, b.x - a.x) * DEG, a.yaw)) < cone
+    end
+    local function downNow(f, t) return f.ko or t < f.downT end
+    local function knockDown(b, t, secs)
+        b.mv, b.t0, b.mvN, b.done = DOWN, t, (b.mvN + 1) % 256, true
+        b.downT, b.stunT, b.combo, b.guard = t + secs, t + secs, nil, false
+        b.mercy, b.prot = t + secs + 3, t + secs + 1.2     -- rising fighters can't be hit for a moment; bots give a thrown player room
+    end
+    local function endRound(w, t)
+        RS.state, RS.endT = "end", t + 3
+        BSIMX.R.winner = w
+    end
+    -- a blow lands (or doesn't) at the start of its active phase
+    local function resolve(a, b, t)
+        local m = M[a.mv]
+        a.done = true
+        local d = dist(a, b)
+        local dx, dy = (b.x - a.x) / mmax(d, 1), (b.y - a.y) / mmax(d, 1)
+        local cx, cy, cz = (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, a.gz + (m.lv or 40)
+        if not m.reach or d > m.reach + 8 or not facing(a, b, 60) or downNow(b, t) then
+            event(a.i, 3, a.mv, cx, cy, cz, 0)
+            return
+        end
+        if t < (b.prot or 0) then event(a.i, 1, a.mv, cx, cy, cz, 0) return end
+        local bm = M[b.mv]
+        local inDef = bm.def and t >= b.t0 and t <= b.t0 + bm.s + bm.a + 0.04
+        if inDef and bm.ct == cls(m) then             -- the defence answers this kind of blow: he is open, the answerer counters
+            start(a, HIT, t) a.combo = nil a.stunT = t + 0.3
+            local sty = STY[b.style]
+            local cp = {}
+            for _, i in ipairs(sty.pool) do if not M[i].td and M[i].reach and M[i].reach >= d - 10 then cp[#cp + 1] = i end end
+            if #cp > 0 then b.combo, b.ci, b.nextT = { cp[math.random(#cp)] }, 0, t + 0.04 end      -- the counter is a blow, not a throw
+            event(b.i, m.td and 4 or 2, b.mv, cx, cy, cz, 0)
+            return
+        end
+        local guarded = (b.guard or inDef) and facing(b, a, 80) and not m.td and not m.floor
+        if guarded then                               -- covered: a little gets through
+            b.hp = b.hp - m.dmg * 0.12 * CFG.dmg
+            b.vx, b.vy = b.vx + dx * CFG.knockback * m.kb * 0.3, b.vy + dy * CFG.knockback * m.kb * 0.3
+            event(a.i, 1, a.mv, cx, cy, cz, m.dmg * 0.12)
+            return
+        end
+        local dmg = CFG.dmg * m.dmg * mrand(0.85, 1.15)
+        b.hp = b.hp - dmg
+        a.hits = (a.hits or 0) + 1
+        HITS[a.i] = HITS[a.i] + 1
+        b.combo, b.guard = nil, false
+        local kb = CFG.knockback * m.kb
+        if m.td then BSIMX.tdN = BSIMX.tdN + 1 end
+        if b.hp <= 0 then
+            b.hp, b.ko = 0, true
+            knockDown(b, t, 99)
+            b.vx, b.vy = b.vx + dx * (kb + 250), b.vy + dy * (kb + 250)
+            endRound(a.i, t)
+            event(a.i, 5, a.mv, cx, cy, cz, dmg)
+            return
+        end
+        if m.td or m.floor then
+            knockDown(b, t, m.td and m.stun or m.floor)
+            b.vx, b.vy = b.vx + dx * kb, b.vy + dy * kb
+            event(a.i, m.td and 6 or 0, a.mv, cx, cy, cz, dmg)
+            return
+        end
+        b.vx, b.vy = b.vx + dx * kb, b.vy + dy * kb
+        b.stunT = t + m.stun
+        start(b, HIT, t)
+        event(a.i, 0, a.mv, cx, cy, cz, dmg)
+    end
+    -- ---- a player's fighter: keys -------------------------------------------------------------
+    local IK = IN_KEY
+    local KB = { [IK.FORWARD] = 1, [IK.BACK] = 2, [IK.MOVELEFT] = 4, [IK.MOVERIGHT] = 8, [IK.SPEED] = 16 }
+    local function cycle(f, key, list)
+        f.kc = f.kc or {}
+        local n = ((simT - (f.kT or -9)) < 1 and f.kA == key) and (f.kc[key] or 0) % #list + 1 or 1
+        f.kc[key], f.kT, f.kA = n, simT, key
+        return MI[list[n]]
+    end
+    local function defend(f, o, t)                    -- the defence that answers what is coming
+        local om, c = M[o.mv], nil
+        c = om.reach and cls(om) or "s"
+        local pool = {}
+        for _, i in ipairs(DEFS) do if M[i].ct == c then pool[#pool + 1] = i end end
+        start(f, pool[math.random(#pool)], t)
+    end
+    local function act(f, o, a, t)                    -- a buffered key turned into a move
+        local sty = STY[f.style]
+        if a == 1 then start(f, cycle(f, "m1", sty.keys.strike), t)
+        elseif a == 2 then start(f, cycle(f, "m2", sty.keys.kick), t)
+        elseif a == 3 then start(f, cycle(f, "td", sty.keys.td), t)
+        elseif a == 4 then
+            local om = M[o.mv]
+            if om.reach and t < o.t0 + om.s + om.a then defend(f, o, t) else f.guard, f.guardT = true, t + 0.5 end
+        end
+    end
+    local function onPress(i, press, t)               -- 1 M1, 2 M2, 3 SHIFT dash, 4 SPACE guard (from the net or the game's own hook)
+        local f = F[i]
+        if not f then return end
+        f.pt = f.pt or {}
+        if t - (f.pt[press] or -9) < 0.15 then return end
+        f.pt[press] = t
+        if press == 3 then f.dashReq = t return end
+        if press == 4 then f.buf = { a = 4, t = t, mask = 4 } return end
+        local bit_ = (press == 1) and 1 or 2
+        if f.buf and f.buf.mask ~= 4 and t - f.buf.t < 0.07 then
+            f.buf.mask = bit.bor(f.buf.mask, bit_)
+            if f.buf.mask == 3 then f.buf.a = 3 end
+        else f.buf = { a = press, t = t, mask = bit_ } end
+    end
+    function humanThink(f, o, t, d)
+        local ply = f.ply
+        local ci = CIN[ply]
+        local function kd(k)
+            if ci and timer.curtime() - ci.t < 1 and bit.band(ci.bits, KB[k] or 0) ~= 0 then return true end
+            local ok, v = pcall(ply.keyDown, ply, k)
+            return ok and v
+        end
+        local fwd = (kd(IK.FORWARD) and 1 or 0) - (kd(IK.BACK) and 1 or 0)
+        local side = (kd(IK.MOVERIGHT) and 1 or 0) - (kd(IK.MOVELEFT) and 1 or 0)
+        local dx, dy = (o.x - f.x) / mmax(d, 1), (o.y - f.y) / mmax(d, 1)
+        if f.dashReq then                             -- SHIFT: a dash toward where you steer (forward when nothing is held)
+            local ang = matan2(dy, dx) * DEG
+            if fwd ~= 0 or side ~= 0 then ang = matan2(dy * fwd + dx * side, dx * fwd - dy * side) * DEG end
+            f.dashReq = nil
+            if t >= f.dashCd then dash(f, ang, t) end
+        end
+        if f.buf and (t - f.buf.t >= 0.07 or f.buf.mask == 3 or f.buf.mask == 4) then
+            local b = f.buf
+            f.buf = nil
+            if t - b.t < 0.4 then act(f, o, b.a, t) return 0, 0 end
+        end
+        if f.guardT > t then f.guard = true else f.guard = false end
+        if fwd > 0 and d < 34 then fwd = 0 end
+        local sp = CFG.walk * (f.guard and 0.6 or 1)
+        return (dx * fwd - dy * side) * sp, (dy * fwd + dx * side) * sp
+    end
+    -- ---- the bot's mind ------------------------------------------------------------------------
+    local function pickCombo(f, o, d, sty)            -- a move (and a follow-up) by range, the other's last move, and skill
+        local lm = o.last
+        local ws, tot = {}, 0
+        for _, i in ipairs(sty.pool) do
+            local m = M[i]
+            local w = 0
+            if m.pivot then w = (d > 90) and 0.3 or 0.15
+            elseif d <= m.reach + 14 then
+                w = 1
+                if lm and m.ct and m.ct == cls(lm) then w = 3 end
+                if m.td and (o.guard or o.stunT > simT) then w = w * 1.5 end
+            end
+            ws[i] = w tot = tot + w
+        end
+        if tot <= 0 then return nil end
+        local pick
+        if math.random() < (1 - f.skill) * 0.5 then
+            for _ = 1, 8 do local i = sty.pool[math.random(#sty.pool)] if ws[i] > 0 then pick = i break end end
+        end
+        if not pick then
+            local r = math.random() * tot
+            for _, i in ipairs(sty.pool) do r = r - ws[i] if r <= 0 and ws[i] > 0 then pick = i break end end
+        end
+        if not pick then return nil end
+        local c = { pick }
+        local fol = M[pick].fol and MI[M[pick].fol]
+        if fol and ws[fol] and ws[fol] > 0 and math.random() < f.skill then c[2] = fol end
+        return c
+    end
+    local function botThink(f, o, t, dt, d)
+        local sty = STY[f.style]
+        local om = M[o.mv]
+        if om.reach and o.mvN ~= f.reactTo and t < o.t0 + om.s and d < om.reach + 60 then   -- a blow coming in
+            f.reactTo = o.mvN
+            if math.random() < (0.15 + 0.45 * f.skill) * (o.ply and 0.4 or 1) then f.reactAt = t + mrand(0.01, 0.04) / (0.5 + f.skill)
+            else f.guard, f.guardT = f.guard or math.random() < 0.3 * f.skill + 0.15, t + 0.3 end
+        end
+        if f.reactAt and t >= f.reactAt then
+            f.reactAt = nil
+            if t < o.t0 + om.s + om.a and not downNow(f, t) then defend(f, o, t) return 0, 0 end
+        end
+        if f.combo then
+            if t >= f.nextT then
+                f.ci = f.ci + 1
+                local mi = f.combo[f.ci]
+                if not mi then
+                    f.combo = nil
+                    if math.random() < 0.4 and t >= f.dashCd then                -- break off: a dash round or away
+                        local b = matan2(o.y - f.y, o.x - f.x) * DEG
+                        dash(f, b + ({ 90, -90, 180, 135, -135 })[math.random(5)], t)
+                    end
+                else
+                    local mm = M[mi]
+                    if mm.pivot or d <= mm.reach + 14 then start(f, mi, t) f.nextT = t + mm.s + mm.a + mm.r + mrand(0.0, 0.05) return 0, 0 end
+                    f.combo = nil
+                end
+            end
+            return 0, 0
+        end
+        local dx, dy = (o.x - f.x) / mmax(d, 1), (o.y - f.y) / mmax(d, 1)
+        local want = sty.range
+        if d > want + 130 and t >= f.dashCd and math.random() < 0.5 then dash(f, matan2(dy, dx) * DEG, t) end
+        local fwd = clamp((d - want) * 0.1, -1, 1)
+        if t > (f.strafeT or 0) then f.strafe, f.strafeT = (math.random() < 0.5) and -1 or 1, t + mrand(0.6, 1.8) end
+        local side = sty.circle * f.strafe
+        local sp = CFG.walk
+        if t > f.guardT then f.guard, f.guardT = math.random() < sty.guard * 0.5, t + mrand(0.3, 0.8) end
+        if d <= want + 40 and t >= f.decT and not (o.ply and t < (o.mercy or 0)) then
+            f.decT = t + mrand(0.2, 0.7) / (0.5 + f.skill) * (o.ply and 1.5 or 1)
+            local c = pickCombo(f, o, d, sty)
+            if c then f.combo, f.ci, f.nextT = c, 0, t end
+        end
+        return (dx * fwd - dy * side) * sp, (dy * fwd + dx * side) * sp
+    end
+    local function think(f, o, t, dt)
+        local d = dist(f, o)
+        local want = matan2(o.y - f.y, o.x - f.x) * DEG
+        f.yaw = f.yaw + clamp(angd(want, f.yaw), -900 * dt, 900 * dt)
+        if downNow(f, t) then return 0, 0 end
+        local m = M[f.mv]
+        local busy = t < busyUntil(f)
+        if busy and m.reach and not f.done and t >= f.t0 + f.sx then resolve(f, o, t) end
+        if busy and m.reach and t < f.t0 + f.sx then   -- stepping into the blow at dash speed
+            local need = d - m.reach * 0.7
+            if need > 0 then
+                local v = mmin(need / mmax(f.sx - (t - f.t0), 0.02), CFG.dashSpeed)
+                return (o.x - f.x) / mmax(d, 1) * v, (o.y - f.y) / mmax(d, 1) * v, true
+            end
+        end
+        if busy or t < f.stunT then return 0, 0 end
+        if RS.state ~= "fight" then f.guard = true return 0, 0 end
+        if f.script then return 0, 0 end
+        if f.ply then return humanThink(f, o, t, d) end
+        return botThink(f, o, t, dt, d)
+    end
+    -- ---- a scripted 1v1 sequence: both fighters play their beats ------------------------------
+    local function startSeq()
+        local chain = RL[math.random(#RL)]
+        SEQ = { chain = chain, i = 1, nextT = simT, wait = simT }
+        F[1].script, F[2].script = true, true
+        F[1].combo, F[2].combo = nil, nil
+    end
+    local function endSeq()
+        SEQ = nil
+        F[1].script, F[2].script = nil, nil
+        BSIMX.seqN = BSIMX.seqN + 1
+    end
+    local function runSeq(t)
+        local q = SEQ
+        if t < q.nextT then return end
+        local id = q.chain[q.i]
+        if not id or F[1].ko or F[2].ko then endSeq() return end
+        local mi = MI[id]
+        local m = M[mi]
+        local a = F[1]                                -- the fighter whose style owns the move
+        local own = (id:sub(1, 2) == "TD") and "grappler" or "wingchun"
+        if F[1].style ~= own and F[2].style == own then a = F[2] end
+        if F[1].style == F[2].style then a = F[(q.i % 2 == 1) and 2 or 1] end
+        local b = F[3 - a.i]
+        local d = dist(a, b)
+        if m.reach and d > m.reach * 0.8 and t - q.wait < 0.7 then
+            if t >= a.dashCd then dash(a, matan2(b.y - a.y, b.x - a.x) * DEG, t) end
+            q.nextT = t + 0.08
+            return
+        end
+        if downNow(a, t) then endSeq() return end
+        start(a, mi, t)
+        q.i, q.nextT, q.wait = q.i + 1, t + m.s + m.a + m.r + 0.08, t + m.s + m.a + m.r + 0.08
+    end
+    -- ---- one simulation step -------------------------------------------------------------------
+    local function step(dt)
+        if not RS.running then return end
+        dt = dt * CFG.speed
+        simT = simT + dt
+        local t = simT
+        local R = BSIMX.R
+        if RS.state == "intro" and t >= RS.endT then
+            RS.state, RS.t0 = "fight", t
+            for i = 1, 2 do F[i].decT, F[i].dashCd = t + mrand(0.6, 1.1), t + 0.8 end    -- the bots size each other up first
+        end
+        if RS.state == "fight" then
+            R.t = mmax(0, CFG.roundTime - (t - RS.t0))
+            if t - RS.t0 > CFG.roundTime then
+                endRound((F[1].hp > F[2].hp) and 1 or ((F[2].hp > F[1].hp) and 2 or nil), t)
+            end
+        end
+        if RS.state == "end" and t >= RS.endT then R.n = R.n + 1 R.t = CFG.roundTime rotate() resetRound() return end
+        for i = 1, 2 do if SLOT[i] and not isValid(SLOT[i]) then setSlot(i, nil) end end
+        if RS.state == "fight" and not SEQ and not F[1].ply and not F[2].ply and t - (RS.seqT or 0) > 5 and math.random() < dt * 0.15
+           and not downNow(F[1], t) and not downNow(F[2], t) then
+            RS.seqT = t
+            startSeq()
+        end
+        if SEQ then runSeq(t) end
+        for i = 1, 2 do
+            local f, o = F[i], F[3 - i]
+            if f.mv == DOWN and not f.ko and t >= f.downT then       -- getting up
+                start(f, IDLE, t) f.stunT = t + 0.25
+            end
+            local wx, wy, direct = think(f, o, t, dt)
+            local sp = msqrt(f.vx * f.vx + f.vy * f.vy)
+            if downNow(f, t) or t < f.stunT or (f.skid and sp > 60) then       -- skidding: the floor slows the body
+                local ns = mmax(0, sp - CFG.skidDecel * dt)
+                if sp > 0 then f.vx, f.vy = f.vx * ns / sp, f.vy * ns / sp end
+                f.skid = ns > 60 and sp > 120
+            elseif t < f.dashT then
+                local v = CFG.dashSpeed * (0.5 + 0.5 * (f.dashT - t) / 0.16)
+                f.vx, f.vy = f.dx * v, f.dy * v
+            elseif direct then f.vx, f.vy = wx, wy
+            else
+                local k = 1 - math.exp(-9 * dt)
+                f.vx, f.vy = f.vx + (wx - f.vx) * k, f.vy + (wy - f.vy) * k
+            end
+            local m = M[f.mv]
+            f.hop = 0                                 -- a kick or sweep lifts the body a little, never more than hopMax
+            if m.hop and t >= f.t0 + f.sx * 0.4 and t < f.t0 + f.sx + m.a + 0.1 then      -- only around the moment of the blow
+                f.hop = CFG.hopMax * msin(math.pi * clamp((t - f.t0 - f.sx * 0.4) / (f.sx * 0.6 + m.a + 0.1), 0, 1))
+            end
+        end
+        for i = 1, 2 do                               -- move, keep apart, keep in the ring, keep on the ground
+            local f, o = F[i], F[3 - i]
+            f.px, f.py = f.x, f.y
+            f.x, f.y = f.x + f.vx * dt, f.y + f.vy * dt
+            local d = dist(f, o)
+            if d < 30 then
+                local px, py = (f.x - o.x) / mmax(d, 0.1), (f.y - o.y) / mmax(d, 0.1)
+                f.x, f.y = f.x + px * (30 - d) * 0.5, f.y + py * (30 - d) * 0.5
+            end
+            local rx, ry = f.x - C.x, f.y - C.y
+            local rr = msqrt(rx * rx + ry * ry)
+            if rr > CFG.ringR then f.x, f.y = C.x + rx / rr * CFG.ringR, C.y + ry / rr * CFG.ringR end
+            if (f.x - f.px) ^ 2 + (f.y - f.py) ^ 2 > 4 then       -- ground under the new spot: a wall or a drop stops the move
+                local g = ground(f.x, f.y, f.gz)
+                if g and mabs(g - f.gz) <= 30 then f.gz = g
+                else f.x, f.y, f.vx, f.vy = f.px, f.py, 0, 0 end
+            end
+            expose(i)
+        end
+    end
+    local function send()
+        local l = ready()
+        if #l == 0 then return end
+        net.start("bs_s")
+        net.writeVector(Vector(C.x, C.y, C.z))
+        net.writeUInt(clamp(math.floor(CFG.speed * 100), 0, 255), 8)
+        net.writeUInt(({ intro = 0, fight = 1, ["end"] = 2 })[RS.state], 2)
+        net.writeUInt(clamp(math.floor(BSIMX.R.t), 0, 255), 8)
+        net.writeUInt(BSIMX.R.n % 256, 8) net.writeUInt(BSIMX.R.winner or 0, 2)
+        for i = 1, 2 do
+            local f = F[i]
+            net.writeInt(clamp(math.floor(f.x - C.x), -2047, 2047), 12) net.writeInt(clamp(math.floor(f.y - C.y), -2047, 2047), 12)
+            net.writeInt(clamp(math.floor(f.gz - C.z), -2047, 2047), 12) net.writeUInt(clamp(math.floor(f.hop), 0, 127), 7)
+            net.writeUInt(math.floor((f.yaw % 360) / 360 * 1023), 10)
+            net.writeUInt(f.mv, 6) net.writeUInt(f.mvN, 8)
+            net.writeUInt(clamp(math.floor((simT - f.t0) * 100), 0, 255), 8)
+            net.writeUInt(clamp(math.ceil(f.hp), 0, 127), 7)
+            net.writeBool(f.guard) net.writeBool(simT < f.stunT) net.writeBool(simT < f.dashT)
+            net.writeBool(f.style == "grappler")
+            net.writeInt(clamp(math.floor(f.vx / 8), -511, 511), 10) net.writeInt(clamp(math.floor(f.vy / 8), -511, 511), 10)
+            net.writeUInt((f.ply and isValid(f.ply)) and f.ply:entIndex() or 0, 13)
+        end
+        net.send(l, true)
+    end
+    placeRing(CHIP:getPos())
+    resetRound()
+    timer.simple(0.5, makeSeats)
+    hook.add("KeyPress", "bs_keys", function(ply, key)
+        local i = slotOf(ply)
+        if not i or not F[i] then return end
+        local press = (key == IK.ATTACK) and 1 or (key == IK.ATTACK2) and 2 or (key == IK.SPEED) and 3 or (key == IK.JUMP) and 4 or 0
+        if press > 0 then onPress(i, press, simT) end
+    end)
+    hook.add("PlayerEnteredVehicle", "bs_seat", function(ply, veh)
+        for i = 1, 2 do
+            if veh == SEAT[i] then
+                local mine = slotOf(ply)
+                if SLOT[i] == ply then
+                    pcall(enableHud, ply, true)
+                    if CFG.seatLock then pcall(veh.lock, veh) end
+                elseif not SLOT[i] then
+                    if mine then SLOT[mine] = nil if F[mine] then F[mine].ply = nil end end
+                    setSlot(i, ply)
+                else
+                    pcall(veh.ejectDriver, veh)
+                    if not mine then join(ply) end
+                end
+            end
+        end
+    end)
+    hook.add("PlayerLeaveVehicle", "bs_seat", function(ply, veh)
+        for i = 1, 2 do if veh == SEAT[i] and SLOT[i] == ply then setSlot(i, nil) end end
+    end)
+    hook.add("PlayerDisconnected", "bs_left", function(ply) leave(ply) READY[ply] = nil CIN[ply] = nil end)
+    net.receive("bs_in", function(_, ply)             -- held keys + a press (1 M1, 2 M2, 3 SHIFT, 4 SPACE, 5 leave)
+        local bits, press = net.readUInt(5), net.readUInt(3)
+        CIN[ply] = { bits = bits, t = timer.curtime() }
+        local i = slotOf(ply)
+        if not i or press == 0 then return end
+        if press == 5 then leave(ply) return end
+        onPress(i, press, simT)
+    end)
+    timer.create("bs_step", 1 / 30, 0, function() step(1 / 30) end)
+    timer.create("bs_send", 1 / 16, 0, send)
+    pcall(enableHud, OWNER, true)
+    hook.add("PlayerSay", "bs_chat", function(ply, text)
+        if text:sub(1, 3) ~= "!bs" then return end
+        local a = {}
+        for w in text:gmatch("%S+") do a[#a + 1] = w:lower() end
+        local c = a[2]
+        local name = ply:getName()
+        if c == "join" or c == "play" then return "[BS] " .. name .. " " .. join(ply) end
+        if c == "leave" then leave(ply) return "[BS] " .. name .. " left the fight" end
+        if c == "style" and STY[a[3] or ""] then PREF[ply] = a[3] return "[BS] " .. name .. " will fight " .. STY[a[3]].name end
+        if ply ~= OWNER then return end
+        if c == "start" then RS.running = true
+        elseif c == "stop" then RS.running = false
+        elseif c == "reset" then BSIMX.R.n = 1 resetRound()
+        elseif (c == "a" or c == "b") and STY[a[3] or ""] then
+            if c == "a" then CFG.styleA = a[3] else CFG.styleB = a[3] end
+            resetRound()
+        elseif c == "skill" and (a[3] == "a" or a[3] == "b") and tonumber(a[4]) then
+            local i = (a[3] == "a") and 1 or 2
+            SKILL[i] = clamp(tonumber(a[4]), 0.2, 1)
+            F[i].skill = SKILL[i]
+        elseif c == "speed" and tonumber(a[3]) then CFG.speed = clamp(tonumber(a[3]), 0.2, 1.5)
+        elseif c == "here" then
+            local tr = OWNER:getEyeTrace()
+            if tr and tr.HitPos then
+                placeRing(tr.HitPos) resetRound()
+                for i = 1, 2 do if SEAT[i] and isValid(SEAT[i]) then pcall(SEAT[i].setPos, SEAT[i], seatPos(i)) end end
+            end
+        elseif c ~= "cam" then
+            print("!bs join | leave | style <s> | start | stop | reset | a|b <s> | skill a|b 0.2-1 | speed 0.2-1.5 | here | cam   (styles: wingchun, grappler)")
+        end
+        return ""
+    end)
+    hook.add("ClientInitialized", "bs_hud", function(ply)
+        READY[ply] = true
+        if ply == OWNER then pcall(enableHud, OWNER, true) end
+        queueSend()
+    end)
+    return
+end
+
+-- ============================================================================
+-- THE PICTURE (every client): two bone-posed holograms, the dust, impacts, the owner's camera and the HUD
+-- ============================================================================
+local ME, OWNER = player(), owner()
+local IS_OWNER = ME == OWNER
+local S = { cx = 0, cy = 0, cz = 0, speed = 1, state = 0, left = 60, winner = 0, round = 1, got = false }
+local FC = { {}, {} }
+local clientT = 0
+BSIMX.D = { spawned = 0, active = 0, maxR = 0 }
+local BN = { "ValveBiped.Bip01_Spine", "ValveBiped.Bip01_Spine1", "ValveBiped.Bip01_Spine2", "ValveBiped.Bip01_Spine4",
+             "ValveBiped.Bip01_Head1", "ValveBiped.Bip01_R_Clavicle", "ValveBiped.Bip01_R_UpperArm", "ValveBiped.Bip01_R_Forearm",
+             "ValveBiped.Bip01_R_Hand", "ValveBiped.Bip01_L_Clavicle", "ValveBiped.Bip01_L_UpperArm", "ValveBiped.Bip01_L_Forearm",
+             "ValveBiped.Bip01_L_Hand", "ValveBiped.Bip01_R_Thigh", "ValveBiped.Bip01_R_Calf", "ValveBiped.Bip01_R_Foot",
+             "ValveBiped.Bip01_L_Thigh", "ValveBiped.Bip01_L_Calf", "ValveBiped.Bip01_L_Foot" }
+local NB = #BN
+-- POSES: bone-local rotations added to the model's standing animation (pitch, yaw, roll per bone above)
+local IN = CFG.armIn
+local P = {}
+P.wcStance = { [1] = { 0, 4, 0 }, [5] = { 0, -8, 0 },
+    [11] = { -14 * IN, -58, 0 }, [12] = { 0, -55, 0 }, [7] = { 22 * IN, -42, 0 }, [8] = { 0, -100, 0 },
+    [14] = { 0, -16, 0 }, [15] = { 0, 30, 0 }, [16] = { 0, -14, 0 }, [17] = { 0, -16, 0 }, [18] = { 0, 30, 0 }, [19] = { 0, -14, 0 } }
+P.grapStance = { [1] = { 0, 14, 0 }, [3] = { 0, 0, 8 }, [5] = { 0, -14, 0 },
+    [11] = { -18 * IN, -40, 0 }, [12] = { 0, -90, 0 }, [7] = { 20 * IN, -34, 0 }, [8] = { 0, -90, 0 },
+    [14] = { 0, -26, 0 }, [15] = { 0, 44, 0 }, [16] = { 0, -16, 0 }, [17] = { 0, -26, 0 }, [18] = { 0, 44, 0 }, [19] = { 0, -16, 0 } }
+P.jab = { [3] = { 0, 2, 8 }, [7] = { 4 * IN, -88, 0 }, [8] = { 0, -6, 0 }, [9] = { 0, 0, CFG.fistRoll }, [11] = { -16 * IN, -52, 0 }, [12] = { 0, -70, 0 } }
+P.chain = { [3] = { 0, 2, -8 }, [11] = { -4 * IN, -88, 0 }, [12] = { 0, -6, 0 }, [13] = { 0, 0, -CFG.fistRoll }, [7] = { 16 * IN, -52, 0 }, [8] = { 0, -70, 0 } }
+P.palm = { [1] = { 0, 10, 0 }, [3] = { 0, 6, 12 }, [7] = { 4 * IN, -84, 0 }, [8] = { 0, -4, 0 }, [9] = { 0, -55, CFG.fistRoll },
+    [11] = { -16 * IN, -52, 0 }, [12] = { 0, -70, 0 }, [15] = { 0, 40, 0 }, [18] = { 0, 40, 0 } }
+P.elbow = { [3] = { 0, 4, 30 }, [7] = { 40 * IN, -80, 0 }, [8] = { 0, -142, 0 }, [11] = { -16 * IN, -52, 0 }, [12] = { 0, -80, 0 } }
+P.trap = { [3] = { 0, 4, 12 }, [7] = { 4 * IN, -88, 0 }, [8] = { 0, -6, 0 }, [9] = { 0, 0, CFG.fistRoll }, [11] = { -45 * IN, -60, 0 }, [12] = { 0, -62, 0 } }
+P.guard = { [3] = { 0, 0, -6 }, [11] = { -10 * IN, -60, 0 }, [12] = { 0, -40, 0 }, [13] = { 0, 0, 80 }, [7] = { 30 * IN, -56, 0 }, [8] = { 0, -70, 0 } }
+P.kick = { [1] = { 0, -8, 0 } }
+P.low = { [1] = { 0, 4, 0 } }
+P.pivot = { [1] = { 0, 6, 0 }, [3] = { 0, 0, 18 }, [5] = { 0, 0, -14 } }
+P.shoot = { [1] = { 0, 62, 0 }, [5] = { 0, -34, 0 }, [7] = { 20 * IN, -66, 0 }, [8] = { 0, -24, 0 }, [11] = { -20 * IN, -66, 0 }, [12] = { 0, -24, 0 },
+    [14] = { 0, -44, 0 }, [15] = { 0, 64, 0 }, [17] = { 0, -10, 0 }, [18] = { 0, 20, 0 } }
+P.trip = { [1] = { 0, -10, 0 }, [3] = { 0, 4, 20 }, [7] = { 30 * IN, -60, 0 }, [8] = { 0, -60, 0 }, [11] = { -30 * IN, -60, 0 }, [12] = { 0, -60, 0 } }
+P.throw = { [1] = { 0, 28, 0 }, [3] = { 0, 8, 40 }, [7] = { 20 * IN, -70, 0 }, [8] = { 0, -60, 0 }, [11] = { -20 * IN, -70, 0 }, [12] = { 0, -60, 0 },
+    [15] = { 0, 36, 0 }, [18] = { 0, 36, 0 } }
+P.slam = { [1] = { 0, 34, 0 }, [7] = { 0, -130, 0 }, [8] = { 0, -30, 0 }, [11] = { 0, -130, 0 }, [12] = { 0, -30, 0 }, [15] = { 0, 30, 0 }, [18] = { 0, 30, 0 } }
+P.hit = { [1] = { 0, -10, 0 }, [3] = { 0, -6, 12 }, [5] = { 0, 26, 14 } }
+P.down = { [1] = { 0, -6, 0 }, [5] = { 0, 20, 30 }, [7] = { -30 * IN, -10, 0 }, [8] = { 0, -20, 0 }, [11] = { 30 * IN, -10, 0 }, [12] = { 0, -20, 0 },
+    [15] = { 0, 20, 0 }, [18] = { 0, 10, 0 } }
+local KICK = { kick = { th = -85, ch = 95, ft = -25, yaw = 0 }, low = { th = -50, ch = 70, ft = -10, yaw = 50 } }
+local H = { {}, {} }
+local function findSeq(h, pats)
+    local ok, list = pcall(h.getSequenceList, h)
+    if not ok or type(list) ~= "table" then return nil end
+    for _, pat in ipairs(pats) do
+        for id, name in pairs(list) do
+            if type(name) == "string" and name:lower():find(pat) then return (type(id) == "number") and id or nil end
+        end
+    end
+end
+for i = 1, 2 do
+    local ok, h = pcall(hologram.create, chip():getPos(), Angle(), (i == 1) and CFG.modelA or CFG.modelB)
+    if ok and h then
+        local E = H[i]
+        E.h, E.bone, E.cyc = h, {}, 0
+        if i == 2 then pcall(h.setColor, h, Color(120, 120, 130)) end
+        for b, n in ipairs(BN) do
+            local okb, id = pcall(h.lookupBone, h, n)
+            if okb and id and id >= 0 then E.bone[b] = id end
+        end
+        E.idle = findSeq(h, { "^idle_unarmed", "^idle_subtle", "^idle01", "^idle" })
+        E.walk = findSeq(h, { "^walk_all", "walkunarmed", "^walk" })
+        E.run = findSeq(h, { "^run_all", "^run" })
+    end
+end
+
+-- ---- the dust: small puffs on a reused hologram pool ---------------------------------------------
+local PUF = { pool = {}, tint = { 176, 164, 142 }, sampT = -9 }
+local PV, PS, PC = Vector(), Vector(1, 1, 1), Color(255, 255, 255, 255)
+local function puff(x, y, z, vx, vy, vz, r1, life, cr, cg, cb, al)   -- r1: the radius it swells to
+    r1 = mmin(r1, 60)
+    local p
+    for i = 1, #PUF.pool do if not PUF.pool[i].busy then p = PUF.pool[i] break end end
+    if not p then
+        if #PUF.pool >= CFG.dustPuffMax or not hologram.canSpawn() then return end
+        if cpuAverage() > cpuMax() * 0.75 then return end        -- quality governor: no new dust when the chip is busy
+        local ok, h = pcall(hologram.create, Vector(0, 0, -9000), Angle(), "models/hunter/misc/sphere025x025.mdl")
+        if not (ok and h) then return end
+        pcall(h.setNoDraw, h, true)
+        p = { h = h, busy = false }
+        PUF.pool[#PUF.pool + 1] = p
+    end
+    p.busy, p.t0, p.life = true, timer.curtime(), life
+    p.x, p.y, p.z, p.vx, p.vy, p.vz, p.r1 = x, y, z, vx, vy, vz, r1
+    p.cr, p.cg, p.cb, p.al = cr or PUF.tint[1], cg or PUF.tint[2], cb or PUF.tint[3], al or 150
+    p.flat = 0.7 + 0.2 * ((x * 0.37 + y * 0.61) % 1)
+    pcall(p.h.setNoDraw, p.h, false)
+    BSIMX.D.spawned = BSIMX.D.spawned + 1
+    if r1 > BSIMX.D.maxR then BSIMX.D.maxR = r1 end
+end
+local function dust(x, y, z, n, spread, up, size)    -- n small puffs thrown out from a point on the floor
+    for _ = 1, n do
+        local a = math.random() * 6.2832
+        local sp = mrand(0.4, 1) * spread
+        puff(x + mcos(a) * 4, y + msin(a) * 4, z + 2, mcos(a) * sp, msin(a) * sp, mrand(0.3, 1) * up,
+             mrand(0.7, 1.3) * size * CFG.dustScale, mrand(0.5, 0.9))
+    end
+end
+local function puffStep(t)
+    local active = 0
+    for i = 1, #PUF.pool do
+        local p = PUF.pool[i]
+        if p.busy then
+            local tt = t - p.t0
+            local u = tt / p.life
+            if u >= 1 or not isValid(p.h) then
+                p.busy = false
+                if isValid(p.h) then pcall(p.h.setNoDraw, p.h, true) end
+            else
+                active = active + 1
+                local e = 1 - (1 - mmin(1, tt / 0.45)) ^ 3        -- out fast, stopped by the air
+                PV.x, PV.y, PV.z = p.x + p.vx * e * 0.45, p.y + p.vy * e * 0.45, p.z + p.vz * tt * 0.5
+                p.h:setPos(PV)
+                local sc = (p.r1 * (0.3 + 0.7 * mmin(1, tt / 0.5)) * (1 - 0.3 * u * u)) / 6
+                PS.x, PS.y, PS.z = sc, sc, sc * p.flat
+                p.h:setScale(PS)
+                local al = math.floor((1 - u) * (1 - u) * p.al / 8) * 8
+                if al ~= p.la then
+                    p.la = al
+                    PC.r, PC.g, PC.b, PC.a = p.cr, p.cg, p.cb, al
+                    p.h:setColor(PC)
+                end
+            end
+        end
+    end
+    BSIMX.D.active = active
+end
+local function sampleTint(t)                          -- the dust takes the colour of the ground
+    if t - PUF.sampT < 1.5 or not S.got then return end
+    PUF.sampT = t
+    local ok, c = pcall(render.traceSurfaceColor, Vector(S.cx, S.cy, S.cz + 24), Vector(S.cx, S.cy, S.cz - 24))
+    if ok and c and c[1] and c[1] == c[1] and c[1] + c[2] + c[3] > 30 and c[1] <= 255 then
+        PUF.tint = { clamp(c[1] * 0.6 + 96, 60, 245), clamp(c[2] * 0.6 + 92, 60, 240), clamp(c[3] * 0.6 + 84, 55, 235) }
+    end
+end
+
+-- ---- snapshots and events ------------------------------------------------------------------------
+net.receive("bs_s", function()
+    local c = net.readVector()
+    S.cx, S.cy, S.cz = c.x, c.y, c.z
+    S.speed = net.readUInt(8) / 100
+    S.state, S.left = net.readUInt(2), net.readUInt(8)
+    S.round, S.winner = net.readUInt(8), net.readUInt(2)
+    for i = 1, 2 do
+        local f = FC[i]
+        f.tx, f.ty, f.tz = S.cx + net.readInt(12), S.cy + net.readInt(12), S.cz + net.readInt(12)
+        f.thop = net.readUInt(7)
+        f.tyaw = net.readUInt(10) / 1023 * 360
+        local mv, mvN, el = net.readUInt(6), net.readUInt(8), net.readUInt(8) / 100
+        if mvN ~= f.mvN or not f.mv then
+            if f.mv then f.pmv, f.pt0 = f.mv, f.t0 end
+            f.mv, f.mvN, f.t0, f.nt = mv, mvN, clientT - el, clientT
+            if M[mv] and M[mv].pivot then f.pivotNow = true end
+        end
+        f.hp = net.readUInt(7)
+        f.guard, f.stun, f.dash, f.grap = net.readBool(), net.readBool(), net.readBool(), net.readBool()
+        f.vx, f.vy = net.readInt(10) * 8, net.readInt(10) * 8
+        local pi = net.readUInt(13)
+        f.ply = (pi > 0) and entity(pi) or nil
+        f.st = clientT
+        if not f.x then f.x, f.y, f.z, f.yaw, f.hop = f.tx, f.ty, f.tz, f.tyaw, 0 end
+    end
+    S.got = true
+end)
+local QL = {}
+net.receive("bs_q", function()
+    QL = {}
+    for i = 1, net.readUInt(4) do QL[i] = net.readEntity() end
+end)
+local function fname(f)
+    if f.ply and isValid(f.ply) then return f.ply:getName() end
+    return "BOT"
+end
+local function snd(path, x, y, z, pitch, vol) pcall(sound.emitSound, path, Vector(x, y, z), 75, pitch or 100, vol or 1) end
+local FEEL = { freeze = 0, kick = 0, shake = 0 }
+local BANNER = { text = "", t = -9 }
+net.receive("bs_h", function()
+    local att, res, mv, pos, dmg = net.readUInt(2), net.readUInt(3), net.readUInt(6), net.readVector(), net.readUInt(6)
+    local m = M[mv] or M[IDLE]
+    local x, y, z = pos.x, pos.y, pos.z
+    local tg = FC[3 - att]
+    local gz = tg.z or S.cz
+    if res == 0 or res == 5 or res == 6 then
+        local g = clamp(dmg / 10, 0, 1)
+        snd("physics/body/body_medium_impact_hard" .. math.random(1, 6) .. ".wav", x, y, z, 118 - 26 * g + mrand(-6, 6), 0.3 + 0.7 * g)
+        if CFG.hitStop then FEEL.freeze = mmax(FEEL.freeze, 0.03 + 0.06 * g) end
+        FEEL.kick, FEEL.shake = mmax(FEEL.kick, 2 + 5 * g), mmax(FEEL.shake, 0.6 + 2 * g)
+        puff(x, y, z, 0, 0, 20, 14 * CFG.dustScale, 0.18, 255, 255, 255, 220)          -- the flash
+        dust(tg.x or x, tg.y or y, gz, 2, 80, 25, 22)
+        if res == 6 then                                                               -- slam: a low ring burst
+            for k = 0, 5 do
+                local a = k * 1.0472
+                puff(tg.x + mcos(a) * 14, tg.y + msin(a) * 14, gz + 2, mcos(a) * 150, msin(a) * 150, 8, mrand(22, 34) * CFG.dustScale, 0.8)
+            end
+            snd("physics/body/body_medium_break2.wav", x, y, gz, 90, 1)
+            BANNER.text, BANNER.t = string.upper(m.name or ""), clientT
+        elseif res == 5 then BANNER.text, BANNER.t = "K.O.", clientT end
+    elseif res == 1 then snd("physics/body/body_medium_impact_soft" .. math.random(1, 7) .. ".wav", x, y, z, 110, 0.8)
+    elseif res == 2 or res == 4 then
+        snd("physics/body/body_medium_impact_hard" .. math.random(1, 6) .. ".wav", x, y, z, 150, 0.4)
+        puff(x, y, z, 0, 0, 10, 9 * CFG.dustScale, 0.15, 200, 220, 255, 200)
+        BANNER.text, BANNER.t = (res == 2) and "PARRY" or "SPRAWL", clientT
+    end
+end)
+
+-- ---- animation -----------------------------------------------------------------------------------
+local function shape(u, s, a, r)
+    if u < 0 then return 0 end
+    local w
+    if u < s then w = (s > 0) and u / s or 1 elseif u < s + a then w = 1 elseif r > 0 and u < s + a + r then w = 1 - (u - s - a) / r else return 0 end
+    return w * w * (3 - 2 * w)
+end
+local D = {}
+for b = 1, NB do D[b] = { 0, 0, 0 } end
+local function blend(pz, w)
+    if not pz or w <= 0.001 then return end
+    for b, v in pairs(pz) do
+        local d = D[b]
+        d[1], d[2], d[3] = d[1] + (v[1] - d[1]) * w, d[2] + (v[2] - d[2]) * w, d[3] + (v[3] - d[3]) * w
+    end
+end
+local function add(b, p, y, r) local d = D[b] d[1], d[2], d[3] = d[1] + p, d[2] + y, d[3] + r end
+local function clipPose(m, mvN)                       -- chain punches alternate hands, guards alternate sides
+    local c = m.clip
+    if c == "chain" and mvN % 2 == 1 then return P.chain end
+    if c == "chain" then return P.jab end
+    return P[c]
+end
+local MA = Angle()
+local function dustTrail(f, i, dt)                    -- dash scuffs, skids, landings: small puffs along the floor
+    local sp = msqrt(f.vx * f.vx + f.vy * f.vy)
+    local gz = f.z
+    f.dd = (f.dd or 0) + sp * dt
+    local skid = (f.stun or (M[f.mv] and f.mv == DOWN)) and sp > 200
+    if (sp > 500 or skid) and f.dd > 38 then
+        f.dd = 0
+        dust(f.x - f.vx / sp * 14, f.y - f.vy / sp * 14, gz, skid and 1 or 2, 50, 20, skid and 24 or 18)
+    elseif sp < 300 then f.dd = mmin(f.dd, 30) end
+    if f.pivotNow then f.pivotNow = false dust(f.x, f.y, gz, 3, 70, 15, 18) end
+    if (f.hop or 0) < 2 and (f.lhop or 0) > 12 then dust(f.x, f.y, gz, 2, 60, 15, 20) end
+    f.lhop = f.hop or 0
+end
+local function animate(i, dt)
+    local E, f = H[i], FC[i]
+    local h = E.h
+    if not (h and isValid(h) and f.x) then return end
+    local k = 1 - math.exp(-20 * dt)
+    local age = mmin(clientT - (f.st or clientT), 0.1)
+    f.x, f.y = f.x + (f.tx + f.vx * age - f.x) * k, f.y + (f.ty + f.vy * age - f.y) * k
+    f.z, f.hop = f.z + (f.tz - f.z) * k, f.hop + (f.thop - f.hop) * k
+    f.yaw = f.yaw + angd(f.tyaw, f.yaw) * k
+    dustTrail(f, i, dt)
+    local m = M[f.mv] or M[IDLE]
+    local u = clientT - (f.t0 or 0)
+    for b = 1, NB do local d = D[b] d[1], d[2], d[3] = 0, 0, 0 end
+    blend(f.grap and P.grapStance or P.wcStance, 1)
+    f.gw = (f.gw or 0) + (((f.guard and m.i == IDLE) and 1 or 0) - (f.gw or 0)) * (1 - math.exp(-10 * dt))
+    if f.gw > 0.01 then blend(P.guard, f.gw * 0.5) end
+    local yawOff, zOff, pitch = f.grap and -20 or 0, 0, 0
+    local dw = (f.mv == DOWN) and 1 or 0
+    f.dw = (f.dw or 0) + (dw - (f.dw or 0)) * (1 - math.exp(-((dw == 1) and 14 or 5) * dt))   -- tips over fast, gets up slower
+    if f.dw > 0.01 then blend(P.down, f.dw) pitch, zOff = -82 * f.dw * f.dw, -4 * f.dw end
+    if m.i ~= IDLE and m.i ~= DOWN then
+        local pm = f.pmv and M[f.pmv]
+        if pm and pm.clip and pm.i ~= DOWN then
+            local fade = 1 - clamp((clientT - (f.nt or 0)) / 0.1, 0, 1)
+            if fade > 0 then blend(clipPose(pm, f.mvN - 1), mmax(shape(clientT - f.pt0, pm.s, pm.a, pm.r), 0.5) * fade) end
+        end
+        local w = shape(u, m.s, m.a, math.max(m.r, 0.01))
+        if m.i == HIT then w = clamp(1 - u / 0.3, 0, 1) end
+        blend(clipPose(m, f.mvN), w)
+        local K = KICK[m.clip]
+        if K and w > 0 then
+            local ext = (u < m.s) and clamp((u - m.s * 0.3) / (m.s * 0.7), 0, 1) or (1 - clamp((u - m.s - m.a) / mmax(m.r, 0.01), 0, 0.5))
+            add(14, 0, K.th * w, 0) add(15, 0, K.ch * w * (1 - ext), 0) add(16, 0, K.ft * w, 0)
+            add(17, 0, -6 * w, 0) add(18, 0, 14 * w, 0)
+            yawOff = yawOff + K.yaw * w
+        end
+    end
+    local br = msin(clientT * 2.2 + i)
+    add(3, 0, 1.2 * br, 0) add(5, 0, -0.8 * br, 0)
+    local sp = msqrt(f.vx * f.vx + f.vy * f.vy)
+    local seq = (sp > 700 and E.run) or ((sp > 20) and E.walk) or E.idle
+    seq = seq or E.idle
+    if seq then
+        E.cyc = (E.cyc + dt * ((seq == E.idle) and 0.2 or clamp(sp / 90, 0.4, 2.2) * 0.9)) % 1
+        pcall(h.setAnimation, h, seq, E.cyc, 0)
+    end
+    PV.x, PV.y, PV.z = f.x, f.y, f.z + f.hop + zOff
+    h:setPos(PV)
+    h:setAngles(Angle(pitch, f.yaw + yawOff, 0))
+    for b = 1, NB do
+        local id = E.bone[b]
+        if id then
+            local d = D[b]
+            MA.p, MA.y, MA.r = d[1], d[2], d[3]
+            pcall(h.manipulateBoneAngles, h, id, MA)
+        end
+    end
+end
+-- ---- your keys (when you fight from a corner chair): read here and sent, since the game's own are locked ---
+local KIN = { bits = -1, sendT = 0, eT = nil, lock = nil, lockT = 0 }
+local function myCorner() for i = 1, 2 do if FC[i].ply == ME then return i end end end
+local function kdown(k) local ok, v = pcall(input.isKeyDown, k) return ok and v end
+local function sendIn(press)
+    if net.getBytesLeft() < 50 then return end
+    net.start("bs_in") net.writeUInt(math.max(KIN.bits, 0), 5) net.writeUInt(press or 0, 3) net.send()
+    KIN.sendT = timer.curtime()
+end
+local function inputStep()
+    local mine = myCorner()
+    local t = timer.curtime()
+    local seated = mine and ME:inVehicle()
+    if not seated then KIN.armed = false end
+    local want = (CFG.seatLock and seated) and true or false
+    if want ~= KIN.lock and t >= KIN.lockT then
+        local okl, locked = pcall(input.isControlLocked)
+        if not (okl and locked == want) then pcall(input.lockControls, want) end
+        KIN.lockT = t + 0.5
+        local okl2, locked2 = pcall(input.isControlLocked)
+        if okl2 and locked2 == want then KIN.lock = want end
+    end
+    if not mine then return end
+    local bits = (kdown(KEY.W) and 1 or 0) + (kdown(KEY.S) and 2 or 0) + (kdown(KEY.A) and 4 or 0) + (kdown(KEY.D) and 8 or 0)
+                 + (kdown(KEY.LSHIFT) and 16 or 0)
+    if bits ~= KIN.bits or t - KIN.sendT > 0.2 then KIN.bits = bits sendIn(0) end
+    if kdown(KEY.E) then                              -- hold E: leave the chair
+        if KIN.armed then
+            KIN.eT = KIN.eT or t
+            if t - KIN.eT > 0.8 then KIN.eT, KIN.armed = t + 99, false sendIn(5) end
+        end
+    else KIN.eT, KIN.armed = nil, seated end
+end
+hook.add("inputPressed", "bs_keys", function(key)
+    if not myCorner() then return end
+    local press = (key == MOUSE.LEFT) and 1 or (key == MOUSE.RIGHT) and 2 or (key == KEY.LSHIFT) and 3 or (key == KEY.SPACE) and 4 or 0
+    if press > 0 then sendIn(press) end
+end)
+hook.add("think", "bs_anim", function()
+    local dt = timer.frametime()
+    if FEEL.freeze > 0 then FEEL.freeze = FEEL.freeze - dt dt = 0 end
+    FEEL.kick, FEEL.shake = mmax(0, FEEL.kick - timer.frametime() * 30), mmax(0, FEEL.shake - timer.frametime() * 6)
+    clientT = clientT + dt * S.speed
+    inputStep()
+    puffStep(timer.curtime())
+    if not S.got then return end
+    sampleTint(timer.curtime())
+    for i = 1, 2 do animate(i, dt * S.speed) end
+end)
+
+-- ---- the view and HUD ----------------------------------------------------------------------------
+local CAM = { on = CFG.cam, yaw = 0, x = 0, y = 0, z = 0, init = false }
+hook.add("PlayerChat", "bs_cam", function(ply, text)
+    if ply == OWNER and text:lower() == "!bs cam" then CAM.on = not CAM.on CAM.init = false end
+end)
+local CV = { origin = Vector(), angles = Angle(), drawviewer = true }
+hook.add("calcview", "bs_cam", function(pos, ang, fov)
+    if not (S.got and FC[1].x and FC[2].x) then return end
+    local mine = myCorner()
+    if mine and ME:inVehicle() then                   -- seated and fighting: behind your own shoulder
+        local f, o = FC[mine], FC[3 - mine]
+        local yw = matan2(o.y - f.y, o.x - f.x)
+        local fx, fy = mcos(yw), msin(yw)
+        local tx, ty, tz = f.x - fx * 110 - fy * 30, f.y - fy * 110 + fx * 30, f.z + 74
+        if not CAM.mine then CAM.x, CAM.y, CAM.z, CAM.mine = tx, ty, tz, true end
+        CAM.x, CAM.y, CAM.z = CAM.x + (tx - CAM.x) * 0.25, CAM.y + (ty - CAM.y) * 0.25, CAM.z + (tz - CAM.z) * 0.25
+        local lx, ly, lz = o.x - CAM.x, o.y - CAM.y, o.z + 52 - CAM.z
+        local sh = FEEL.shake
+        CV.origin = Vector(CAM.x + mrand(-sh, sh), CAM.y + mrand(-sh, sh), CAM.z + mrand(-sh, sh))
+        CV.angles = Angle(-matan2(lz, msqrt(lx * lx + ly * ly)) * DEG, matan2(ly, lx) * DEG, 0)
+        CV.fov = fov - FEEL.kick
+        return CV
+    end
+    CAM.mine = false
+    if not (IS_OWNER and CAM.on) then return end
+    local a, b = FC[1], FC[2]
+    local mx, my = (a.x + b.x) * 0.5, (a.y + b.y) * 0.5
+    local d = msqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    local side = matan2(b.y - a.y, b.x - a.x) * DEG + 90
+    if not CAM.init then CAM.yaw, CAM.init = side, true end
+    if mabs(angd(side, CAM.yaw)) > 90 then side = side + 180 end
+    CAM.yaw = CAM.yaw + angd(side, CAM.yaw) * 0.04
+    local dist = 190 + d * 1.2
+    local cy = CAM.yaw / DEG
+    local tx, ty, tz = mx + mcos(cy) * dist, my + msin(cy) * dist, a.z + 70
+    CAM.x, CAM.y, CAM.z = CAM.x + (tx - CAM.x) * 0.15, CAM.y + (ty - CAM.y) * 0.15, CAM.z + (tz - CAM.z) * 0.15
+    if CAM.x == 0 then CAM.x, CAM.y, CAM.z = tx, ty, tz end
+    CV.origin = Vector(CAM.x, CAM.y, CAM.z)
+    local lx, ly, lz = mx - CAM.x, my - CAM.y, a.z + 50 - CAM.z
+    CV.angles = Angle(-matan2(lz, msqrt(lx * lx + ly * ly)) * DEG, matan2(ly, lx) * DEG, 0)
+    CV.fov = fov - FEEL.kick * 0.6
+    return CV
+end)
+local FONT = render.createFont("Roboto", 26, 700, true)
+local FONTS = render.createFont("Roboto", 17, 500, true)
+local function bar(x, y, w, h, v, right)
+    render.setRGBA(10, 12, 18, 200) render.drawRect(x, y, w, h)
+    local fw = w * clamp(v / 100, 0, 1)
+    render.setRGBA(230, 70, 60, 235)
+    if right then render.drawRect(x + w - fw, y, fw, h) else render.drawRect(x, y, fw, h) end
+end
+hook.add("drawhud", "bs_hud", function()
+    if not S.got then return end
+    local sw, sh = render.getResolution()
+    local cx = sw * 0.5
+    local a, b = FC[1], FC[2]
+    render.setFont(FONT)
+    render.setRGBA(240, 240, 240, 245)
+    render.drawSimpleText(cx - 40, 30, fname(a) .. "  " .. (a.grap and "GRAPPLER" or "WING CHUN"), 2, 1)
+    render.drawSimpleText(cx + 40, 30, (b.grap and "GRAPPLER" or "WING CHUN") .. "  " .. fname(b), 0, 1)
+    bar(cx - 440, 50, 400, 16, a.hp or 0, true) bar(cx + 40, 50, 400, 16, b.hp or 0, false)
+    render.setFont(FONTS) render.setRGBA(200, 210, 230, 235)
+    render.drawSimpleText(cx, 60, (S.state == 0) and ("ROUND " .. S.round .. "  -  FIGHT!") or ((S.state == 1) and (S.left .. " s") or ""), 1, 1)
+    if clientT - BANNER.t < 1.4 then
+        render.setFont(FONT) render.setRGBA(255, 225, 150, 255 * clamp(1.4 - (clientT - BANNER.t), 0, 1))
+        render.drawSimpleText(cx, sh * 0.78, BANNER.text, 1, 1)
+    end
+    render.setFont(FONTS) render.setRGBA(170, 180, 200, 200)
+    local q = {}
+    for i, p in ipairs(QL) do if isValid(p) then q[#q + 1] = i .. ". " .. p:getName() end end
+    render.drawSimpleText(cx, 84, (#q > 0) and ("NEXT UP:  " .. table.concat(q, "    ")) or "!bs join  -  or sit in a corner chair  -  to fight", 1, 1)
+    if myCorner() then
+        render.drawSimpleText(cx, sh - 18, "W/S in/out  A/D circle  SHIFT dash  M1 strike  M2 kick  M1+M2 takedown  SPACE guard/parry  hold E: leave", 1, 1)
+    elseif IS_OWNER then
+        render.drawSimpleText(cx, sh - 24, "!bs  join / leave / style / start / stop / reset / a|b style / skill / speed / here / cam", 1, 1)
+    end
+end)

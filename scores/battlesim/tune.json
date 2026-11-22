@@ -1,0 +1,53 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "players": 1,
+ "duration": 30,
+ "track": {
+  "z1": "G.BSIMX.F[1].pos.z-G.BSIMX.F[1].gnd",
+  "z2": "G.BSIMX.F[2].pos.z-G.BSIMX.F[2].gnd",
+  "r1": "(G.BSIMX.F[1].pos-chip.pos):getLength2D()",
+  "r2": "(G.BSIMX.F[2].pos-chip.pos):getLength2D()",
+  "s1": "G.BSIMX.F[1].spd",
+  "s2": "G.BSIMX.F[2].spd",
+  "h1": "G.BSIMX.F[1].hits",
+  "h2": "G.BSIMX.F[2].hits",
+  "da": "(CG.BSIMX and CG.BSIMX.D and CG.BSIMX.D.active) or 0"
+ },
+ "track_every": 0.05,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0
+ },
+ "probes": {
+  "moves": "return (function() local n=0 for _ in pairs(G.BSIMX.used) do n=n+1 end return n end)()",
+  "td": "G.BSIMX.tdN",
+  "seq": "G.BSIMX.seqN",
+  "hits1": "G.BSIMX.F[1].hits",
+  "hits2": "G.BSIMX.F[2].hits",
+  "maxz": "math.max(maxv(track.z1),maxv(track.z2))",
+  "maxspd": "math.max(maxv(track.s1),maxv(track.s2))",
+  "dust": "CG.BSIMX.D.spawned",
+  "dustR": "CG.BSIMX.D.maxR"
+ },
+ "score": "return (function()\n local n=0 for _ in pairs(G.BSIMX.used) do n=n+1 end\n local z=math.max(maxv(track.z1),maxv(track.z2))\n local r=math.max(maxv(track.r1),maxv(track.r2))\n local sp=math.max(maxv(track.s1),maxv(track.s2))\n local h1,h2=G.BSIMX.F[1].hits,G.BSIMX.F[2].hits\n local s = n + 0.5*math.min(h1,h2,10) + math.min(sp,1800)/300 + math.min(G.BSIMX.tdN,3)\n if z > L.CFG.hopMax+2 then s=s-50 end\n if r > L.CFG.ringR+40 then s=s-50 end\n if maxv(track.da) > 20 or CG.BSIMX.D.maxR > 60 then s=s-50 end\n if G.BSIMX.tdN < 1 or sp < 900 or CG.BSIMX.D.spawned < 20 then s=s-30 end\n return s - 0.1*cpu - 0.05*L.CFG.hopMax\nend)()"
+}

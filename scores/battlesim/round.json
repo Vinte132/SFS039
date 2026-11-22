@@ -1,0 +1,39 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "players": 1,
+ "duration": 40,
+ "cfg": {
+  "roundTime": 15
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "G.BSIMX.R.n >= 2"
+  ]
+ },
+ "probes": {
+  "round": "G.BSIMX.R.n"
+ }
+}

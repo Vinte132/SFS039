@@ -1,0 +1,73 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "players": 1,
+ "duration": 12,
+ "track": {
+  "x": "G.BSIMX.F[1].pos.x",
+  "y": "G.BSIMX.F[1].pos.y",
+  "h": "G.BSIMX.F[1].hits"
+ },
+ "track_every": 0.1,
+ "events": [
+  {
+   "t": 2,
+   "lua": "find.allPlayers()[1]:enterVehicle(BSIMX.seat[1])",
+   "realm": "server"
+  },
+  {
+   "t": 3,
+   "key": "W",
+   "dur": 3
+  },
+  {
+   "t": 6.5,
+   "key": "MOUSE1",
+   "dur": 0.2
+  },
+  {
+   "t": 7.5,
+   "key": "MOUSE1",
+   "dur": 0.2
+  },
+  {
+   "t": 8.5,
+   "key": "MOUSE1",
+   "dur": 0.2
+  },
+  {
+   "t": 9.5,
+   "key": "MOUSE1",
+   "dur": 0.2
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "G.BSIMX.F[1].pilot ~= nil",
+   "math.sqrt((track.x[40]-track.x[25])^2+(track.y[40]-track.y[25])^2) > 50",
+   "G.BSIMX.used ~= nil and last(track.h) >= 1"
+  ]
+ }
+}

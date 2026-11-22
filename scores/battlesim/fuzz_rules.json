@@ -1,0 +1,6 @@
+{"asserts": [
+ "G.BSIMX.F[1].pos.z - G.BSIMX.F[1].gnd <= L.CFG.hopMax + 2 and G.BSIMX.F[2].pos.z - G.BSIMX.F[2].gnd <= L.CFG.hopMax + 2",
+ "math.sqrt((G.BSIMX.F[1].pos.x - G.BSIMX.C.x)^2 + (G.BSIMX.F[1].pos.y - G.BSIMX.C.y)^2) <= L.CFG.ringR + 40 and math.sqrt((G.BSIMX.F[2].pos.x - G.BSIMX.C.x)^2 + (G.BSIMX.F[2].pos.y - G.BSIMX.C.y)^2) <= L.CFG.ringR + 40",
+ "G.BSIMX.F[1].hp >= 0 and G.BSIMX.F[1].hp <= 100 and G.BSIMX.F[2].hp >= 0 and G.BSIMX.F[2].hp <= 100",
+ "CG.BSIMX == nil or CG.BSIMX.D.active <= L.CFG.dustPuffMax"
+]}

@@ -1,0 +1,45 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  }
+ ],
+ "players": 1,
+ "duration": 32.68,
+ "events": [
+  {
+   "chat": "!bs play WC-17",
+   "t": 32.533
+  }
+ ],
+ "expect": {
+  "max_errors": 1
+ },
+ "fuzz_info": {
+  "kind": "error",
+  "message": "SF:battlesim.txt:242: Permission player.enterVehicle: You're not the owner of this prop",
+  "where": "battlesim.txt:242",
+  "signature": "error|Permission player.enterVehicle: You're not the owner of this prop|battlesim.txt:242",
+  "fuzz_seed": 477613427,
+  "child": 232,
+  "seed_scenario": "/home/vericry/Downloads/sfsim-iterate/scores/battlesim/ai_fight.json",
+  "flaky": false,
+  "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
+ }
+}

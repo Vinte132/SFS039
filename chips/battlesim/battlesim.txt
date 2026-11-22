@@ -174,8 +174,16 @@ if SERVER then
     local SEQ
     local humanThink
     local function ready() local l = {} for p in pairs(READY) do if isValid(p) then l[#l + 1] = p end end return l end
+    local FILT = { CHIP }                             -- the traces ignore the chip, the chairs and every player (rebuilt each step)
+    local function refreshFilter()
+        local l = { CHIP }
+        if SEAT[1] and isValid(SEAT[1]) then l[2] = SEAT[1] end
+        if SEAT[2] and isValid(SEAT[2]) then l[#l + 1] = SEAT[2] end
+        for _, p in ipairs(find.allPlayers()) do l[#l + 1] = p end
+        FILT = l
+    end
     local function ground(x, y, z)                    -- ground height under (x, y) near z, or nil when there is none
-        local tr = trace.line(Vector(x, y, z + 40), Vector(x, y, z - 120), CHIP)
+        local tr = trace.line(Vector(x, y, z + 40), Vector(x, y, z - 120), FILT)
         return (tr and tr.Hit) and tr.HitPos.z or nil
     end
     local function flatLine(ang)                      -- is the strip along this axis flat enough to start a fight on?
@@ -187,8 +195,9 @@ if SERVER then
         return true
     end
     local function placeRing(pos)
+        refreshFilter()
         C.x, C.y = pos.x, pos.y
-        local tr = trace.line(Vector(pos.x, pos.y, pos.z + 60), Vector(pos.x, pos.y, pos.z - 2000), CHIP)
+        local tr = trace.line(Vector(pos.x, pos.y, pos.z + 60), Vector(pos.x, pos.y, pos.z - 2000), FILT)
         C.z = (tr and tr.Hit) and tr.HitPos.z or pos.z
         C.ang = 0                                     -- the corners lie on a flat axis through the chip (a wall or prop may block one)
         for a = 0, 315, 45 do if flatLine(a) then C.ang = a break end end
@@ -219,10 +228,10 @@ if SERVER then
     local function slotOf(ply) for i = 1, 2 do if SLOT[i] == ply then return i end end end
     local function setSlot(i, ply)
         local old = SLOT[i]
-        if SEAT[i] and isValid(SEAT[i]) then pcall(SEAT[i].unlock, SEAT[i]) end
+        if SEAT[i] and isValid(SEAT[i]) then SEAT[i]:unlock() end
         if old and old ~= ply and isValid(old) then
             if old ~= OWNER then pcall(enableHud, old, false) end
-            if SEAT[i] and isValid(SEAT[i]) then local ok, drv = pcall(SEAT[i].getDriver, SEAT[i]) if ok and drv == old then pcall(SEAT[i].ejectDriver, SEAT[i]) end end
+            if SEAT[i] and isValid(SEAT[i]) and SEAT[i]:getDriver() == old then SEAT[i]:ejectDriver() end
         end
         SLOT[i] = ply
         if F[i] then F[i].ply, F[i].buf, F[i].combo = ply, nil, nil end
@@ -230,8 +239,8 @@ if SERVER then
             local q = inQueue(ply)
             if q then table.remove(QUEUE, q) end
             pcall(enableHud, ply, true)
-            if SEAT[i] and isValid(SEAT[i]) and not ply:inVehicle() then pcall(ply.enterVehicle, ply, SEAT[i]) end
-            if CFG.seatLock and SEAT[i] and isValid(SEAT[i]) then timer.simple(0.3, function() if isValid(SEAT[i]) and SLOT[i] == ply then pcall(SEAT[i].lock, SEAT[i]) end end) end
+            if SEAT[i] and isValid(SEAT[i]) and not ply:inVehicle() then pcall(ply.enterVehicle, ply, SEAT[i]) end   -- (permission: only the chip owner may seat others)
+            if CFG.seatLock and SEAT[i] and isValid(SEAT[i]) then timer.simple(0.3, function() if isValid(SEAT[i]) and SLOT[i] == ply then SEAT[i]:lock() end end) end
         end
         queueSend()
     end
@@ -243,6 +252,7 @@ if SERVER then
     end
     local function leave(ply)
         local i = slotOf(ply)
+        if i and SEAT[i] and isValid(SEAT[i]) and SEAT[i]:getDriver() == ply then SEAT[i]:ejectDriver() end
         if i then setSlot(i, nil) end
         local q = inQueue(ply)
         if q then table.remove(QUEUE, q) queueSend() end
@@ -253,13 +263,14 @@ if SERVER then
         return Vector(sx, sy, (ground(sx, sy, C.z) or C.z) + 2)
     end
     local function makeSeats()
+        refreshFilter()
         pcall(prop.setPropUndo, false)
         for i = 1, 2 do
             if not (SEAT[i] and isValid(SEAT[i])) and prop.canSpawn() then
-                local ok, s = pcall(prop.createSeat, seatPos(i), Angle(0, C.ang + ((i == 1) and 0 or 180), 0), "models/nova/airboat_seat.mdl", true)
-                if ok and s then
+                local s = prop.createSeat(seatPos(i), Angle(0, C.ang + ((i == 1) and 0 or 180), 0), "models/nova/airboat_seat.mdl", true)
+                if s then
                     SEAT[i] = s
-                    pcall(s.setColor, s, (i == 1) and Color(90, 150, 255) or Color(255, 90, 80))
+                    s:setColor((i == 1) and Color(90, 150, 255) or Color(255, 90, 80))
                 end
             end
         end
@@ -296,7 +307,7 @@ if SERVER then
         net.start("bs_h")
         net.writeUInt(att, 2) net.writeUInt(res, 3) net.writeUInt(mv, 6)
         net.writeVector(Vector(x, y, z)) net.writeUInt(clamp(math.floor(dmg + 0.5), 0, 63), 6)
-        net.send(l, true)
+        net.send(l)
     end
     local function dash(f, ang, t)                    -- a burst along the ground
         f.dashT, f.dashCd = t + 0.16, t + 0.9
@@ -435,8 +446,7 @@ if SERVER then
         local ci = CIN[ply]
         local function kd(k)
             if ci and timer.curtime() - ci.t < 1 and bit.band(ci.bits, KB[k] or 0) ~= 0 then return true end
-            local ok, v = pcall(ply.keyDown, ply, k)
-            return ok and v
+            return ply:keyDown(k)
         end
         local fwd = (kd(IK.FORWARD) and 1 or 0) - (kd(IK.BACK) and 1 or 0)
         local side = (kd(IK.MOVERIGHT) and 1 or 0) - (kd(IK.MOVELEFT) and 1 or 0)
@@ -592,6 +602,7 @@ if SERVER then
         if not RS.running then return end
         dt = dt * CFG.speed
         simT = simT + dt
+        refreshFilter()
         local t = simT
         local R = BSIMX.R
         if RS.state == "intro" and t >= RS.endT then
@@ -684,30 +695,25 @@ if SERVER then
     placeRing(CHIP:getPos())
     resetRound()
     timer.simple(0.5, makeSeats)
-    hook.add("KeyPress", "bs_keys", function(ply, key)
-        local i = slotOf(ply)
-        if not i or not F[i] then return end
-        local press = (key == IK.ATTACK) and 1 or (key == IK.ATTACK2) and 2 or (key == IK.SPEED) and 3 or (key == IK.JUMP) and 4 or 0
-        if press > 0 then onPress(i, press, simT) end
-    end)
     hook.add("PlayerEnteredVehicle", "bs_seat", function(ply, veh)
         for i = 1, 2 do
             if veh == SEAT[i] then
                 local mine = slotOf(ply)
                 if SLOT[i] == ply then
                     pcall(enableHud, ply, true)
-                    if CFG.seatLock then pcall(veh.lock, veh) end
+                    if CFG.seatLock then veh:lock() end
                 elseif not SLOT[i] then
                     if mine then SLOT[mine] = nil if F[mine] then F[mine].ply = nil end end
                     setSlot(i, ply)
                 else
-                    pcall(veh.ejectDriver, veh)
+                    veh:ejectDriver()
                     if not mine then join(ply) end
                 end
             end
         end
     end)
     hook.add("PlayerLeaveVehicle", "bs_seat", function(ply, veh)
+        if RS.removing then return end
         for i = 1, 2 do if veh == SEAT[i] and SLOT[i] == ply then setSlot(i, nil) end end
     end)
     hook.add("PlayerDisconnected", "bs_left", function(ply) leave(ply) READY[ply] = nil CIN[ply] = nil end)
@@ -718,6 +724,15 @@ if SERVER then
         if not i or press == 0 then return end
         if press == 5 then leave(ply) return end
         onPress(i, press, simT)
+    end)
+    hook.add("Removed", "bs_clean", function()     -- free the chairs and the players' controls (the slots stay as they were)
+        RS.removing = true
+        for i = 1, 2 do
+            if SEAT[i] and isValid(SEAT[i]) then
+                SEAT[i]:unlock()
+                if isValid(SEAT[i]:getDriver()) then SEAT[i]:ejectDriver() end
+            end
+        end
     end)
     timer.create("bs_step", 1 / 30, 0, function() step(1 / 30) end)
     timer.create("bs_send", 1 / 16, 0, send)
@@ -747,9 +762,11 @@ if SERVER then
             local tr = OWNER:getEyeTrace()
             if tr and tr.HitPos then
                 placeRing(tr.HitPos) resetRound()
-                for i = 1, 2 do if SEAT[i] and isValid(SEAT[i]) then pcall(SEAT[i].setPos, SEAT[i], seatPos(i)) end end
+                for i = 1, 2 do if SEAT[i] and isValid(SEAT[i]) then SEAT[i]:setPos(seatPos(i)) end end
             end
-        elseif c ~= "cam" then
+        elseif c == "cam" then
+            if READY[OWNER] then net.start("bs_cam") net.send(OWNER) end
+        else
             print("!bs join | leave | style <s> | start | stop | reset | a|b <s> | skill a|b 0.2-1 | speed 0.2-1.5 | here | cam   (styles: wingchun, grappler)")
         end
         return ""
@@ -807,24 +824,25 @@ P.down = { [1] = { 0, -6, 0 }, [5] = { 0, 20, 30 }, [7] = { -30 * IN, -10, 0 }, 
     [15] = { 0, 20, 0 }, [18] = { 0, 10, 0 } }
 local KICK = { kick = { th = -85, ch = 95, ft = -25, yaw = 0 }, low = { th = -50, ch = 70, ft = -10, yaw = 50 } }
 local H = { {}, {} }
-local function findSeq(h, pats)
-    local ok, list = pcall(h.getSequenceList, h)
-    if not ok or type(list) ~= "table" then return nil end
+local function findSeq(h, pats)                   -- the first sequence (lowest id) whose name matches, the same for every viewer
+    local list = h:getSequenceList()
+    if type(list) ~= "table" then return nil end
     for _, pat in ipairs(pats) do
-        for id, name in pairs(list) do
-            if type(name) == "string" and name:lower():find(pat) then return (type(id) == "number") and id or nil end
+        for id = 0, 400 do
+            local name = list[id]
+            if type(name) == "string" and name:lower():find(pat) then return id end
         end
     end
 end
 for i = 1, 2 do
-    local ok, h = pcall(hologram.create, chip():getPos(), Angle(), (i == 1) and CFG.modelA or CFG.modelB)
-    if ok and h then
+    local h = hologram.create(chip():getPos(), Angle(), (i == 1) and CFG.modelA or CFG.modelB)
+    if h then
         local E = H[i]
         E.h, E.bone, E.cyc = h, {}, 0
-        if i == 2 then pcall(h.setColor, h, Color(120, 120, 130)) end
+        if i == 2 then h:setColor(Color(120, 120, 130)) end
         for b, n in ipairs(BN) do
-            local okb, id = pcall(h.lookupBone, h, n)
-            if okb and id and id >= 0 then E.bone[b] = id end
+            local id = h:lookupBone(n)
+            if id and id >= 0 then E.bone[b] = id end
         end
         E.idle = findSeq(h, { "^idle_unarmed", "^idle_subtle", "^idle01", "^idle" })
         E.walk = findSeq(h, { "^walk_all", "walkunarmed", "^walk" })
@@ -842,9 +860,9 @@ local function puff(x, y, z, vx, vy, vz, r1, life, cr, cg, cb, al)   -- r1: the 
     if not p then
         if #PUF.pool >= CFG.dustPuffMax or not hologram.canSpawn() then return end
         if cpuAverage() > cpuMax() * 0.75 then return end        -- quality governor: no new dust when the chip is busy
-        local ok, h = pcall(hologram.create, Vector(0, 0, -9000), Angle(), "models/hunter/misc/sphere025x025.mdl")
-        if not (ok and h) then return end
-        pcall(h.setNoDraw, h, true)
+        local h = hologram.create(Vector(0, 0, -9000), Angle(), "models/hunter/misc/sphere025x025.mdl")
+        if not h then return end
+        h:setNoDraw(true)
         p = { h = h, busy = false }
         PUF.pool[#PUF.pool + 1] = p
     end
@@ -852,7 +870,7 @@ local function puff(x, y, z, vx, vy, vz, r1, life, cr, cg, cb, al)   -- r1: the 
     p.x, p.y, p.z, p.vx, p.vy, p.vz, p.r1 = x, y, z, vx, vy, vz, r1
     p.cr, p.cg, p.cb, p.al = cr or PUF.tint[1], cg or PUF.tint[2], cb or PUF.tint[3], al or 150
     p.flat = 0.7 + 0.2 * ((x * 0.37 + y * 0.61) % 1)
-    pcall(p.h.setNoDraw, p.h, false)
+    p.h:setNoDraw(false)
     BSIMX.D.spawned = BSIMX.D.spawned + 1
     if r1 > BSIMX.D.maxR then BSIMX.D.maxR = r1 end
 end
@@ -873,7 +891,7 @@ local function puffStep(t)
             local u = tt / p.life
             if u >= 1 or not isValid(p.h) then
                 p.busy = false
-                if isValid(p.h) then pcall(p.h.setNoDraw, p.h, true) end
+                if isValid(p.h) then p.h:setNoDraw(true) end
             else
                 active = active + 1
                 local e = 1 - (1 - mmin(1, tt / 0.45)) ^ 3        -- out fast, stopped by the air
@@ -939,7 +957,7 @@ local function fname(f)
     if f.ply and isValid(f.ply) then return f.ply:getName() end
     return "BOT"
 end
-local function snd(path, x, y, z, pitch, vol) pcall(sound.emitSound, path, Vector(x, y, z), 75, pitch or 100, vol or 1) end
+local function snd(path, x, y, z, pitch, vol) sound.emitSound(path, Vector(x, y, z), 75, pitch or 100, vol or 1) end
 local FEEL = { freeze = 0, kick = 0, shake = 0 }
 local BANNER = { text = "", t = -9 }
 net.receive("bs_h", function()
@@ -1052,7 +1070,7 @@ local function animate(i, dt)
     seq = seq or E.idle
     if seq then
         E.cyc = (E.cyc + dt * ((seq == E.idle) and 0.2 or clamp(sp / 90, 0.4, 2.2) * 0.9)) % 1
-        pcall(h.setAnimation, h, seq, E.cyc, 0)
+        h:setAnimation(seq, E.cyc, 0)
     end
     PV.x, PV.y, PV.z = f.x, f.y, f.z + f.hop + zOff
     h:setPos(PV)
@@ -1062,19 +1080,20 @@ local function animate(i, dt)
         if id then
             local d = D[b]
             MA.p, MA.y, MA.r = d[1], d[2], d[3]
-            pcall(h.manipulateBoneAngles, h, id, MA)
+            h:manipulateBoneAngles(id, MA)
         end
     end
 end
 -- ---- your keys (when you fight from a corner chair): read here and sent, since the game's own are locked ---
 local KIN = { bits = -1, sendT = 0, eT = nil, lock = nil, lockT = 0 }
 local function myCorner() for i = 1, 2 do if FC[i].ply == ME then return i end end end
-local function kdown(k) local ok, v = pcall(input.isKeyDown, k) return ok and v end
+local function kdown(k) return input.isKeyDown(k) end
 local function sendIn(press)
     if net.getBytesLeft() < 50 then return end
     net.start("bs_in") net.writeUInt(math.max(KIN.bits, 0), 5) net.writeUInt(press or 0, 3) net.send()
     KIN.sendT = timer.curtime()
 end
+-- the one path to the server: held keys + the edges (M1, M2, SHIFT, SPACE), all read here with input.isKeyDown / isMouseDown
 local function inputStep()
     local mine = myCorner()
     local t = timer.curtime()
@@ -1088,10 +1107,17 @@ local function inputStep()
         local okl2, locked2 = pcall(input.isControlLocked)
         if okl2 and locked2 == want then KIN.lock = want end
     end
-    if not mine then return end
+    if not mine then KIN.prev = nil return end
     local bits = (kdown(KEY.W) and 1 or 0) + (kdown(KEY.S) and 2 or 0) + (kdown(KEY.A) and 4 or 0) + (kdown(KEY.D) and 8 or 0)
                  + (kdown(KEY.LSHIFT) and 16 or 0)
-    if bits ~= KIN.bits or t - KIN.sendT > 0.2 then KIN.bits = bits sendIn(0) end
+    local now = { input.isMouseDown(MOUSE.LEFT), input.isMouseDown(MOUSE.RIGHT), kdown(KEY.LSHIFT), kdown(KEY.SPACE) }
+    local prev = KIN.prev or now
+    KIN.prev = now
+    local sent = false
+    for k = 1, 4 do
+        if now[k] and not prev[k] then KIN.bits = bits sendIn(k) sent = true end
+    end
+    if not sent and (bits ~= KIN.bits or t - KIN.sendT > 0.2) then KIN.bits = bits sendIn(0) end
     if kdown(KEY.E) then                              -- hold E: leave the chair
         if KIN.armed then
             KIN.eT = KIN.eT or t
@@ -1099,17 +1125,12 @@ local function inputStep()
         end
     else KIN.eT, KIN.armed = nil, seated end
 end
-hook.add("inputPressed", "bs_keys", function(key)
-    if not myCorner() then return end
-    local press = (key == MOUSE.LEFT) and 1 or (key == MOUSE.RIGHT) and 2 or (key == KEY.LSHIFT) and 3 or (key == KEY.SPACE) and 4 or 0
-    if press > 0 then sendIn(press) end
-end)
 hook.add("think", "bs_anim", function()
     local dt = timer.frametime()
     if FEEL.freeze > 0 then FEEL.freeze = FEEL.freeze - dt dt = 0 end
     FEEL.kick, FEEL.shake = mmax(0, FEEL.kick - timer.frametime() * 30), mmax(0, FEEL.shake - timer.frametime() * 6)
     clientT = clientT + dt * S.speed
-    inputStep()
+    pcall(inputStep)                                  -- an input problem must never stop the picture
     puffStep(timer.curtime())
     if not S.got then return end
     sampleTint(timer.curtime())
@@ -1118,9 +1139,7 @@ end)
 
 -- ---- the view and HUD ----------------------------------------------------------------------------
 local CAM = { on = CFG.cam, yaw = 0, x = 0, y = 0, z = 0, init = false }
-hook.add("PlayerChat", "bs_cam", function(ply, text)
-    if ply == OWNER and text:lower() == "!bs cam" then CAM.on = not CAM.on CAM.init = false end
-end)
+net.receive("bs_cam", function() CAM.on = not CAM.on CAM.init = false end)
 local CV = { origin = Vector(), angles = Angle(), drawviewer = true }
 hook.add("calcview", "bs_cam", function(pos, ang, fov)
     if not (S.got and FC[1].x and FC[2].x) then return end
@@ -1193,3 +1212,4 @@ hook.add("drawhud", "bs_hud", function()
         render.drawSimpleText(cx, sh - 24, "!bs  join / leave / style / start / stop / reset / a|b style / skill / speed / here / cam", 1, 1)
     end
 end)
+hook.add("removed", "bs_unlock", function() pcall(input.lockControls, false) end)

@@ -1,0 +1,72 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    -2617,
+    -13294,
+    -263.7
+   ]
+  }
+ ],
+ "players": 2,
+ "duration": 30,
+ "track": {
+  "z1": "G.BSIMX.F[1].pos.z-G.BSIMX.F[1].gnd",
+  "z2": "G.BSIMX.F[2].pos.z-G.BSIMX.F[2].gnd",
+  "r1": "(G.BSIMX.F[1].pos-chip.pos):getLength2D()",
+  "r2": "(G.BSIMX.F[2].pos-chip.pos):getLength2D()",
+  "s1": "G.BSIMX.F[1].spd",
+  "s2": "G.BSIMX.F[2].spd",
+  "h1": "G.BSIMX.F[1].hits",
+  "h2": "G.BSIMX.F[2].hits",
+  "da": "(CG.BSIMX and CG.BSIMX.D and CG.BSIMX.D.active) or 0"
+ },
+ "track_every": 0.05,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "G.BSIMX.F[1].hits >= 1 and G.BSIMX.F[2].hits >= 1",
+   "return (function() local n=0 for _ in pairs(G.BSIMX.used) do n=n+1 end return n end)() >= 8",
+   "G.BSIMX.tdN >= 1",
+   "math.max(maxv(track.z1),maxv(track.z2)) <= L.CFG.hopMax + 2",
+   "math.max(maxv(track.s1),maxv(track.s2)) >= 900",
+   "math.max(maxv(track.r1),maxv(track.r2)) <= L.CFG.ringR + 40",
+   "CG.BSIMX.D.spawned >= 20",
+   "maxv(track.da) <= 20",
+   "CG.BSIMX.D.maxR <= 60"
+  ]
+ },
+ "probes": {
+  "moves": "return (function() local n=0 for _ in pairs(G.BSIMX.used) do n=n+1 end return n end)()",
+  "td": "G.BSIMX.tdN",
+  "seq": "G.BSIMX.seqN",
+  "hits1": "G.BSIMX.F[1].hits",
+  "hits2": "G.BSIMX.F[2].hits",
+  "maxz": "math.max(maxv(track.z1),maxv(track.z2))",
+  "maxspd": "math.max(maxv(track.s1),maxv(track.s2))",
+  "dust": "CG.BSIMX.D.spawned",
+  "dustR": "CG.BSIMX.D.maxR"
+ }
+}

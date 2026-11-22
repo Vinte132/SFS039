@@ -1,0 +1,70 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -2617,
+    -13700,
+    -263.7
+   ],
+   "admin": true
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    -2517,
+    -13700,
+    -263.7
+   ]
+  }
+ ],
+ "players": 2,
+ "duration": 9,
+ "events": [
+  {
+   "t": 2,
+   "lua": "find.allPlayers()[1]:enterVehicle(BSIMX.seat[1])",
+   "realm": "server"
+  },
+  {
+   "t": 3,
+   "key": "E",
+   "dur": 1.4,
+   "player": 1
+  },
+  {
+   "t": 4.8,
+   "lua": "local d=BSIMX.seat[1]:getDriver() BSIMX.t1 = (d==nil) or not d:isValid()",
+   "realm": "server"
+  },
+  {
+   "t": 5.2,
+   "lua": "find.allPlayers()[2]:enterVehicle(BSIMX.seat[1])",
+   "realm": "server"
+  },
+  {
+   "t": 7,
+   "lua": "BSIMX.t2 = (BSIMX.seat[1]:getDriver()==find.allPlayers()[2])",
+   "realm": "server"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "G.BSIMX.t1 == true",
+   "G.BSIMX.t2 == true"
+  ]
+ }
+}

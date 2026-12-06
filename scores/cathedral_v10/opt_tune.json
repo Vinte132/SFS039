@@ -1,0 +1,31 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 30,
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  }
+ ],
+ "capture": false,
+ "score": "-cpu - 0.001*(CG.ARCADE and CG.ARCADE.last.dT or 0) - 100*errors",
+ "probes": {
+  "cpu": "cpu",
+  "dT": "CG.ARCADE and CG.ARCADE.last.dT or 0"
+ }
+}

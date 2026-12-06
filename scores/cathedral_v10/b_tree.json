@@ -1,0 +1,22 @@
+{
+ "duration": 40,
+ "players": 2,
+ "cfg": {
+  "treeMode": true,
+  "tree": true,
+  "water": true
+ },
+ "probes": {
+  "items": "#CG.ARCADE.items",
+  "tris": "CG.ARCADE.tris",
+  "sm": "CG.ARCADE.smOn"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ARCADE.ready",
+   "#CG.ARCADE.items == 1"
+  ]
+ },
+ "cfg_table": "DEFAULTS"
+}

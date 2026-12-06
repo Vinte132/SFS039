@@ -1,0 +1,38 @@
+{
+ "cfg_table": "DEFAULTS",
+ "duration": 26,
+ "players": 2,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 1.5,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 8.0,
+   "key": "W",
+   "hold": true,
+   "player": 2
+  }
+ ],
+ "track": {
+  "shown": "CG.WAYP and CG.WAYP.shown or 0"
+ },
+ "track_every": 0.5,
+ "capture": false,
+ "cfg": {
+  "requireSeat": false,
+  "waypoints": false
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.shown) == 0"
+  ]
+ }
+}

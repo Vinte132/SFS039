@@ -1,0 +1,120 @@
+{
+ "chip": "chips/cathedral/pocket_v10.txt",
+ "baseline": "chips/cathedral/pocket_v9.txt",
+ "score": "34/34 scenarios pass (run twice); baseline b_* 12/12 on v9",
+ "scenarios": {
+  "total": 34,
+  "baseline_b": 12,
+  "focused_f": 18,
+  "fuzz_regression": 3,
+  "runs": [
+   34,
+   34
+  ]
+ },
+ "fuzz": {
+  "seconds": 60,
+  "coverage_seeds_pct": 77.6,
+  "coverage_after_pct": 80.5,
+  "unique_fails": 2,
+  "note": "both are CPU-quota fails under coverage instrumentation with 2 parallel workers; 0/2 reproduced without coverage; same scenarios under coverage: v9 visitor 95.6% of quota, v10 78.2%"
+ },
+ "cpu_public_profile_median_of_5_interleaved": {
+  "cpu_ownerseat": {
+   "client:Owner": {
+    "v10": {
+     "peak": 77.3,
+     "total_ms": 6025.5,
+     "draw_us_frame": 662.0
+    },
+    "v9": {
+     "peak": 76.8,
+     "total_ms": 5888.8,
+     "draw_us_frame": 736.0
+    }
+   },
+   "server": {
+    "v10": {
+     "peak": 1.3,
+     "total_ms": 13.7,
+     "draw_us_frame": 0.0
+    },
+    "v9": {
+     "peak": 1.4,
+     "total_ms": 15.8,
+     "draw_us_frame": 0.0
+    }
+   }
+  },
+  "cpu_visitor": {
+   "client:Owner": {
+    "v10": {
+     "peak": 29.5,
+     "total_ms": 2329.1,
+     "draw_us_frame": 55.0
+    },
+    "v9": {
+     "peak": 31,
+     "total_ms": 2306.3,
+     "draw_us_frame": 60.0
+    }
+   },
+   "client:Player2": {
+    "v10": {
+     "peak": 74.3,
+     "total_ms": 6112.9,
+     "draw_us_frame": 1053.0
+    },
+    "v9": {
+     "peak": 92.5,
+     "total_ms": 6055.4,
+     "draw_us_frame": 1193.0
+    }
+   },
+   "server": {
+    "v10": {
+     "peak": 5.4,
+     "total_ms": 69.0,
+     "draw_us_frame": 0.0
+    },
+    "v9": {
+     "peak": 6.3,
+     "total_ms": 67.1,
+     "draw_us_frame": 0.0
+    }
+   }
+  }
+ },
+ "triangles_per_frame_peak": {
+  "visitor_v9": 37684,
+  "visitor_v10": 35518,
+  "owner_seated_v9": 49318,
+  "owner_seated_v10": 44546,
+  "note": "sfsim 'mesh draw peak' (budget 50000)"
+ },
+ "steady_frame_owner_seated_v10": {
+  "hologram_tris": 10936,
+  "direct_wall_tris": 0,
+  "mirror_tris": 7074,
+  "floor_tris": 5088,
+  "v10_holoDraw_off_direct_wall_tris": 10936,
+  "mirror_tris_with_holoDraw_off": 5098
+ },
+ "holograms_seated": {
+  "owner_seated_alone": 90,
+  "two_seated_with_tag": 92,
+  "walls": 51,
+  "vaults": 39
+ },
+ "tunables": {
+  "voidSpotZ": 15500,
+  "holoDrawCap": 190,
+  "viewerCpu": 0.6,
+  "waypointFrom": 800,
+  "note": "opt grid (holoDrawCap 60..300, viewerCpu 0.3..1, 15 runs, score -cpu -0.001*direct tris) was flat within sim CPU noise (best 21.8% vs 25-29%, not tied to the parameters; the arcade shows 56 draws per frame, below any cap in range; viewerCpu does not touch the owner or seated players). Defaults kept."
+ },
+ "notes": [
+  "sf_check.py of the starfallex-chips skill was not available in this environment: lint = sfsim static warnings (0) + LuaJIT compile + 0 errors in every scenario",
+  "runs use --no-story (automation)"
+ ]
+}

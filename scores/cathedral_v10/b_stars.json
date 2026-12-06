@@ -1,0 +1,28 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "palette": 7
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "stars": "CL.STARS.ready",
+  "sharp": "CL.STARS.sharp"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.STARS ~= nil"
+  ]
+ }
+}

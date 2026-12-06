@@ -1,0 +1,54 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 26,
+ "players": 2,
+ "events": [
+  {
+   "t": 1.0,
+   "hud": true,
+   "player": 2
+  },
+  {
+   "t": 6.0,
+   "lua": "assert(BUD.share() == (player() == owner() and 1 or 0.6), 'unseated share '..BUD.share())",
+   "realm": "client"
+  },
+  {
+   "t": 8.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 18.0,
+   "lua": "assert(BUD.share() == 1, 'seated share '..BUD.share()) assert(not BUD.brake(), 'brake without load') SKIP0 = BUD.skipped",
+   "realm": "client"
+  },
+  {
+   "t": 19.0,
+   "lua": "REAL_AVG = cpuAverage cpuAverage = function() return cpuMax() * 0.9 end",
+   "realm": "client"
+  },
+  {
+   "t": 21.5,
+   "lua": "assert(BUD.brake(), 'brake over 75 percent') assert(BUD.skipped - SKIP0 > 5, 'skipped '..(BUD.skipped - SKIP0)) assert(not BUD.free(0.5), 'free under load')",
+   "realm": "client"
+  },
+  {
+   "t": 22.0,
+   "lua": "cpuAverage = REAL_AVG",
+   "realm": "client"
+  },
+  {
+   "t": 23.0,
+   "lua": "assert(not BUD.brake(), 'brake released')",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0
+ }
+}

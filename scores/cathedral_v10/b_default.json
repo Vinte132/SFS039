@@ -1,0 +1,21 @@
+{
+ "duration": 40,
+ "players": 2,
+ "probes": {
+  "ready": "CG.ARCADE.ready",
+  "items": "#CG.ARCADE.items",
+  "tris": "CG.ARCADE.tris",
+  "halo": "CG.ARCADE.halo ~= nil",
+  "sm": "CG.ARCADE.smOn",
+  "shafts": "CG.ARCADE.SM.shX ~= nil"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ARCADE.ready",
+   "#CG.ARCADE.items > 0",
+   "CG.ARCADE.halo ~= nil"
+  ]
+ },
+ "cfg_table": "DEFAULTS"
+}

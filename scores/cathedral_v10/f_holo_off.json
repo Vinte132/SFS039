@@ -1,0 +1,35 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "holoDraw": false
+ },
+ "duration": 24,
+ "players": 1,
+ "track": {
+  "hn": "CG.HD and CG.HD.n or 0"
+ },
+ "track_every": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "hT": "CG.ARCADE.last.hT",
+  "dT": "CG.ARCADE.last.dT",
+  "mT": "CG.ARCADE.last.mT",
+  "fT": "CG.ARCADE.last.fT"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.hn) == 0",
+   "CG.ARCADE.last.hT == 0",
+   "CG.ARCADE.last.dT > 2000"
+  ]
+ }
+}

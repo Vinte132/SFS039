@@ -1,0 +1,45 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "world": {
+  "boxes": [
+   {
+    "min": [
+     -3000,
+     -3000,
+     18000
+    ],
+    "max": [
+     3000,
+     3000,
+     18100
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "spot": "tostring(CG.VOID.spot)",
+  "why": "CG.VOID.why"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.VOID.on == true",
+   "math.abs(CG.VOID.spot.x) == 12000 and math.abs(CG.VOID.spot.y) == 12000 and CG.VOID.spot.z == 15500",
+   "CG.ORB.void == true",
+   "CG.ORB.uses.shell == 0"
+  ]
+ }
+}

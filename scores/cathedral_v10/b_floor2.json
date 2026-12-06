@@ -1,0 +1,35 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "floor2": true
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 12,
+   "chat": "!floor2 materials/models/props_combine/stasisshield_sheet.vmt",
+   "player": 1
+  }
+ ],
+ "probes": {
+  "mat": "CL.CFG.floor2Mat"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "print_contains": "lower floor on: models/props_combine/stasisshield_sheet",
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'",
+   "L.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'",
+   "CL.F2.tris == 1152"
+  ]
+ }
+}

@@ -1,0 +1,33 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 10,
+ "players": 2,
+ "track": {
+  "n": "CL and CL.VISITORS and #CL.VISITORS or -1"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 5.0,
+   "lua": "net.start('varc_kick') net.writeEntity(player(2)) net.send()",
+   "realm": "owner"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.n[8] == 1",
+   "#CL.VISITORS == 0",
+   "players[2].hud == false"
+  ]
+ }
+}

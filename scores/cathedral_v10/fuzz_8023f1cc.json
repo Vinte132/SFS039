@@ -1,0 +1,36 @@
+{
+ "cfg_table": "DEFAULTS",
+ "duration": 26.0,
+ "players": 2,
+ "cfg": {
+  "requireSeat": false
+ },
+ "events": [
+  {
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server",
+   "t": 1.0
+  },
+  {
+   "key": "W",
+   "hold": true,
+   "player": 2,
+   "t": 8.0
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 100
+ },
+ "fuzz_info": {
+  "kind": "cpu",
+  "message": "SF:pocket_v10.txt:830: CPU usage exceeded! (15079us, 100%)",
+  "where": "pocket_v10.txt:1246",
+  "signature": "cpu|CPU usage exceeded! (Nus, N%)|pocket_v10.txt:1246",
+  "fuzz_seed": 109197939,
+  "child": 89,
+  "seed_scenario": "/home/claude/starfallexa-i/scores/cathedral_v10/f_waypoints.json",
+  "flaky": true,
+  "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
+ }
+}

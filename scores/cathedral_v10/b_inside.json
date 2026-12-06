@@ -1,0 +1,29 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "inside": "CG.ORB.mainInside",
+  "clouds": "CL.FRAME.clouds",
+  "arcade": "CL.PROF.v.arcade"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CL.FRAME.clouds > 0",
+   "CL.PROF.v.arcade > 0"
+  ]
+ }
+}

@@ -1,0 +1,37 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "holo_limit": 50,
+ "track": {
+  "hn": "CG.HD and CG.HD.n or 0"
+ },
+ "track_every": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "hn": "CG.HD.n",
+  "dT": "CG.ARCADE.last.dT",
+  "hT": "CG.ARCADE.last.hT"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "print_contains": "out of holograms",
+  "asserts": [
+   "CG.HD.full == true",
+   "maxv(track.hn) > 5",
+   "maxv(track.hn) <= 50 - 24",
+   "CG.ARCADE.last.dT > 0",
+   "CG.ARCADE.last.hT > 0"
+  ]
+ }
+}

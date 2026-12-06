@@ -1,0 +1,5 @@
+{"asserts": [
+  "CG.ORB == nil or CG.ORB.void ~= true or CG.ORB.uses.shell == 0",
+  "#holos_cl <= 200",
+  "CG.VIEW == nil or (CG.VIEW.RO.x == CG.VIEW.RO.x and CG.VIEW.RO.z == CG.VIEW.RO.z)"
+]}

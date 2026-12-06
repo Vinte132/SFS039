@@ -1,0 +1,42 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 26,
+ "players": 2,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 2.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 20.0,
+   "chat": "!holos",
+   "player": 1
+  },
+  {
+   "t": 21.0,
+   "chat": "!holos",
+   "player": 2
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "print_contains": [
+   "holograms on this client:",
+   "arcade walls",
+   "vaults",
+   "visitor figures",
+   "name tags",
+   "left for all your chips together"
+  ]
+ }
+}

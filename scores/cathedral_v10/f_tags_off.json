@@ -1,0 +1,27 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "nameTags": false
+ },
+ "duration": 24,
+ "players": 2,
+ "track": {
+  "n": "CG.TAGS and CG.TAGS.n or 0"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 3.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.n) == 0"
+  ]
+ }
+}

@@ -1,0 +1,50 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "track": {
+  "roz": "CG.VIEW and CG.VIEW.RO.z or 0",
+  "rox": "CG.VIEW and CG.VIEW.RO.x or 0",
+  "void": "(CG.ORB and CG.ORB.void and 1 or 0)"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 12.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "ro": "tostring(CG.VIEW.RO)",
+  "spot": "tostring(CG.VOID.spot)",
+  "why": "CG.VOID.why",
+  "uses": "CG.ORB.uses.shell..'/'..CG.ORB.uses.stencil..'/'..CG.ORB.uses.seal",
+  "shell": "tostring(CG.ORB.shell)",
+  "O": "tostring(CG.ARCADE.O)",
+  "eye": "tostring(CG.VEYE())"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "math.abs(track.roz[10] - (-263.7 + 4)) < 0.01 and math.abs(track.rox[10] - (-2617)) < 0.01",
+   "track.void[10] == 0",
+   "CG.VOID.on == true and CG.VOID.fallback == false",
+   "CG.VIEW.RO.x == 0 and CG.VIEW.RO.y == 0 and CG.VIEW.RO.z == 15500",
+   "CG.ORB.void == true",
+   "CG.ORB.shell == nil",
+   "CG.ORB.uses.shell == 0 and CG.ORB.uses.stencil == 0 and CG.ORB.uses.seal == 0",
+   "CG.ARCADE.O.x == 0 and CG.ARCADE.O.y == 0 and CG.ARCADE.O.z == 0",
+   "CG.VEYE().x < 4000 and math.abs(CG.VEYE().x) < 20000"
+  ]
+ }
+}

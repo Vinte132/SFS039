@@ -1,0 +1,24 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 20,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 16.0,
+   "lua": "local v = hook.run('calcview') assert(v and v.zfar and v.zfar <= 5500, 'zfar '..tostring(v and v.zfar)) assert(v.znear > 0 and v.znear < 1, 'znear') local d = (v.origin - VIEW.RO):getLength() assert(d < 400, 'origin '..d) assert(math.abs(v.origin.z - 15500) < 400, 'origin z')",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0
+ }
+}

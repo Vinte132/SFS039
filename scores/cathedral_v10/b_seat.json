@@ -1,0 +1,43 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 12,
+ "players": 2,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 6.0,
+   "lua": "return player():getName()..' seated='..tostring(MINI.seated)..' inside='..tostring(ORB.mainInside)",
+   "realm": "client"
+  },
+  {
+   "t": 7.0,
+   "chat": "!leave",
+   "player": 2
+  },
+  {
+   "t": 11.0,
+   "lua": "return 'after seated='..tostring(MINI.seated)",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.hud[10] == 1",
+   "track.hud[22] == 0",
+   "players[2].hud == false"
+  ]
+ },
+ "track": {
+  "hud": "players[2].hud and 1 or 0"
+ },
+ "track_every": 0.5
+}

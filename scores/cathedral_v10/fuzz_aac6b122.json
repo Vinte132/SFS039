@@ -1,0 +1,55 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 12.0,
+ "players": 2,
+ "events": [
+  {
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server",
+   "t": 1.0
+  },
+  {
+   "use": true,
+   "player": 2,
+   "t": 3.197
+  },
+  {
+   "lua": "return player():getName()..' seated='..tostring(MINI.seated)..' inside='..tostring(ORB.mainInside)",
+   "realm": "client",
+   "t": 6.219
+  },
+  {
+   "chat": "!leave",
+   "player": 2,
+   "t": 7.0
+  },
+  {
+   "lua": "return 'after seated='..tostring(MINI.seated)",
+   "realm": "client",
+   "t": 10.728
+  },
+  {
+   "lua": "return 'after seated='..tostring(MINI.seated)",
+   "realm": "client",
+   "t": 11.0
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 100
+ },
+ "fuzz_info": {
+  "kind": "cpu",
+  "message": "CPU usage exceeded! (6063us, 101%)",
+  "where": "pocket_v10.txt:1244",
+  "signature": "cpu|CPU usage exceeded! (Nus, N%)|pocket_v10.txt:1244",
+  "fuzz_seed": 174895821,
+  "child": 2,
+  "seed_scenario": "/home/claude/starfallexa-i/scores/cathedral_v10/b_seat.json",
+  "flaky": true,
+  "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
+ }
+}

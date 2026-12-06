@@ -1,0 +1,19 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 3,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "realm": "client",
+   "lua": "local x, y, off = WAYP.place(100, 200, true, 1920, 1080) assert(x == 100 and y == 200 and off == false, 'on screen') x, y, off = WAYP.place(-500, 540, true, 1920, 1080) assert(off and math.abs(x - 40) < 0.5 and math.abs(y - 540) < 0.5, 'left edge '..x..' '..y) x, y, off = WAYP.place(900, 5000, true, 1920, 1080) assert(off and y == 1040 - 0 or math.abs(y - 1040) < 0.5, 'bottom edge '..y) x, y, off = WAYP.place(100, 100, false, 1920, 1080) assert(off and x >= 40 and x <= 1880 and y >= 40 and y <= 1040, 'behind '..x..' '..y) assert(x > 960, 'behind is mirrored '..x)"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0
+ }
+}

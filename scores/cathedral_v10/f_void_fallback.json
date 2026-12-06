@@ -1,0 +1,50 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "world": {
+  "boxes": [
+   {
+    "min": [
+     -20000,
+     -20000,
+     18000
+    ],
+    "max": [
+     20000,
+     20000,
+     18100
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "why": "CG.VOID.why",
+  "fb": "tostring(CG.VOID.fallback)",
+  "uses": "CG.ORB.uses.shell..'/'..CG.ORB.uses.stencil..'/'..CG.ORB.uses.seal",
+  "ro": "tostring(CG.VIEW.RO)"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "print_contains": "no empty spot for the void view was found",
+  "asserts": [
+   "CG.VOID.on == false and CG.VOID.fallback == true",
+   "CG.ORB.void == false",
+   "CG.ORB.inside == true",
+   "CG.ORB.shell ~= nil",
+   "CG.ORB.uses.shell > 0 and CG.ORB.uses.stencil > 0",
+   "CG.VIEW.RO.z < 1000"
+  ]
+ }
+}

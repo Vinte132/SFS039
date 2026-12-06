@@ -1,0 +1,34 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "holoDrawCap": 60,
+  "courtHalf": 6,
+  "arcadeDepth": 3,
+  "wingLen": 8,
+  "aveLen": 14
+ },
+ "duration": 24,
+ "players": 1,
+ "track": {
+  "drawn": "CG.HD and CG.HD.drawn or 0",
+  "hn": "CG.HD and CG.HD.n or 0"
+ },
+ "track_every": 0.25,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.drawn) <= 60",
+   "maxv(track.hn) > 60",
+   "CG.ARCADE.last.dT > 0"
+  ]
+ }
+}

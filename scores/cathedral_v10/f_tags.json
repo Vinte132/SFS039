@@ -1,0 +1,43 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 70,
+ "players": 2,
+ "track": {
+  "n": "CG.TAGS and CG.TAGS.n or 0",
+  "hl": "#holos_cl",
+  "key": "CG.TAGS and CG.TAGS.key or ''"
+ },
+ "track_every": 1,
+ "events": [
+  {
+   "t": 3.0,
+   "lua": "POCKET.enter(player(2))",
+   "realm": "server"
+  },
+  {
+   "t": 50.0,
+   "lua": "POCKET.leave(player(2))",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "series": "table.concat(track.n,',')",
+  "turns": "CG.TAGS.turns",
+  "key": "CG.TAGS.key"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.n[45] == 1",
+   "track.n[65] == 0",
+   "maxv(track.n) == 1",
+   "string.find(track.key[45], 'Player2', 1, true) ~= nil",
+   "(CG.TAGS.turns or 0) <= 4",
+   "maxv(track.hl) - track.hl[2] >= 2"
+  ]
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 5,
+ "players": 2,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "PRESETS.apply(3)",
+   "realm": "owner"
+  },
+  {
+   "t": 2.0,
+   "lua": "PRESETS.apply(2)",
+   "realm": "owner"
+  }
+ ],
+ "probes": {
+  "arcade": "CL.CFG.arcade",
+  "tree": "CL.CFG.treeMode",
+  "pal": "CL.CFG.palette"
+ },
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CL.CFG.treeMode == true",
+   "CL.CFG.palette == 12",
+   "CL.CFG.water == true"
+  ]
+ }
+}

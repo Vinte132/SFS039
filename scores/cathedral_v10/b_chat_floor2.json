@@ -1,0 +1,8 @@
+{"duration":4,"players":1,"cfg_table":"DEFAULTS",
+ "events":[{"t":0.5,"chat":"hello everyone, how are you today","player":1},{"t":1.0,"chat":"!floor2","player":1},
+           {"t":1.5,"chat":"!floor2x nope","player":1},{"t":2.0,"chat":"  !floor2   materials/models/props_combine/stasisshield_sheet.vmt  ","player":1},
+           {"t":2.5,"chat":"!floor2 off","player":1}],
+ "track":{"on":"CL and CL.CFG and (CL.CFG.floor2 and 1 or 0) or -1"},"track_every":0.25,
+ "probes":{"mat":"CL.CFG.floor2Mat","on":"tostring(CL.CFG.floor2)","series":"table.concat(track.on,',')"},
+ "expect":{"max_errors":0,"asserts":["CL.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'","CL.CFG.floor2 == false","track.on[6] == 1","L.CFG.floor2Mat == 'models/props_combine/stasisshield_sheet'"],
+   "print_contains":"lower floor on: models/props_combine/stasisshield_sheet"}}

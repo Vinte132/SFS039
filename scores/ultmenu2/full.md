@@ -419,6 +419,73 @@ Run all: `scores/ultmenu2/run_all.sh` (prints PASS/FAIL per scenario). Scenarios
 - settings_build_saved
 - settings_wall_saved
 
+## Stage 4b: two-layer walls (7)
+- wall_layers
+- wall_layers_fly
+- wall_layers_off
+- wall_layers_saved_default_off
+- wall_layers_square_door
+- wall_layers_tab
+- wall_layers_tall_model
+
+## Stage 4b: `/um2 wall` chat shorthand (14)
+- wall_chat_bad_mix_palette
+- wall_chat_bare_is_palette
+- wall_chat_clear
+- wall_chat_flies_by_default
+- wall_chat_instant_no_fly
+- wall_chat_layers_setting
+- wall_chat_nonowner
+- wall_chat_other_words_palette
+- wall_chat_radius_clamped
+- wall_chat_ring_gap
+- wall_chat_shape_word
+- wall_chat_square
+- wall_chat_undo
+- wall_chat_uses_settings
+
+## Stage 4b: build delete / freeze / weld / unweld (21)
+- build_delete
+- build_delete_chunked
+- build_delete_group
+- build_delete_nothing
+- build_delete_own_refused
+- build_freeze
+- build_freeze_own_refused
+- build_palette_delete
+- build_palette_freeze
+- build_palette_needs_mode_new
+- build_palette_unfreeze
+- build_palette_unweld
+- build_palette_weld
+- build_tab_tool_button
+- build_unfreeze
+- build_unweld
+- build_weld
+- build_weld_base_refused
+- build_weld_group_three
+- build_weld_needs_two
+- build_weld_other_refused
+
+## Stage 4b: build gizmo (17)
+- build_gizmo_click_prop_selects
+- build_gizmo_hidden_no_selection
+- build_gizmo_hot
+- build_gizmo_menu_cancels
+- build_gizmo_move_free
+- build_gizmo_move_group
+- build_gizmo_move_y
+- build_gizmo_move_z
+- build_gizmo_not_on_prop
+- build_gizmo_own_refused
+- build_gizmo_rotate_reverse
+- build_gizmo_rotate_step_45
+- build_gizmo_rotate_tiny_ignored
+- build_gizmo_rotate_z
+- build_gizmo_tool_key
+- build_gizmo_tool_key_twice
+- build_gizmo_undo
+
 Notes
 - Client quota in the sim is 15000 us, so the 5 % of the public 1200 us (60 us) limit is `cpu <= 0.4`. cpu_idle asserts `cpu <= 0.6`: the reading grew from 28 us (stage 2) to 55 us only because the chip file is bigger; the same chip with a 1 MB file next to it reads 33 us, and a copy with the stage 3 block switched off (`if false`) reads the same as the live one. Same effect on cpu_overlays (1.5 % to 2.4-9.9 % run to run, guard `cpu <= 12`) and cpu_open (guard `cpu <= 30`, stage 2 was 22). Menu-open Overview itself is unchanged (20.9 vs 21.3 %).
 - cpu_overlays: compass + radar + player ESP + NPC ESP on, menu closed, public profile, 2 players + 5 NPCs: client peak 431 us (2.9 % of the sim's 15000 us client quota, 36 % of 1200 us); the steady cost is drawhud about 376 us per frame plus the 1 Hz player scan (about 500 us).
@@ -431,3 +498,5 @@ Notes
 - Stage 4 limits: build and wall scenarios run on the flat test floor (floor z=0, crates as 36 u cubes, `prop_protection` off so only the chip's own-only check refuses); `wall_flatgrass` uses the real gm_flatgrass map. A removed prop stays valid until the end of the tick, so clean-on-remove is asserted with the counters `wallClean`, `copyClean` and `wallHolosAfter` set in the server `removed` hook. `setPropClean` / `setPropUndo` are no-ops in the sim (the chip turns the game's own clean off and removes walls and, with `buildKeep` false, copies itself). Mouse look while the cursor is on (RMB held in build mode) and `render.drawRectOutline` thickness are not verified by the sim.
 - Wall settings and actions live on the Walls tab (shape, model, radius, fly-in, lean, gap, silent) and in the palette (`/um2 wall`); the old chat `/um wall 300 square instant` is replaced by the palette. Wall layers (2 high) from the old chip are not in the spec and were left out.
 - Fuzz (60 s, seeds build_copy, build_box_select, wall_fly, build_own_mixed): 52.5 % of the chip's probed lines, one fail found and fixed (growth: three walls flying at once left 157 landed holograms waiting for their props; now only the wall being built flies; regression `fuzz_e72e0f17`).
+- Stage 4b: `/um2 wall` with only known words (a shape, a number, `gap`, `instant`, `undo`, `clear`) places or removes a wall at the owner's feet (old `/um wall` arguments, saved settings fill the rest); a bare `/um2 wall` or any other word still opens the palette. The gizmo drags apply on release (one net chunk, one undo step) and show the offset while dragging; rotate mode turns 0.5 degree per pixel, snapped to the angle step. Mouse-ray accuracy of `trace.aimVector` under the custom freecam view is in-game only. `constraint.weld` / `breakAll` are counted, not simulated (no constraints in the sim).
+- CPU guards (all `cpu_*`): sfsim's `cpu` is the peak of a 100-tick moving average, and one host GC frame (18 ms) moves it from 0.3 % to 1.5 %. The scenarios now sample the chip's own `cpuAverage() / cpuMax()` every 0.25 s from t=2 s (owner client and server) and assert the median, which a GC frame does not move. The limits are about 2x the measured medians, so they are tighter than the old peak limits: idle 0.4 % (median 0.15), open 12 (5.6), overlays 12 (6.6), players 8 (3.6), freecam 5 (2.0), map 30 (14.2), travel tab 15 (6.3); server 0.3-2 (medians 0.1-1.0).

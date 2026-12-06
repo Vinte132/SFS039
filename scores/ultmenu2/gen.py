@@ -199,16 +199,36 @@ onscreen("onscreen_720_maxsize", 1280, 720, cfg={"w": 1400, "h": 820}, data={"ul
 onscreen("onscreen_2160_minsize", 3840, 2160, cfg={"w": 900, "h": 560, "barH": 36, "cardGap": 6})
 onscreen("onscreen_1080_maxbar", 1920, 1080, cfg={"barH": 64, "cardGap": 20, "w": 900, "h": 560})
 
+# CPU guards use the median of cpuAverage() samples (chip side, in % of its own quota) instead of sfsim's peak:
+# the peak picks up host GC spikes (one 18 ms frame moves it from 0.3 % to 1.5 %), the median does not.
+def cpu_samples(t0, t1, step=0.25):
+    ev = []
+    t = t0
+    while t < t1:
+        for realm in ("owner", "server"):
+            ev.append({"t": round(t, 3), "realm": realm, "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"})
+        t += step
+    return ev
+
+
+def cpu_med(limit, who="CG"):
+    return ("return (function() local t = {} for i, v in ipairs(%s.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= %s end)()" % (who, limit))
+
+
+def cpu_asserts(limit_client, limit_server=None):
+    return [cpu_med(limit_client), cpu_med(limit_server or limit_client, "G")]
+
+
 # CPU idle: public profile, menu closed, no overlays (the hello toast is gone after 3.5 s of the 10 s run)
 pub = json.load(open(D.parent / "fidelity" / "public_template.json"))
-pub.update({"capture": False, "events": [],
+pub.update({"capture": False, "events": cpu_samples(2, 9.5),
             "expect": {"max_errors": 0, "max_warnings": 0,
                        # client quota in the sim is 15000 us: 5 % of the public 1200 us = 60 us = 0.4 % here; 0.6 because sim readings grow with chip size (a 1 MB file next to the chip reads 33 us, 55 us without it, 28 us at stage 2)
-                       "asserts": ["cpu <= 0.6", "CG.UM2X.open == false", "G.UM2X.streaming == false", "G.UM2X.sent == 0"]}})
+                       "asserts": cpu_asserts(0.4, 0.3) + ["CG.UM2X.open == false", "G.UM2X.streaming == false", "G.UM2X.sent == 0"]}})
 json.dump(pub, open(D / "cpu_idle.json", "w"), indent=1)
 # menu open on Overview, same server/profile, for the record
-op = dict(pub, events=[OPEN], duration=8)
-op["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": ["cpu <= 30"]}   # see full.md: sim GC artefact, 15-19 % in this folder, 6-8 % with a big file next to the chip
+op = dict(pub, events=[OPEN] + cpu_samples(2, 7.5), duration=8)
+op["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": cpu_asserts(12, 1)}   # see full.md: sim GC artefact, 15-19 % in this folder, 6-8 % with a big file next to the chip
 json.dump(op, open(D / "cpu_open.json", "w"), indent=1)
 exec(open(D / "gen2.py").read())
 exec(open(D / "gen3.py").read())

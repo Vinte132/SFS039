@@ -1,113 +1,117 @@
 {
  "chip": "/home/claude/starfallexa-i/chips/ultmenu2/main.txt",
  "seeds": [
-  "/home/claude/starfallexa-i/scores/ultmenu2/build_copy.json",
-  "/home/claude/starfallexa-i/scores/ultmenu2/build_box_select.json",
-  "/home/claude/starfallexa-i/scores/ultmenu2/wall_fly.json",
-  "/home/claude/starfallexa-i/scores/ultmenu2/build_own_mixed.json"
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_gizmo_move_z.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_gizmo_rotate_z.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_weld.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_delete_group.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/wall_chat_ring_gap.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/wall_layers_fly.json"
  ],
- "fuzz_seed": 868705352,
+ "fuzz_seed": 423500695,
  "mode": "guided",
  "workers": 2,
- "seconds": 60.7,
- "runs": 293,
+ "seconds": 60.4,
+ "runs": 416,
  "minimize_runs": 0,
- "runs_per_s": 4.8,
- "corpus": 20,
+ "runs_per_s": 6.9,
+ "corpus": 31,
  "coverage": {
-  "total_lines": 3170,
-  "covered": 1664,
-  "seed_only_pct": 40.76,
-  "final_pct": 52.49,
+  "total_lines": 3367,
+  "covered": 1839,
+  "seed_only_pct": 42.41,
+  "final_pct": 54.62,
   "per_seed_pct": {
-   "/home/claude/starfallexa-i/scores/ultmenu2/build_copy.json": 34.92,
-   "/home/claude/starfallexa-i/scores/ultmenu2/build_box_select.json": 32.49,
-   "/home/claude/starfallexa-i/scores/ultmenu2/wall_fly.json": 29.94,
-   "/home/claude/starfallexa-i/scores/ultmenu2/build_own_mixed.json": 34.64
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_gizmo_move_z.json": 35.11,
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_gizmo_rotate_z.json": 35.14,
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_weld.json": 34.36,
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_delete_group.json": 34.18,
+   "/home/claude/starfallexa-i/scores/ultmenu2/wall_chat_ring_gap.json": 28.51,
+   "/home/claude/starfallexa-i/scores/ultmenu2/wall_layers_fly.json": 29.34
   },
   "uncovered_top": [
    {
     "file": "main.txt",
-    "from": 3161,
-    "to": 3243,
+    "from": 3204,
+    "to": 3286,
     "lines": 83
    },
    {
     "file": "main.txt",
-    "from": 1771,
-    "to": 1818,
+    "from": 3947,
+    "to": 3996,
+    "lines": 50
+   },
+   {
+    "file": "main.txt",
+    "from": 1814,
+    "to": 1861,
     "lines": 48
    },
    {
     "file": "main.txt",
-    "from": 1276,
-    "to": 1319,
-    "lines": 44
-   },
-   {
-    "file": "main.txt",
-    "from": 3760,
-    "to": 3802,
-    "lines": 43
-   },
-   {
-    "file": "main.txt",
-    "from": 3294,
-    "to": 3335,
+    "from": 3337,
+    "to": 3378,
     "lines": 42
    },
    {
     "file": "main.txt",
-    "from": 2848,
-    "to": 2887,
+    "from": 2891,
+    "to": 2930,
     "lines": 40
    },
    {
     "file": "main.txt",
-    "from": 3339,
-    "to": 3377,
+    "from": 3382,
+    "to": 3420,
     "lines": 39
    },
    {
     "file": "main.txt",
-    "from": 1864,
-    "to": 1901,
+    "from": 1907,
+    "to": 1944,
     "lines": 38
    },
    {
     "file": "main.txt",
-    "from": 1824,
-    "to": 1860,
+    "from": 1867,
+    "to": 1903,
     "lines": 37
    },
    {
     "file": "main.txt",
-    "from": 1905,
-    "to": 1941,
+    "from": 1948,
+    "to": 1984,
     "lines": 37
    },
    {
     "file": "main.txt",
-    "from": 1190,
-    "to": 1222,
+    "from": 316,
+    "to": 349,
+    "lines": 34
+   },
+   {
+    "file": "main.txt",
+    "from": 1233,
+    "to": 1265,
     "lines": 33
    },
    {
     "file": "main.txt",
-    "from": 2920,
-    "to": 2952,
+    "from": 2963,
+    "to": 2995,
     "lines": 33
    },
    {
     "file": "main.txt",
-    "from": 1946,
-    "to": 1973,
+    "from": 1989,
+    "to": 2016,
     "lines": 28
    },
    {
     "file": "main.txt",
-    "from": 2045,
-    "to": 2072,
+    "from": 2088,
+    "to": 2115,
     "lines": 28
    },
    {
@@ -124,9 +128,9 @@
    },
    {
     "file": "main.txt",
-    "from": 3810,
-    "to": 3835,
-    "lines": 26
+    "from": 4004,
+    "to": 4030,
+    "lines": 27
    },
    {
     "file": "main.txt",
@@ -142,15 +146,20 @@
    },
    {
     "file": "main.txt",
-    "from": 1240,
-    "to": 1263,
+    "from": 1283,
+    "to": 1306,
     "lines": 24
    }
   ]
  },
  "fails": [],
  "info": {
-  "new_warnings": [],
+  "new_warnings": [
+   {
+    "msg": "scenario: leave event for player N which does not exist",
+    "count": 1
+   }
+  ],
   "sim_failures": 0
  }
 }

@@ -47,7 +47,7 @@
  "events": [
   {
    "t": 1.0,
-   "lua": "net.start('um2_wall') net.writeVector(Vector(0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1",
+   "lua": "net.start('um2_wall') net.writeVector(Vector(0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1",
    "realm": "client:2"
   }
  ],

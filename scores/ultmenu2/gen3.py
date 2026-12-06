@@ -286,6 +286,6 @@ scen("palette_map_action_guard", [run(0.6, "map_deploy"), run(0.8, "map_top")], 
 
 # ---------------------------------------------------------------- CPU guards
 PUB = {"cpu_profile": "public", "world": {"map": "gm_graveltown", "map_offset": 0}, "chip_pos": [-2617, -13294, -263.7], "players": 2, "capture": False}
-scen("cpu_freecam", [key(0.5, "F"), key(1.0, "W", 3.0)], ["cpu <= 60"], 6, **PUB)
-scen("cpu_map", mapat(), ["cpu <= 60"], 6, **PUB)
-scen("cpu_travel_tab", tab_ev("travel"), ["cpu <= 60"], 6, **PUB)
+scen("cpu_freecam", [key(0.5, "F"), key(1.0, "W", 3.0)] + cpu_samples(2, 5.5), cpu_asserts(5, 1), 6, **PUB)
+scen("cpu_map", mapat() + cpu_samples(2, 5.5), cpu_asserts(30, 2), 6, **PUB)
+scen("cpu_travel_tab", tab_ev("travel") + cpu_samples(2, 5.5), cpu_asserts(15, 1), 6, **PUB)

@@ -251,9 +251,9 @@ scen("palette_acts2", [OPEN], ["#CG.UM2X.acts >= 65", "CG.UM2X.acts[1] == 'tab_o
 # ---------------------------------------------------------------- CPU (public profile, graveltown)
 pub = json.load(open(D.parent / "fidelity" / "public_template.json"))
 npcs5 = [{"class": "npc_zombie", "pos": [-2617 + 300 + 40 * i, -13294, -263.7], "health": 50} for i in range(5)]
-over = dict(pub, capture=False, duration=10, events=[], data_files=flags(compass=True, radar=True, espPlayers=True, espNPCs=True), entities=npcs5)
-over["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": ["cpu <= 12", "CG.UM2X.ov.radar > 100", "CG.UM2X.ov.espNPCs > 100"]}
+over = dict(pub, capture=False, duration=10, events=cpu_samples(2, 9.5), data_files=flags(compass=True, radar=True, espPlayers=True, espNPCs=True), entities=npcs5)
+over["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": cpu_asserts(12, 1) + ["CG.UM2X.ov.radar > 100", "CG.UM2X.ov.espNPCs > 100"]}
 json.dump(over, open(D / "cpu_overlays.json", "w"), indent=1)
-op2 = dict(pub, capture=False, duration=8, events=[OPEN, lua(1.0, "UM2X.go('players') return 1")], entities=npcs5)
-op2["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": ["cpu <= 30"]}
+op2 = dict(pub, capture=False, duration=8, events=[OPEN, lua(1.0, "UM2X.go('players') return 1")] + cpu_samples(2, 7.5), entities=npcs5)
+op2["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": cpu_asserts(8, 1.5)}
 json.dump(op2, open(D / "cpu_players.json", "w"), indent=1)

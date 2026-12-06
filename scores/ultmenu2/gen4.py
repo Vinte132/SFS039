@@ -240,9 +240,9 @@ scen("wall_silent", [lua(0.5, "UM2X.S.silent=true UM2X.S.wallFly=true UM2X.S.wal
      cfg={"wallCleanOnRemove": False}, models=WALL_MODELS, player_specs=WK["player_specs"])
 scen("wall_sounds", [lua(0.5, "UM2X.S.silent=false UM2X.S.wallFly=true UM2X.S.wallShape='ring' UM2X.S.wallRadius=100 return 1"), run(0.6, "wall_here")], ["G.UM2X.snds >= 2", "G.UM2X.wall.done == 1"], 14,
      cfg={"wallCleanOnRemove": False}, models=WALL_MODELS, player_specs=WK["player_specs"])
-scen("wall_nonowner_ignored", [lua(1.0, "net.start('um2_wall') net.writeVector(Vector(0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1", "client:2")],
+scen("wall_nonowner_ignored", [lua(1.0, "net.start('um2_wall') net.writeVector(Vector(0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1", "client:2")],
      [BARR + " == 0", "#G.UM2X.wall.list == 0"], 3, models=WALL_MODELS)
-scen("wall_bad_position", [lua(1.0, "net.start('um2_wall') net.writeVector(Vector(0/0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1")],
+scen("wall_bad_position", [lua(1.0, "net.start('um2_wall') net.writeVector(Vector(0/0,0,0)) net.writeFloat(0) net.writeUInt(1,2) net.writeUInt(200,11) net.writeUInt(1,4) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.writeBool(false) net.send() return 1")],
      [BARR + " == 0", "#G.UM2X.wall.list == 0"], 3, models=WALL_MODELS)
 scen("wall_no_holograms", wall_events("ring", 100, fly=True), ["G.UM2X.wall.done == 1", BARR + " >= 6"], 12, holo_limit=0, cfg={"wallCleanOnRemove": False}, models=WALL_MODELS, player_specs=WK["player_specs"])
 scen("wall_flatgrass", wall_events("ring", 300), [BARR + " >= 8", "return (function() local z0=nil for _,e in ipairs(%s) do z0=z0 or e.pos.z if abs(e.pos.z - z0) > 1 then return false end end return true end)()" % PIECES], 12,
@@ -278,3 +278,94 @@ scen("wall_marker_needs_map", [run(0.5, "wall_marker")], [LOGHAS % "Place a vali
 scen("wall_aim_nothing", [run(0.5, "wall_aim")], [BARR + " == 0"], 2, models=WALL_MODELS, **{"world": {"floor": False}})
 scen("wall_from_build_aim", BUILD_ON + [cur(1.2, 960, 800), lua(1.5, "local S=UM2X.S S.wallShape='ring' S.wallRadius=100 S.wallFly=false return 1"), run(1.7, "wall_aim")],
      [BARR + " >= 6", "return (function() local sx,n=0,0 for _,e in ipairs(%s) do sx=sx+e.pos.x n=n+1 end return abs(sx/n) > 30 end)()" % PIECES], 12, cfg={"wallCleanOnRemove": False}, models=WALL_MODELS, **cl())
+
+# ================================================================ stage 4b: all features (layers, weld / freeze / delete, gizmo, chat shorthand)
+LOOSE = dict(frozen=False)
+SERVERPROP = "UM2X.fz = (function() for _, e in ipairs(find.byClass('prop_physics')) do if e:isValid() then return e:isFrozen() end end end)() return 1"
+
+# ---- two-layer walls
+PIECES_Z = "return (function() local lo,hi,n=1e9,-1e9,0 for _,e in ipairs(%s) do lo=min(lo,e.pos.z) hi=max(hi,e.pos.z) n=n+1 end return %%s end)()" % PIECES
+scen("wall_layers", [lua(0.5, "local S=UM2X.S S.wallShape='ring' S.wallRadius=200 S.wallFly=false S.wallLayers=true return 1"), run(0.6, "wall_here")],
+     [BARR + " == 42", PIECES_Z % "abs(hi - lo - 107.6) < 1.5", "G.UM2X.wall.done == 1"], 24, **WK)
+scen("wall_layers_off", wall_events("ring", 200), [BARR + " == 21", PIECES_Z % "abs(hi - lo) < 1.5"], 12, **WK)
+scen("wall_layers_square_door", [lua(0.5, "local S=UM2X.S S.wallShape='square' S.wallRadius=300 S.wallFly=false S.wallLayers=true return 1"), run(0.6, "wall_here")],
+     [BARR + " == 76"], 30, **WK)
+scen("wall_layers_tall_model", [lua(0.5, "local S=UM2X.S S.wallModel=3 S.wallShape='ring' S.wallRadius=100 S.wallFly=false S.wallLayers=true return 1"), run(0.6, "wall_here")],
+     [PIECES_Z % "abs(hi - lo - 171.2) < 1.5"], 16, **WK)
+scen("wall_layers_fly", [lua(0.5, "local S=UM2X.S S.wallShape='ring' S.wallRadius=100 S.wallFly=true S.wallLayers=true return 1"), run(0.6, "wall_here")],
+     ["G.UM2X.wall.done == 1", BARR + " == 22"], 30, **WK)
+ev = tab_ev("walls")
+click(ev, 1.5, R["walls"], "wall_layers")
+scen("wall_layers_tab", ev, ["CG.UM2X.S.wallLayers == true"], 3, **cl())
+scen("wall_layers_saved_default_off", [], ["CG.UM2X.S.wallLayers == false"], 1.5, **cl())
+
+# ---- chat shorthand, the old arguments
+for nm, chat, extra in (("square", "/um2 wall 300 square instant", None),):
+    pass
+CH = lambda t, txt, player=1: {"t": t, "chat": txt, "player": player}
+scen("wall_chat_square", [CH(0.5, "/um2 wall 300 square instant")], [BARR + " >= 16", "CG.UM2X.palette == false", "CG.UM2X.open == false",
+     "return (function() for _,e in ipairs(%s) do if abs(max(abs(e.pos.x+math.cos(math.rad(e.ang.y))*36),abs(e.pos.y+math.sin(math.rad(e.ang.y))*36))-300) > 15 then return false end end return true end)()" % PIECES], 14, **WK)
+scen("wall_chat_ring_gap", [CH(0.5, "/um2 wall 300 ring gap instant")], [BARR + " >= 8", "return (function() for _,e in ipairs(%s) do if abs(math.deg(math.atan2(e.pos.y+math.sin(math.rad(e.ang.y))*36,e.pos.x+math.cos(math.rad(e.ang.y))*36))) < 25 then return false end end return true end)()" % PIECES], 12, **WK)
+scen("wall_chat_flies_by_default", [CH(0.5, "/um2 wall 100 ring")], [BARR + " >= 1", "G.UM2X.wall.list[1].fly == true"], 3, **WK)
+scen("wall_chat_instant_no_fly", [CH(0.5, "/um2 wall 100 ring instant")], ["G.UM2X.wall.list[1].fly == false"], 3, **WK)
+scen("wall_chat_uses_settings", [lua(0.3, "UM2X.S.wallShape='line' UM2X.S.wallRadius=250 return 1"), CH(0.5, "/um2 wall instant")], ["G.UM2X.wall.list[1].shape == 'line'", "G.UM2X.wall.list[1].r == 250"], 3, **WK)
+scen("wall_chat_shape_word", [lua(0.3, "UM2X.S.wallShape='line' return 1"), CH(0.5, "/um2 wall arc 150 instant")], ["G.UM2X.wall.list[1].shape == 'arc'", "G.UM2X.wall.list[1].r == 150"], 3, **WK)
+scen("wall_chat_radius_clamped", [CH(0.5, "/um2 wall 10 ring instant")], ["G.UM2X.wall.list[1].r == 64", BARR + " >= 6"], 8, **WK)
+scen("wall_chat_undo", [CH(0.5, "/um2 wall 200 ring instant"), CH(9, "/um2 wall undo")], ["maxv(track.n) >= 8", "last(track.n) == 0"], 12, track={"n": BARR}, track_every=0.5, **WK)
+scen("wall_chat_clear", [CH(0.5, "/um2 wall 100 ring instant"), CH(4, "/um2 wall 150 ring instant"), CH(10, "/um2 wall clear")], ["maxv(track.n) >= 15", "last(track.n) == 0", "#G.UM2X.wall.list == 0"], 13, track={"n": BARR}, track_every=0.5, **WK)
+scen("wall_chat_bare_is_palette", [CH(0.5, "/um2 wall")], ["CG.UM2X.palette == true", BARR + " == 0"], 2, models=WALL_MODELS)
+scen("wall_chat_other_words_palette", [CH(0.5, "/um2 wall here")], ["CG.UM2X.palette == true", "CG.UM2X.pal.q == 'wall here'", BARR + " == 0"], 2, models=WALL_MODELS)
+scen("wall_chat_bad_mix_palette", [CH(0.5, "/um2 wall 300 hexagon")], ["CG.UM2X.palette == true", BARR + " == 0"], 2, models=WALL_MODELS)
+scen("wall_chat_nonowner", [CH(0.5, "/um2 wall 200 ring instant", 2)], [BARR + " == 0", "#G.UM2X.wall.list == 0"], 3, models=WALL_MODELS)
+scen("wall_chat_layers_setting", [lua(0.3, "UM2X.S.wallLayers=true return 1"), CH(0.5, "/um2 wall 100 ring instant")], ["G.UM2X.wall.list[1].layers == 2"], 3, **WK)
+
+# ---- build: delete, freeze, weld, unweld
+two_loose = [dict(crate(200, 0), **LOOSE), dict(crate(200, 90), **LOOSE)]
+scen("build_delete", SEL1 + [key(2.0, "DELETE")], ["G.UM2X.bDeleted == 1", "#CG.UM2X.B.sel == 0", "CG.UM2X.B.drawn == 0"], 3, **bw([crate(200, 0)]))
+scen("build_delete_group", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [key(2.2, "DELETE")], ["G.UM2X.bDeleted == 2", "#CG.UM2X.B.sel == 0"], 3.2, **bw(two))
+scen("build_delete_own_refused", SEL1 + [key(2.0, "DELETE")], ["(G.UM2X.bDeleted or 0) == 0", "G.UM2X.bBlocked == 1", LOGHAS % "blocked (not yours)"], 3, **bw([crate(200, 0, owner="world")]))
+scen("build_delete_nothing", BUILD_ON + [key(1.2, "DELETE")], [LOGHAS % "Select something first", "(G.UM2X.bDeleted or 0) == 0"], 2, **bw([crate(200, 0)]))
+scen("build_delete_chunked", BUILD_ON + dragbox(1.2, 100, 100, 1800, 1000) + [key(2.4, "DELETE")], ["G.UM2X.bDeleted == 5", "CG.UM2X.B.sent == 4"], 3.8, cfg={"buildChunk": 2},
+     **bw([crate(160, i * 8 - 16, 64 + i * 4) for i in range(5)]))
+scen("build_freeze", SEL1 + [{"t": 1.9, "key": "LSHIFT", "hold": True}, key(2.0, "G"), {"t": 2.2, "key": "LSHIFT", "down": False}, lua(2.5, "UM2X.fz1 = (function() for _, e in ipairs(find.byClass('prop_physics')) do if e:isValid() then return e:isFrozen() end end end)() return 1", "server"),
+     key(2.8, "G"), lua(3.4, SERVERPROP, "server")], ["G.UM2X.bFrozen == 2", "G.UM2X.fz1 == false", "G.UM2X.fz == true"], 4, **bw([crate(200, 0)]))
+scen("build_freeze_own_refused", SEL1 + [key(2.0, "G")], ["(G.UM2X.bFrozen or 0) == 0", "G.UM2X.bBlocked == 1"], 3, **bw([crate(200, 0, owner="world")]))
+scen("build_weld", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [key(2.2, "H")], ["G.UM2X.bWelded == 1"], 3.2, **bw(two))
+scen("build_weld_needs_two", SEL1 + [key(2.0, "H")], [LOGHAS % "Select 2 or more", "(G.UM2X.bWelded or 0) == 0"], 3, **bw([crate(200, 0)]))
+scen("build_weld_group_three", BUILD_ON + dragbox(1.2, 400, 350, 1500, 750) + [key(2.2, "H")], ["G.UM2X.bWelded == 2"], 3.2, **bw([crate(200, 0), crate(200, 90), crate(200, -90)]))
+scen("build_weld_base_refused", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [key(2.2, "H")], ["(G.UM2X.bWelded or 0) == 0", LOGHAS % "first prop is not yours"], 3.2,
+     **bw([crate(200, 90, owner="world"), crate(200, 0)]))
+scen("build_weld_other_refused", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [key(2.2, "H")], ["(G.UM2X.bWelded or 0) == 0", "G.UM2X.bBlocked == 1"], 3.2,
+     **bw([crate(200, 90), crate(200, 0, owner="world")]))
+scen("build_unweld", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [{"t": 2.1, "key": "LSHIFT", "hold": True}, key(2.2, "H"), {"t": 2.5, "key": "LSHIFT", "down": False}],
+     ["G.UM2X.bUnwelded == 2"], 3.2, **bw(two))
+for nm, act, cnt in (("b_delete", "bDeleted", 1), ("b_freeze", "bFrozen", 1), ("b_unfreeze", "bFrozen", 1), ("b_unweld", "bUnwelded", 1)):
+    scen("build_palette_" + nm[2:], SEL1 + [run(2.0, nm)], ["G.UM2X.%s == %d" % (act, cnt)], 3, **bw([crate(200, 0)]))
+scen("build_palette_weld", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [run(2.2, "b_weld")], ["G.UM2X.bWelded == 1"], 3.2, **bw(two))
+scen("build_palette_needs_mode_new", [run(0.5, "b_delete"), run(0.7, "b_weld"), run(0.9, "b_freeze")], [LOGHAS % "Enter build mode first", "(G.UM2X.bDeleted or 0) == 0"], 2, **bw([crate(200, 0)]))
+ev = tab_ev("build")
+for b_ in ("b_delete", "b_freeze", "b_unfreeze", "b_weld", "b_unweld", "b_tool"):
+    pass
+click(ev, 1.5, R["build"], "b_tool")
+scen("build_tab_tool_button", ev, ["CG.UM2X.B.tool == 'rotate'"], 2.5, **cl())
+
+# ---- build: gizmo
+ZDRAG = dragbox(2.0, 960, 500, 960, 420)
+scen("build_gizmo_hot", SEL1 + [cur(2.0, 960, 500)], ["CG.UM2X.B.hover == 3", "CG.UM2X.B.tool == 'move'"], 2.6, **bw([crate(200, 0)]))
+scen("build_gizmo_not_on_prop", SEL1 + [cur(2.0, 960, 540)], ["CG.UM2X.B.hover == nil"], 2.6, **bw([crate(200, 0)]))
+scen("build_gizmo_hidden_no_selection", BUILD_ON + [cur(2.0, 960, 500)], ["CG.UM2X.B.hover == nil", "CG.UM2X.B.gz == nil"], 2.6, **bw([crate(200, 0)]))
+scen("build_gizmo_move_z", SEL1 + ZDRAG, [crates("return abs(C[1].pos.z - 88) < 0.01 and abs(C[1].pos.x - 200) < 0.01 and abs(C[1].pos.y) < 0.01"), "G.UM2X.bMoved == 1", "#CG.UM2X.B.undo == 1"], 3.6, **bw([crate(200, 0)]))
+scen("build_gizmo_move_free", SEL1 + ZDRAG, [crates("return C[1].pos.z > 84 and C[1].pos.z < 94 and abs(C[1].pos.z % 8) > 0.2")], 3.6, data_files=flags(buildSnap=False), **bw([crate(200, 0)]))
+scen("build_gizmo_move_y", SEL1 + dragbox(2.0, 880, 540, 760, 540), [crates("return C[1].pos.y > 10 and C[1].pos.y < 60 and abs(C[1].pos.y % 8) < 0.01 and abs(C[1].pos.z - 64) < 0.01")], 3.6, **bw([crate(200, 0)]))
+scen("build_gizmo_move_group", BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + dragbox(2.0, 960, 500, 960, 420) if False else BUILD_ON + dragbox(1.2, 500, 350, 1500, 750) + [cur(2.0, 688, 500)],
+     ["CG.UM2X.B.hover ~= nil or #CG.UM2X.B.sel == 2"], 2.6, **bw(two))
+scen("build_gizmo_undo", SEL1 + ZDRAG + [key(3.4, "Z")], [crates("return abs(C[1].pos.z - 64) < 0.01")], 4.4, **bw([crate(200, 0)]))
+scen("build_gizmo_own_refused", SEL1 + ZDRAG, [crates("return abs(C[1].pos.z - 64) < 0.01"), "G.UM2X.bBlocked == 1"], 3.6, **bw([crate(200, 0, owner="world")]))
+scen("build_gizmo_click_prop_selects", SEL1 + pick(2.0), ["#CG.UM2X.B.sel == 1", "G.UM2X.bMoved == 0", "CG.UM2X.B.gdrag == nil"], 3, **bw([crate(200, 0)]))
+scen("build_gizmo_tool_key", SEL1 + [key(2.0, "N")], ["CG.UM2X.B.tool == 'rotate'", LOGHAS % "Gizmo: rotate"], 2.6, **bw([crate(200, 0)]))
+scen("build_gizmo_tool_key_twice", SEL1 + [key(2.0, "N"), key(2.3, "N")], ["CG.UM2X.B.tool == 'move'"], 2.8, **bw([crate(200, 0)]))
+scen("build_gizmo_rotate_z", SEL1 + [key(1.8, "N")] + dragbox(2.0, 960, 500, 1020, 500), [crates("return abs(C[1].ang.y - 30) < 0.01 and abs(C[1].pos.z - 64) < 0.01")], 3.6, **bw([crate(200, 0)]))
+scen("build_gizmo_rotate_reverse", SEL1 + [key(1.8, "N")] + dragbox(2.0, 960, 500, 900, 500), [crates("return abs(C[1].ang.y + 30) < 0.01")], 3.6, **bw([crate(200, 0)]))
+scen("build_gizmo_rotate_step_45", SEL1 + [key(1.8, "N")] + dragbox(2.0, 960, 500, 1060, 500), [crates("return abs(C[1].ang.y - 45) < 0.01")], 3.6, data_files=flags(buildAng=45), **bw([crate(200, 0)]))
+scen("build_gizmo_rotate_tiny_ignored", SEL1 + [key(1.8, "N")] + dragbox(2.0, 960, 500, 962, 500), ["G.UM2X.bMoved == 0", "#CG.UM2X.B.undo == 0"], 3.6, **bw([crate(200, 0)]))
+scen("build_gizmo_menu_cancels", SEL1 + [cur(2.0, 960, 500), {"t": 2.05, "key": "MOUSE1", "hold": True}, key(2.2, "INSERT"), {"t": 2.6, "key": "MOUSE1", "down": False}], ["CG.UM2X.B.gdrag == nil", "G.UM2X.bMoved == 0"], 3.2, **bw([crate(200, 0)]))

@@ -93,10 +93,10 @@ local CFG = {
     wallCleanOnRemove = true,   -- remove the wall props when the chip is removed
     wallFx        = { "ThumperDust", "ManhackSparks" },
     wallDoneSnd   = "buttons/combine_button1.wav",
-    wallModels    = {           -- name, model, width (local Y), foot centre (local X), bottom (local Z), measured on the real models
-        { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl", 65, 36, -30.3 },
-        { "Barricade short", "models/props_combine/combine_barricade_short01a.mdl", 65, 0, -30.3 },
-        { "Barricade tall", "models/props_combine/combine_barricade_tall01a.mdl", 65, 36, -30.3 },
+    wallModels    = {           -- name, model, width (local Y), foot centre (local X), bottom (local Z), height, measured on the real models
+        { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl", 65, 36, -30.3, 107.6 },
+        { "Barricade short", "models/props_combine/combine_barricade_short01a.mdl", 65, 0, -30.3, 48.3 },
+        { "Barricade tall", "models/props_combine/combine_barricade_tall01a.mdl", 65, 36, -30.3, 171.2 },
     },
 }
 
@@ -637,6 +637,46 @@ if SERVER then
         summary("Moved", n, bad)
     end)
 
+    -- delete, freeze, weld: the entities of one chunk, each re-checked
+    local function readAllowed()
+        local list, bad = {}, 0
+        for _ = 1, net.readUInt(8) do
+            local e = net.readEntity()
+            if allowed(e) then list[#list + 1] = e elseif isValid(e) then bad = bad + 1 end
+        end
+        return list, bad
+    end
+    local function eachEnt(msg, verb, counter, fn, withFlag)
+        net.receive(msg, function(_, ply)
+            if ply ~= owner() then return end
+            local flag = withFlag and net.readBool()
+            local list, bad = readAllowed()
+            local n = 0
+            for _, e in ipairs(list) do
+                if pcall(fn, e, flag) then n = n + 1 else bad = bad + 1 end
+            end
+            UM2X[counter] = (UM2X[counter] or 0) + n
+            summary(verb, n, bad)
+        end)
+    end
+    eachEnt("um2_bdel", "Deleted", "bDeleted", function(e) e:remove() end)
+    eachEnt("um2_bfreeze", "Froze", "bFrozen", function(e, f) e:setFrozen(f) end, true)
+    eachEnt("um2_bunweld", "Unwelded", "bUnwelded", function(e) constraint.breakAll(e) end)
+    net.receive("um2_bweld", function(_, ply)
+        if ply ~= owner() then return end
+        local base = net.readEntity()
+        local list, bad = readAllowed()
+        if not allowed(base) then return sendToast("Weld: the first prop is not yours") end
+        local n = 0
+        for _, e in ipairs(list) do
+            if e ~= base then
+                if pcall(constraint.weld, e, base, 0, 0, 0, true) then n = n + 1 else bad = bad + 1 end
+            end
+        end
+        UM2X.bWelded = (UM2X.bWelded or 0) + n
+        summary("Welded", n, bad)
+    end)
+
     -- copies: read from the entity here (model, colour, material), queued, spawned within the prop rate limit
     local function spawnStep()
         while BLD.q[1] and prop.canSpawn() and cpuAverage() < cpuMax() * 0.4 do
@@ -736,6 +776,9 @@ if SERVER then
                 put(ax * off, ay * off, b.yaw, math.deg(off / r))
             end
         end
+        if b.layers > 1 then   -- the second layer repeats the first one, one model height up
+            for i = 1, #pts do pts[#pts + 1] = { x = pts[i].x, y = pts[i].y, yaw = pts[i].yaw, up = b.h } end
+        end
         return pts
     end
 
@@ -757,7 +800,7 @@ if SERVER then
             s.gz = s.gz or b.c.z
         end
         local yr = math.rad(s.yaw)
-        return Vector(s.x - math.cos(yr) * b.bx, s.y - math.sin(yr) * b.bx, s.gz - b.bz - CFG.wallSink)
+        return Vector(s.x - math.cos(yr) * b.bx, s.y - math.sin(yr) * b.bx, s.gz + (s.up or 0) - b.bz - CFG.wallSink)
     end
 
     local function dropBatch(w)
@@ -786,7 +829,7 @@ if SERVER then
             a0 = Angle(50, seg.yaw, 0), a1 = Angle(0, seg.yaw, 0),
             land = function()
                 if b.dead then return end
-                local foot = Vector(seg.x, seg.y, seg.gz)
+                local foot = Vector(seg.x, seg.y, seg.gz + (seg.up or 0))
                 for _, name in ipairs(CFG.wallFx) do fx(name, foot + UPV * 4, 1) end
                 snd(h, CFG.podSnd.impact, 110, rnd(90, 105), b.silent)
                 seg.ready = true
@@ -830,12 +873,12 @@ if SERVER then
         if ply ~= owner() then return end
         local c, yaw = net.readVector(), net.readFloat()
         local shape, r, mi = CFG.wallShapes[net.readUInt(2) + 1], net.readUInt(11), net.readUInt(4)
-        local gap, fly, lean, silent = net.readBool(), net.readBool(), net.readBool(), net.readBool()
+        local gap, fly, lean, silent, layers = net.readBool(), net.readBool(), net.readBool(), net.readBool(), net.readBool()
         if not (sane(c) and finite(yaw)) then return sendToast("Wall: bad position") end
         propPolicy()
         local m = CFG.wallModels[math.clamp(mi, 1, #CFG.wallModels)]
         local b = { c = c, yaw = math.normalizeAngle(yaw), shape = shape, r = math.clamp(r, 64, 1500), gap = gap, lean = lean,
-            fly = fly, silent = silent, model = m[2], w = m[3], bx = m[4], bz = m[5], ents = {}, i = 1, li = 1, nextL = 0 }
+            fly = fly, silent = silent, layers = layers and 2 or 1, model = m[2], w = m[3], bx = m[4], bz = m[5], h = m[6], ents = {}, i = 1, li = 1, nextL = 0 }
         b.plan = wallPoints(b)
         WALL.list[#WALL.list + 1] = b
         while #WALL.list > math.clamp(CFG.wallMaxBatches, 1, 20) do dropBatch(table.remove(WALL.list, 1)) end
@@ -928,7 +971,7 @@ local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = tru
     feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000,
     pod = true, silent = false, wpMarks = false,
     buildGrid = CFG.buildGrid, buildAng = CFG.buildAngSnap, buildSnap = true, buildOwn = CFG.buildOwnOnly,
-    wallShape = "square", wallRadius = CFG.wallRadius, wallModel = 1, wallFly = true, wallLean = false, wallGap = false }
+    wallShape = "square", wallRadius = CFG.wallRadius, wallModel = 1, wallFly = true, wallLean = false, wallGap = false, wallLayers = false }
 local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 },
     radarRange = { 500, 10000 }, espDist = { 500, 10000 },
     buildGrid = { 1, 128 }, buildAng = { 1, 90 }, wallRadius = { 64, 1500 }, wallModel = { 1, #CFG.wallModels } }
@@ -2536,7 +2579,7 @@ local ceil, abs = math.ceil, math.abs
 V.keys = { free = K_FREE, stop = K_STOP, deploy = K_DEPLOY }
 V.keys.build = KEY[CFG.buildKey] or KEY.B
 -- build mode state (its code sits below the tabs): sel = selected props, has = the same as a set, undo = stack, q = net queue
-local B = { on = false, sel = {}, has = {}, undo = {}, q = {}, sent = 0, look = false, drawn = 0 }
+local B = { on = false, sel = {}, has = {}, undo = {}, q = {}, sent = 0, look = false, drawn = 0, tool = "move" }
 UM2X.B = B
 UM2X.run, UM2X.lock = ACT.run, LOCK   -- test hooks: run any palette action by id, read the control-lock claims
 
@@ -3475,6 +3518,8 @@ end
 B.skip = { viewmodel = true, predicted_viewmodel = true, starfall_hud = true, worldspawn = true, physgun_beam = true,
     gmod_camera = true, gmod_tool = true, gmod_hands = true }
 B.grids, B.angs = { 1, 2, 4, 8, 16, 32, 64, 128 }, { 1, 5, 15, 22.5, 45, 90 }
+B.axcols, B.hotcol = { { 235, 85, 85 }, { 120, 215, 95 }, { 85, 145, 245 } }, { 255, 215, 70 }
+B.gaxes, B.gnames = { Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1) }, { "roll", "pitch", "yaw" }   -- gizmo handles: X Y Z
 B.axis = { yaw = Vector(0, 0, 1), pitch = Vector(0, 1, 0), roll = Vector(1, 0, 0) }
 B.fwdx, B.fwdy = { 1, 0, -1, 0 }, { 0, 1, 0, -1 }   -- camera yaw rounded to the nearest world axis
 function B.snapTo(v, step) return floor(v / step + 0.5) * step end
@@ -3629,11 +3674,12 @@ function B.nudge(dx, dy, dz)
     B.applyMoves(o)
 end
 -- rotate the group around the first prop's origin; with snap every angle lands on a multiple of the step
-function B.rotate(axis, sign)
+function B.rotate(axis, sign) B.rotateDeg(axis, sign * S.buildAng) end
+function B.rotateDeg(axis, deg)
     local l = B.needSel()
     if not l then return end
     local st, pivot, o = S.buildAng, l[1][2], {}
-    local R = Angle():rotateAroundAxis(B.axis[axis], sign * st)
+    local R = Angle():rotateAroundAxis(B.axis[axis], deg)
     for i, m in ipairs(l) do
         local lp, la = worldToLocal(m[2], m[3], pivot, Angle())
         local p, a = localToWorld(lp, la, pivot, R)
@@ -3663,6 +3709,113 @@ function B.toAim(copy)
         B.applyMoves(o)
     end
 end
+-- entity-only messages (delete, freeze, weld, unweld), chunked like the moves; pre() writes what comes before the count
+function B.sendEnts(msg, list, pre, need)
+    local n = clampv(CFG.buildChunk, 1, 200)
+    for s0 = 1, #list, n do
+        B.enqueue(function()
+            if need and not isValid(need) then return end
+            local part = {}
+            for i = s0, min(s0 + n - 1, #list) do
+                if isValid(list[i]) then part[#part + 1] = list[i] end
+            end
+            if not part[1] then return end
+            net.start(msg)
+            if pre then pre() end
+            net.writeUInt(#part, 8)
+            for _, e in ipairs(part) do net.writeEntity(e) end
+            net.send()
+        end)
+    end
+end
+function B.delete()
+    if not B.sel[1] then return toast("Select something first") end
+    B.sendEnts("um2_bdel", B.sel)
+    B.setSel({})
+end
+function B.freeze(f)
+    if not B.sel[1] then return toast("Select something first") end
+    B.sendEnts("um2_bfreeze", B.sel, function() net.writeBool(f) end)
+end
+function B.weld()   -- the first selected prop is the base
+    local base = B.sel[1]
+    if not isValid(base) or #B.sel < 2 then return toast("Select 2 or more props (the first is the base)") end
+    local rest = {}
+    for i = 2, #B.sel do rest[#rest + 1] = B.sel[i] end
+    B.sendEnts("um2_bweld", rest, function() net.writeEntity(base) end, base)
+end
+function B.unweld()
+    if not B.sel[1] then return toast("Select something first") end
+    B.sendEnts("um2_bunweld", B.sel)
+end
+
+-- gizmo: three axis handles at the first prop. Drag one to move along it (whole steps) or, in rotate mode, to turn around it.
+function B.gizmo()
+    local e = B.sel[1]
+    if not isValid(e) then B.gz = nil return end
+    local g = B.gz
+    if not g then g = { o = {}, tip = {} } B.gz = g end
+    g.p = e:getPos()
+    local sp = g.p:toScreen()
+    g.len = clampv(g.p:getDistance(V.pos) * 0.15, 24, 400)
+    g.ok = sp.visible
+    g.o.x, g.o.y = sp.x, sp.y
+    for i, ax in ipairs(B.gaxes) do
+        local t = (g.p + ax * g.len):toScreen()
+        g.tip[i] = g.tip[i] or {}
+        g.tip[i].x, g.tip[i].y, g.tip[i].ok = t.x, t.y, t.visible
+    end
+end
+-- the axis handle under the cursor (not within 14 px of the origin, so a click on the prop still selects)
+function B.gizmoHot(mx, my)
+    local g = B.gz
+    if not (g and g.ok) then return nil end
+    local best, bd = nil, 10
+    for i = 1, 3 do
+        local t = g.tip[i]
+        if t.ok then
+            local dx, dy = t.x - g.o.x, t.y - g.o.y
+            local l2 = dx * dx + dy * dy
+            if l2 > 400 then
+                local f = clampv(((mx - g.o.x) * dx + (my - g.o.y) * dy) / l2, 0, 1)
+                local d = sqrt((g.o.x + dx * f - mx) ^ 2 + (g.o.y + dy * f - my) ^ 2)
+                if d < bd and sqrt((mx - g.o.x) ^ 2 + (my - g.o.y) ^ 2) > 14 then best, bd = i, d end
+            end
+        end
+    end
+    return best
+end
+-- where along the axis through p the cursor ray comes closest (units from p)
+function B.axisParam(mx, my, p, axis)
+    local o, d = B.screenRay(mx, my)
+    local w = o - p
+    local b, dd, e = d:dot(axis), d:dot(w), axis:dot(w)
+    local den = 1 - b * b
+    if math.abs(den) < 1e-4 then return nil end
+    return (e - b * dd) / den
+end
+function B.gizmoDone(gd, mx, my)
+    if gd.tool == "rotate" then
+        local deg = B.snapTo((mx - gd.mx) * 0.5, S.buildAng)
+        if deg ~= 0 then B.rotateDeg(gd.axis, deg) end
+        return
+    end
+    local t = B.axisParam(mx, my, gd.p, B.gaxes[gd.i])
+    if not t then return end
+    local delta = t - gd.t0
+    if S.buildSnap then delta = B.snapTo(delta, S.buildGrid) end
+    if delta == 0 then return end
+    local l = B.needSel()
+    if not l then return end
+    local d, o = B.gaxes[gd.i] * delta, {}
+    for i, m in ipairs(l) do o[i] = { m[1], m[2] + d, m[3] } end
+    B.applyMoves(o)
+end
+
+function B.setTool(t)
+    B.tool = t
+    toast("Gizmo: " .. (t == "rotate" and "rotate (drag a handle)" or "move (drag a handle)"))
+end
 function B.undoLast()
     local step = table.remove(B.undo)
     if step == "copy" then B.enqueue(function() net.start("um2_bundo") net.send() end)
@@ -3684,7 +3837,18 @@ function B.key(k)
     local shift = input.isKeyDown(KEY.LSHIFT)
     if k == MOUSE.LEFT then
         local mx, my = input.getCursorPos()
-        if mx then B.drag = { x = mx, y = my, add = shift or input.isKeyDown(KEY.LCONTROL) } end
+        if not mx then return end
+        local i = B.gizmoHot(mx, my)
+        if i and B.gz then   -- a handle: drag it
+            local t = B.tool ~= "rotate" and B.axisParam(mx, my, B.gz.p, B.gaxes[i]) or 0
+            if t then B.gdrag = { i = i, axis = B.gnames[i], mx = mx, my = my, t0 = t, p = B.gz.p, tool = B.tool } end
+        else
+            B.drag = { x = mx, y = my, add = shift or input.isKeyDown(KEY.LCONTROL) }
+        end
+    elseif k == KEY.N then B.setTool(B.tool == "rotate" and "move" or "rotate")
+    elseif k == KEY.DELETE then B.delete()
+    elseif k == KEY.G then B.freeze(not shift)
+    elseif k == KEY.H then if shift then B.unweld() else B.weld() end
     elseif k == KEY.Z then B.undoLast()
     elseif k == KEY.C then B.toAim(true)
     elseif k == KEY.V then B.toAim(false)
@@ -3749,10 +3913,33 @@ function B.draw(k)
         end
     end
     B.drawn = n
+    B.gizmo()
+    local g, gd = B.gz, B.gdrag
+    if UM2X.open then B.gdrag, gd = nil, nil end
+    if g and g.ok then
+        local hot = (gd and gd.i) or (mx and not rmb and not gd and B.gizmoHot(mx, my)) or nil
+        B.hover = hot
+        for i = 1, 3 do
+            setCol(hot == i and B.hotcol or B.axcols[i])
+            local t = g.tip[i]
+            for o = 0, 2 do render.drawLine(g.o.x + o, g.o.y, t.x + o, t.y) end
+            sbox(t.x - 3, t.y - 3, 7, 7, hot == i and B.hotcol or B.axcols[i])
+        end
+    end
+    if gd then
+        if not input.isMouseDown(MOUSE.LEFT) then
+            B.gdrag = nil
+            if mx then B.gizmoDone(gd, mx, my) end
+        elseif mx then
+            local msg = gd.tool == "rotate" and (numStr(B.snapTo((mx - gd.mx) * 0.5, S.buildAng)) .. " deg " .. gd.axis)
+                or ((function() local t = B.axisParam(mx, my, gd.p, B.gaxes[gd.i]) return t and numStr(floor(t - gd.t0)) or "?" end)() .. " u")
+            stext(mx + 16, my - 16, msg, "n", B.hotcol, AL, AC)
+        end
+    end
     local cx = floor(L.sw / 2)
     stext(cx, floor(24 * k), "BUILD  " .. numStr(#B.sel) .. " selected   step " .. numStr(S.buildGrid) .. "  angle " .. numStr(S.buildAng)
-        .. (S.buildSnap and "  snap" or "  free") .. (S.buildOwn and "  own only" or ""), "b", accent, AC, AC)
-    stext(cx, floor(46 * k), "LMB select / drag box   RMB hold: look   arrows PGUP PGDN move   R T Y rotate   C copy   V send   Z undo   " .. CFG.buildKey .. " leave", "s", C.dim, AC, AC)
+        .. (S.buildSnap and "  snap" or "  free") .. (S.buildOwn and "  own only" or "") .. "  gizmo " .. B.tool, "b", accent, AC, AC)
+    stext(cx, floor(46 * k), "LMB select / drag box   RMB hold: look   arrows PGUP PGDN move   R T Y rotate   C copy   V send   Z undo   DEL delete   G freeze   H weld   N gizmo tool   " .. CFG.buildKey .. " leave", "s", C.dim, AC, AC)
 end
 
 --------------------------------------------------------------- tabs: build and walls
@@ -3779,7 +3966,14 @@ function DRAW.build()
         button("b_rot_" .. ax .. "_p", cx + (i - 1) * (rw + 10) + rw / 2 + 2, cy + 44, rw / 2 - 2, 30, "+")
         text(cx + (i - 1) * (rw + 10) + rw / 2, cy + 90, ax, "s", C.dim, AC, AC)
     end
-    text(cx, cy + 116, "Rotates around the first prop. R T Y keys, SHIFT reverses.", "s", C.dim)
+    text(cx, cy + 112, "Rotates around the first prop. R T Y keys, SHIFT reverses.", "s", C.dim)
+    local tw3 = (cw - 20) / 3
+    button("b_delete", cx, cy + 134, tw3, 32, "Delete")
+    button("b_freeze", cx + tw3 + 10, cy + 134, tw3, 32, "Freeze")
+    button("b_unfreeze", cx + (tw3 + 10) * 2, cy + 134, tw3, 32, "Unfreeze")
+    button("b_weld", cx, cy + 172, tw3, 32, "Weld (1st = base)")
+    button("b_unweld", cx + tw3 + 10, cy + 172, tw3, 32, "Unweld")
+    button("b_tool", cx + (tw3 + 10) * 2, cy + 172, tw3, 32, B.tool == "rotate" and "Gizmo: rotate" or "Gizmo: move")
 
     x, y, w, h = cell(3, 2, 1, 2, 2, 1)
     cx, cy, cw = card(x, y, w, h, "Snap and safety")
@@ -3797,7 +3991,7 @@ function DRAW.build()
     cx, cy, cw = card(x, y, w, h, "Keys")
     local lines = {
         CFG.buildKey .. "  build mode (in freecam)", "LMB  select, drag a box for many", "SHIFT / CTRL + LMB  add or remove",
-        "Arrows, PGUP, PGDN  move", "C copy to aim   V send to aim", "Z  undo   [ ]  move step   , .  angle step",
+        "Arrows, PGUP, PGDN  move", "C copy to aim   V send to aim", "Z  undo   [ ]  move step   , .  angle step", "DEL delete  G / SHIFT+G freeze  H / SHIFT+H weld", "N  gizmo move / rotate, drag the colored handles",
     }
     for i, s in ipairs(lines) do text(cx, cy + 9 + (i - 1) * 24, fit(s, "n", cw), "n", i == 1 and C.text or C.dim) end
 end
@@ -3821,7 +4015,8 @@ function DRAW.walls()
     toggleRow("wall_fly", cx, cy, cw, "Fly in from the sky", S.wallFly)
     toggleRow("wall_lean", cx, cy + 28, cw, "Lean out (top over the outside)", S.wallLean)
     toggleRow("wall_gap", cx, cy + 56, cw, "Entrance gap (ring, arc, line)", S.wallGap)
-    toggleRow("silent_toggle", cx, cy + 84, cw, "Silent mode (no sounds)", S.silent)
+    toggleRow("wall_layers", cx, cy + 84, cw, "Two layers (stacked)", S.wallLayers)
+    toggleRow("silent_toggle", cx, cy + 112, cw, "Silent mode (no sounds)", S.silent)
 
     x, y, w, h = cell(3, 2, 1, 2, 3, 1)
     cx, cy, cw = card(x, y, w, h, "Place")
@@ -3852,6 +4047,12 @@ ACT.add("b_toggle", "Build mode on / off", "Build", function()
 end)
 ACT.add("b_copy", "Build: copy selection to aim", "Build", function() if B.inBuild() then B.toAim(true) end end)
 ACT.add("b_send", "Build: send selection to aim", "Build", function() if B.inBuild() then B.toAim(false) end end)
+ACT.add("b_delete", "Build: delete selection", "Build", function() if B.inBuild() then B.delete() end end)
+ACT.add("b_freeze", "Build: freeze selection", "Build", function() if B.inBuild() then B.freeze(true) end end)
+ACT.add("b_unfreeze", "Build: unfreeze selection", "Build", function() if B.inBuild() then B.freeze(false) end end)
+ACT.add("b_weld", "Build: weld selection to the first prop", "Build", function() if B.inBuild() then B.weld() end end)
+ACT.add("b_unweld", "Build: unweld selection", "Build", function() if B.inBuild() then B.unweld() end end)
+ACT.add("b_tool", "Build: gizmo move / rotate", "Build", function() B.setTool(B.tool == "rotate" and "move" or "rotate") end)
 ACT.add("b_undo", "Build: undo", "Build", function() B.undoLast() end)
 ACT.add("b_clear", "Build: clear selection", "Build", function() local n = #B.sel B.sel, B.has = {}, {} toast("Selection cleared (" .. n .. ")") end)
 for _, ax in ipairs({ "yaw", "pitch", "roll" }) do
@@ -3866,15 +4067,42 @@ B.flipAct("b_snap", "Build: snap to the steps", "Build", "buildSnap")
 B.flipAct("b_own", "Build: own props only", "Build", "buildOwn", B.syncOwn)
 
 -- wall actions: a request to the server, which builds it
-function B.wallAt(pos, yaw, what)
+-- o overrides the saved wall settings (chat shorthand): shape, radius, gap, fly
+function B.wallAt(pos, yaw, what, o)
     if not pos then return toast("Aim at the ground first") end
-    local si = 1
-    for i, n in ipairs(CFG.wallShapes) do if n == S.wallShape then si = i end end
+    o = o or S
+    local shape, si = o.shape or S.wallShape, 1
+    for i, n in ipairs(CFG.wallShapes) do if n == shape then si = i end end
+    local gap, fly = o.gap, o.fly
+    if o == S then gap, fly = S.wallGap, S.wallFly end
     net.start("um2_wall")
-    net.writeVector(pos) net.writeFloat(yaw) net.writeUInt(si - 1, 2) net.writeUInt(floor(S.wallRadius), 11) net.writeUInt(S.wallModel, 4)
-    net.writeBool(S.wallGap) net.writeBool(S.wallFly) net.writeBool(S.wallLean) net.writeBool(S.silent)
+    net.writeVector(pos) net.writeFloat(yaw) net.writeUInt(si - 1, 2) net.writeUInt(floor(o.radius or S.wallRadius), 11) net.writeUInt(S.wallModel, 4)
+    net.writeBool(gap) net.writeBool(fly) net.writeBool(S.wallLean) net.writeBool(S.silent) net.writeBool(S.wallLayers)
     net.send()
-    toast("Wall (" .. S.wallShape .. ") at " .. what)
+    toast("Wall (" .. shape .. ") at " .. what)
+end
+-- "/um2 wall 300 ring gap instant": shapes, a radius, gap, instant, undo, clear. Returns false when a word is not one of those
+-- (then the words go to the palette as before); a bare "/um2 wall" also opens the palette.
+function B.chatWall(words)
+    local list = {}
+    for w in string.gmatch(words, "%S+") do list[#list + 1] = w end
+    if list[1] ~= "wall" or #list < 2 then return false end
+    local o = { shape = S.wallShape, radius = S.wallRadius, gap = false, fly = S.wallFly }
+    local verb
+    for i = 2, #list do
+        local w = list[i]
+        if w == "gap" then o.gap = true
+        elseif w == "instant" then o.fly = false
+        elseif w == "undo" or w == "clear" then verb = w
+        elseif tonumber(w) then o.radius = clampv(tonumber(w), LIMITS.wallRadius[1], LIMITS.wallRadius[2])
+        else
+            local known = false
+            for _, n in ipairs(CFG.wallShapes) do if n == w then o.shape, known = w, true end end
+            if not known then return false end
+        end
+    end
+    if verb then ACT.run(verb == "undo" and "wall_undo" or "wall_clear") else B.wallAt(me:getPos(), me:getEyeAngles().y, "your feet", o) end
+    return true
 end
 ACT.add("wall_here", "Wall here", "Walls", function() B.wallAt(me:getPos(), me:getEyeAngles().y, "your feet") end)
 ACT.add("wall_aim", "Wall at the crosshair", "Walls", function()
@@ -3898,6 +4126,7 @@ end)
 B.flipAct("wall_fly", "Wall fly-in", "Walls", "wallFly")
 B.flipAct("wall_lean", "Wall lean out", "Walls", "wallLean")
 B.flipAct("wall_gap", "Wall entrance gap", "Walls", "wallGap")
+B.flipAct("wall_layers", "Wall two layers", "Walls", "wallLayers")
 ACT.add("wall_r_up", "Wall radius up", "Walls", function() nudge("wallRadius", 50) end)
 ACT.add("wall_r_down", "Wall radius down", "Walls", function() nudge("wallRadius", -50) end)
 end
@@ -3981,6 +4210,7 @@ net.receive("um2_toast", function() toast(net.readString()) end)
 net.receive("um2_cmd", function()
     local words = net.readString()
     if words == "" then return setOpen(not UM2X.open) end   -- plain "/um2" toggles
+    if UM2X.B.chatWall(words) then return end
     setOpen(true)
     setPalette(true)
     P.q = words

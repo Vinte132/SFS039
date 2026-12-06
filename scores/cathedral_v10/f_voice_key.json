@@ -1,0 +1,61 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "input.lookupBinding = function(b) if b == '+voicerecord' then return KEY.G, 'G' end end",
+   "realm": "client"
+  },
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 14.0,
+   "lua": "assert(CG_VOICE_OK ~= false); assert(VOICE.key == KEY.G, 'voice key found '..tostring(VOICE.key)); assert(input.isControlLocked(), 'locked while seated')",
+   "realm": "client"
+  },
+  {
+   "t": 15.0,
+   "key": "G",
+   "hold": true
+  },
+  {
+   "t": 15.3,
+   "lua": "assert(VOICE.held, 'held flag'); assert(not input.isControlLocked(), 'unlocked while voice key held')",
+   "realm": "client"
+  },
+  {
+   "t": 16.0,
+   "key": "G",
+   "down": false
+  },
+  {
+   "t": 16.3,
+   "lua": "assert(not VOICE.held, 'flag cleared'); assert(input.isControlLocked(), 'relocked on release')",
+   "realm": "client"
+  },
+  {
+   "t": 17.0,
+   "key": "W"
+  },
+  {
+   "t": 17.5,
+   "lua": "assert(input.isControlLocked(), 'still locked after other key')",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.VOICE.key ~= nil"
+  ]
+ }
+}

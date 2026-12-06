@@ -1,0 +1,26 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "voiceChat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.VOID.on == true",
+   "CG.ORB.void == true",
+   "CG.ORB.uses.shell == 0",
+   "CG.VIEW.RO.z == 15500"
+  ]
+ }
+}

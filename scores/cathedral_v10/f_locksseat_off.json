@@ -1,0 +1,53 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false,
+  "lockSeat": false
+ },
+ "duration": 24,
+ "players": 1,
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "input.lookupBinding = function(b) if b == '+voicerecord' then return KEY.G, 'G' end end",
+   "realm": "client"
+  },
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 14.0,
+   "lua": "assert(MINI.seated); assert(not input.isControlLocked(), 'never locked')",
+   "realm": "client"
+  },
+  {
+   "t": 15.0,
+   "key": "G",
+   "dur": 0.5
+  },
+  {
+   "t": 16.0,
+   "key": "W"
+  },
+  {
+   "t": 17.0,
+   "key": "Y"
+  },
+  {
+   "t": 17.3,
+   "lua": "hook.run('finishchat')",
+   "realm": "client"
+  },
+  {
+   "t": 19.0,
+   "lua": "assert(not input.isControlLocked(), 'never locked after keys and chat')",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0
+ }
+}

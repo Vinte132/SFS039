@@ -1,0 +1,29 @@
+{
+ "cfg_table": "DEFAULTS",
+ "cfg": {
+  "requireSeat": false
+ },
+ "duration": 20,
+ "players": 1,
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "POCKET.enter(player(1))",
+   "realm": "server"
+  },
+  {
+   "t": 12.0,
+   "key": "G"
+  },
+  {
+   "t": 12.5,
+   "lua": "assert(input.isControlLocked(), 'no bind: stays locked'); assert(VOICE.key == nil)",
+   "realm": "client"
+  }
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "print_contains": "no key bound to +voicerecord"
+ }
+}

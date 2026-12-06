@@ -1,7 +1,8 @@
 {
  "cfg_table": "DEFAULTS",
  "cfg": {
-  "requireSeat": false
+  "requireSeat": false,
+  "voiceChat": false
  },
  "duration": 24,
  "players": 1,

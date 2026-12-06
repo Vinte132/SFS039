@@ -1,0 +1,99 @@
+{
+ "duration": 4,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "cfg": {
+  "wallCleanOnRemove": true
+ },
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "local S=UM2X.S S.wallShape='square' S.wallRadius=300 S.wallFly=true S.wallGap=false S.wallLean=false return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.6,
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 3.0,
+   "lua": "UM2X.hMid = #find.byClass('starfall_hologram') return 1",
+   "realm": "server"
+  },
+  {
+   "t": 3.2,
+   "remove": true
+  },
+  {
+   "t": 3.4,
+   "lua": "return 1",
+   "realm": "server"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "G.UM2X.hMid >= 1",
+   "G.UM2X.wallHolosAfter == 0"
+  ]
+ }
+}

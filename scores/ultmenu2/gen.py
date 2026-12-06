@@ -12,7 +12,8 @@ STAGE = {"overview": 1, "settings": 1, "players": 2, "server": 2, "chips": 2, "n
 
 
 DRAWN = {"players": "Players", "server": "Props by player", "chips": "Owner totals", "npcs": "By class",
-         "inspect": "Actions", "perms": "Permission profiler", "camera": "Keys", "travel": "Back history"}
+         "inspect": "Actions", "perms": "Permission profiler", "camera": "Keys", "travel": "Back history",
+         "build": "Selected props", "walls": "Wall shape"}
 W2 = {k: v for k, v in json.load(open(D / "world2.json")).items()}
 
 
@@ -211,4 +212,5 @@ op["expect"] = {"max_errors": 0, "max_warnings": 0, "asserts": ["cpu <= 30"]}   
 json.dump(op, open(D / "cpu_open.json", "w"), indent=1)
 exec(open(D / "gen2.py").read())
 exec(open(D / "gen3.py").read())
+exec(open(D / "gen4.py").read())
 print("ok")

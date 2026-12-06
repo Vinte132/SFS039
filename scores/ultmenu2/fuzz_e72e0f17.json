@@ -1,0 +1,109 @@
+{
+ "duration": 10.3,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner",
+   "t": 0.5
+  },
+  {
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner",
+   "t": 0.553
+  },
+  {
+   "lua": "local S=UM2X.S S.wallShape='square' S.wallRadius=300 S.wallFly=true S.wallGap=false S.wallLean=false return 1",
+   "realm": "owner",
+   "t": 0.6
+  },
+  {
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner",
+   "t": 0.606
+  }
+ ],
+ "track": {
+  "fuzz_holos": "#holos + #holos_cl",
+  "fuzz_ents": "#ents - #holos - #holos_cl"
+ },
+ "track_every": 0.1,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.fuzz_holos) <= 20",
+   "maxv(track.fuzz_ents) <= 134"
+  ]
+ },
+ "fuzz_info": {
+  "kind": "growth",
+  "message": "holograms at the end: 157 > limit 20",
+  "where": "",
+  "signature": "growth|holograms at the end: N > limit N|",
+  "fuzz_seed": 710500956,
+  "child": 18,
+  "seed_scenario": "/home/claude/starfallexa-i/scores/ultmenu2/wall_fly.json",
+  "flaky": false,
+  "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
+ }
+}

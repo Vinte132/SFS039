@@ -1,0 +1,156 @@
+{
+ "chip": "/home/claude/starfallexa-i/chips/ultmenu2/main.txt",
+ "seeds": [
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_copy.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_box_select.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/wall_fly.json",
+  "/home/claude/starfallexa-i/scores/ultmenu2/build_own_mixed.json"
+ ],
+ "fuzz_seed": 868705352,
+ "mode": "guided",
+ "workers": 2,
+ "seconds": 60.7,
+ "runs": 293,
+ "minimize_runs": 0,
+ "runs_per_s": 4.8,
+ "corpus": 20,
+ "coverage": {
+  "total_lines": 3170,
+  "covered": 1664,
+  "seed_only_pct": 40.76,
+  "final_pct": 52.49,
+  "per_seed_pct": {
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_copy.json": 34.92,
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_box_select.json": 32.49,
+   "/home/claude/starfallexa-i/scores/ultmenu2/wall_fly.json": 29.94,
+   "/home/claude/starfallexa-i/scores/ultmenu2/build_own_mixed.json": 34.64
+  },
+  "uncovered_top": [
+   {
+    "file": "main.txt",
+    "from": 3161,
+    "to": 3243,
+    "lines": 83
+   },
+   {
+    "file": "main.txt",
+    "from": 1771,
+    "to": 1818,
+    "lines": 48
+   },
+   {
+    "file": "main.txt",
+    "from": 1276,
+    "to": 1319,
+    "lines": 44
+   },
+   {
+    "file": "main.txt",
+    "from": 3760,
+    "to": 3802,
+    "lines": 43
+   },
+   {
+    "file": "main.txt",
+    "from": 3294,
+    "to": 3335,
+    "lines": 42
+   },
+   {
+    "file": "main.txt",
+    "from": 2848,
+    "to": 2887,
+    "lines": 40
+   },
+   {
+    "file": "main.txt",
+    "from": 3339,
+    "to": 3377,
+    "lines": 39
+   },
+   {
+    "file": "main.txt",
+    "from": 1864,
+    "to": 1901,
+    "lines": 38
+   },
+   {
+    "file": "main.txt",
+    "from": 1824,
+    "to": 1860,
+    "lines": 37
+   },
+   {
+    "file": "main.txt",
+    "from": 1905,
+    "to": 1941,
+    "lines": 37
+   },
+   {
+    "file": "main.txt",
+    "from": 1190,
+    "to": 1222,
+    "lines": 33
+   },
+   {
+    "file": "main.txt",
+    "from": 2920,
+    "to": 2952,
+    "lines": 33
+   },
+   {
+    "file": "main.txt",
+    "from": 1946,
+    "to": 1973,
+    "lines": 28
+   },
+   {
+    "file": "main.txt",
+    "from": 2045,
+    "to": 2072,
+    "lines": 28
+   },
+   {
+    "file": "main.txt",
+    "from": 500,
+    "to": 526,
+    "lines": 27
+   },
+   {
+    "file": "main.txt",
+    "from": 531,
+    "to": 557,
+    "lines": 27
+   },
+   {
+    "file": "main.txt",
+    "from": 3810,
+    "to": 3835,
+    "lines": 26
+   },
+   {
+    "file": "main.txt",
+    "from": 127,
+    "to": 150,
+    "lines": 24
+   },
+   {
+    "file": "main.txt",
+    "from": 439,
+    "to": 462,
+    "lines": 24
+   },
+   {
+    "file": "main.txt",
+    "from": 1240,
+    "to": 1263,
+    "lines": 24
+   }
+  ]
+ },
+ "fails": [],
+ "info": {
+  "new_warnings": [],
+  "sim_failures": 0
+ }
+}

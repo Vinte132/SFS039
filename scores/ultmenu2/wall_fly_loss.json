@@ -1,0 +1,110 @@
+{
+ "duration": 20,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.nh) >= 1",
+   "maxv(track.hz) > 1000",
+   "last(track.nh) == 0",
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)()) >= 16",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)()) do if abs(max(abs((e.pos.x+math.cos(math.rad(e.ang.y))*36)),abs((e.pos.y+math.sin(math.rad(e.ang.y))*36)))-300) > 15 then return false end end return true end)()",
+   "return (function() local P=(function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)() if #P<8 then return false end local s={} for _,e in ipairs(P) do local x,y=((e.pos.x+math.cos(math.rad(e.ang.y))*36)+math.cos(math.rad(e.ang.y))*36),((e.pos.y+math.sin(math.rad(e.ang.y))*36)+math.sin(math.rad(e.ang.y))*36) local v if abs(x)>=abs(y) then if x>0 then v=(y+300) else v=1200+(300-y) end else if y>0 then v=600+(300-x) else v=1800+(x+300) end end s[#s+1]=v end table.sort(s) local g={} for i=1,#s do g[i]=(s[i%#s+1]-s[i])%2400 end local c={} for i=1,#g do c[i]=g[i] end table.sort(c) local med=c[math.ceil(#c/2)] local big,bi=0,nil for i=1,#g do if g[i]>1.6*med then big=big+1 bi=i end end if big~=1 then return false end local mid=(s[bi]+g[bi]/2)%2400 local w=g[bi]-med return mid>150 and mid<450 and w>=60 and w<=250 end)()",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)()) do if e.vel:getLength() > 1 then return false end end return true end)()"
+  ],
+  "max_cpu_pct": 50
+ },
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "track": {
+  "hz": "return (function() local m=-1e9 for _,h in ipairs((function() local P={} for _,h in ipairs(holos) do if h.valid and h.model and string.find(h.model,'combine_barricade',1,true) then P[#P+1]=h end end return P end)()) do if h.pos.z>m then m=h.pos.z end end return m end)()",
+  "nh": "return #((function() local P={} for _,h in ipairs(holos) do if h.valid and h.model and string.find(h.model,'combine_barricade',1,true) then P[#P+1]=h end end return P end)())",
+  "np": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "track_every": 0.1,
+ "probes": {
+  "n": "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'combine_barricade_med01a',1,true) then P[#P+1]=e end end return P end)())"
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "local S=UM2X.S S.wallShape='square' S.wallRadius=300 S.wallFly=true S.wallGap=false S.wallLean=false return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.6,
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.9,
+   "lua": "for _,h in ipairs(find.byClass('starfall_hologram')) do if h:isValid() then h:remove() break end end",
+   "realm": "server"
+  },
+  {
+   "t": 4.0,
+   "lua": "for _,h in ipairs(find.byClass('starfall_hologram')) do if h:isValid() then h:remove() break end end",
+   "realm": "server"
+  }
+ ]
+}

@@ -1,0 +1,85 @@
+{
+ "duration": 10,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "local S=UM2X.S S.wallShape='arc' S.wallRadius=300 S.wallFly=false S.wallGap=false S.wallLean=false return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.6,
+   "lua": "UM2X.run('wall_here') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 6",
+   "return (function() for _,e in ipairs((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) do local fx,fy=e.pos.x+math.cos(math.rad(e.ang.y))*36,e.pos.y+math.sin(math.rad(e.ang.y))*36 if fx < -5 or abs(Vector(fx,fy,0):getLength()-300) > 15 then return false end end return true end)()"
+  ]
+ }
+}

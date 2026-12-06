@@ -69,6 +69,35 @@ local CFG = {
     podFx         = { "ThumperDust", "Explosion" },
     podSnd        = { incoming = "weapons/mortar/mortar_shell_incomming1.wav", impact = "ambient/explosions/explode_4.wav",
         debris = "physics/concrete/boulder_impact_hard4.wav" },
+    -- build mode (stage 4): B in freecam
+    buildKey      = "B",
+    buildGrid     = 8,          -- default move step in units (1..128); the Build tab changes it
+    buildAngSnap  = 15,         -- default rotate step in degrees (1..90)
+    buildOwnOnly  = true,       -- the server refuses to touch props that are not the owner's
+    buildChunk    = 40,         -- entities per net message (queued, one message per tick)
+    buildKeep     = true,       -- copies stay (and are undoable in the game) after the chip is removed
+    buildDrawMax  = 30,         -- selection outlines drawn per frame
+    buildMaxSel   = 200,        -- selection size cap
+    buildUndo     = 30,         -- undo steps kept (copy batches on the server match this)
+    buildBoxPx    = 6,          -- mouse drag shorter than this many pixels is a click
+    -- defensive wall (stage 4): frozen Combine barricades
+    wallShapes    = { "square", "ring", "arc", "line" },
+    wallRadius    = 200,        -- default radius, 64..1500 (square: half side)
+    wallOverlap   = 0.95,       -- spacing = model width * this
+    wallGapDeg    = 60,         -- ring / arc / line entrance, in degrees around the front
+    wallDoorW     = 120,        -- square entrance width in units
+    wallMaxBatches = 10,        -- walls kept for undo; the oldest goes beyond this
+    wallStagger   = 0.3,        -- seconds between fly-in launches
+    wallFlyTime   = 1.4,        -- seconds one segment flies
+    wallSink      = 2,          -- units the foot sinks into the ground
+    wallCleanOnRemove = true,   -- remove the wall props when the chip is removed
+    wallFx        = { "ThumperDust", "ManhackSparks" },
+    wallDoneSnd   = "buttons/combine_button1.wav",
+    wallModels    = {           -- name, model, width (local Y), foot centre (local X), bottom (local Z), measured on the real models
+        { "Barricade medium", "models/props_combine/combine_barricade_med01a.mdl", 65, 36, -30.3 },
+        { "Barricade short", "models/props_combine/combine_barricade_short01a.mdl", 65, 0, -30.3 },
+        { "Barricade tall", "models/props_combine/combine_barricade_tall01a.mdl", 65, 36, -30.3 },
+    },
 }
 
 UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0 }
@@ -338,8 +367,9 @@ if SERVER then
     local function rnd(a, b) return a + math.random() * (b - a) end
     local function ease(k) return CFG.podV0 * k + (1 - CFG.podV0) * k * k end
 
-    local function snd(ent, path, lvl, pitch)
-        if POD.silent or not path or not isValid(ent) then return end
+    -- mute: nil follows the pod silent flag, true forces quiet (walls carry their own flag)
+    local function snd(ent, path, lvl, pitch, mute)
+        if mute or (mute == nil and POD.silent) or not path or not isValid(ent) then return end
         UM2X.snds = UM2X.snds + 1
         pcall(ent.emitSound, ent, path, lvl or 100, pitch or 100, 1)
     end
@@ -436,10 +466,11 @@ if SERVER then
             local a = POD.fl[i]
             if not isValid(a.h) then
                 table.remove(POD.fl, i)
+                if a.lost then a.lost() end
             else
                 local k = math.min(1, (t - a.t0) / a.dur)
-                if a.kind == "rock" then
-                    a.h:setPos(a.from + (a.to - a.from) * k + UPV * (4 * a.up * k * (1 - k)))
+                if a.kind ~= "flash" then
+                    a.h:setPos(a.from + (a.to - a.from) * k + UPV * (4 * (a.up or 0) * k * (1 - k)))
                     a.h:setAngles(Angle(a.a0.p + (a.a1.p - a.a0.p) * k, a.a0.y + (a.a1.y - a.a0.y) * k, a.a0.r + (a.a1.r - a.a0.r) * k))
                 else
                     a.h:setScale(Vector(CFG.podLightScale * (1 + 1.8 * k)))
@@ -448,6 +479,7 @@ if SERVER then
                 if k >= 1 then
                     if a.kind == "flash" then a.h:remove() end
                     table.remove(POD.fl, i)
+                    if a.land then a.land() end
                 end
             end
         end
@@ -560,6 +592,279 @@ if SERVER then
         end, true)
     end)
 
+    -- ===== build mode and defensive walls: every request is re-checked here, props are created frozen
+    do
+    local BLD = { own = CFG.buildOwnOnly, q = {}, batches = {}, policy = false }
+    local WALL = { list = {}, done = 0 }
+    UM2X.bld, UM2X.wall = BLD, WALL
+    UM2X.bMoved, UM2X.bBlocked, UM2X.bCopied = 0, 0, 0
+
+    -- cleanup is done by the removed hook below (per switch), so the game's own prop clean is off
+    local function propPolicy()
+        if BLD.policy then return end
+        BLD.policy = true
+        pcall(prop.setPropClean, false)
+        pcall(prop.setPropUndo, CFG.buildKeep)
+    end
+    local function finite(v) return type(v) == "number" and v == v and math.abs(v) < 1e6 end
+    local function sane(v) return finite(v.x) and finite(v.y) and finite(v.z) end
+
+    -- players and this chip are never touched; own-only means getOwner() must be the owner
+    local function allowed(e)
+        if not isValid(e) or e == chip() or e:isPlayer() then return false end
+        if not BLD.own then return true end
+        local ok, o = pcall(e.getOwner, e)
+        return ok and o == owner()
+    end
+    local function summary(verb, done, refused)
+        UM2X.bBlocked = UM2X.bBlocked + refused
+        if refused > 0 then sendToast(string.format("%s %d, %d blocked (%s)", verb, done, refused, BLD.own and "not yours" or "protected")) end
+    end
+
+    net.receive("um2_bown", function(_, ply)
+        if ply == owner() then BLD.own = net.readBool() end
+    end)
+
+    net.receive("um2_bmove", function(_, ply)
+        if ply ~= owner() then return end
+        local n, bad = 0, 0
+        for _ = 1, net.readUInt(8) do
+            local e, p, a = net.readEntity(), net.readVector(), net.readAngle()
+            if allowed(e) and sane(p) and pcall(function() e:setPos(p) e:setAngles(a) e:setFrozen(true) end) then n = n + 1
+            elseif isValid(e) then bad = bad + 1 end
+        end
+        UM2X.bMoved = UM2X.bMoved + n
+        summary("Moved", n, bad)
+    end)
+
+    -- copies: read from the entity here (model, colour, material), queued, spawned within the prop rate limit
+    local function spawnStep()
+        while BLD.q[1] and prop.canSpawn() and cpuAverage() < cpuMax() * 0.4 do
+            local job = table.remove(BLD.q, 1)
+            if not job.batch.dead then
+                local made, ent = pcall(prop.create, job.pos, job.ang, job.model, true)
+                if made and isValid(ent) then
+                    if job.mat ~= "" then pcall(ent.setMaterial, ent, job.mat) end
+                    pcall(ent.setColor, ent, job.col)
+                    if job.skin > 0 then pcall(ent.setSkin, ent, job.skin) end
+                    table.insert(job.batch, ent)
+                    UM2X.bCopied = UM2X.bCopied + 1
+                else
+                    sendToast("Copy failed: " .. tostring(ent))
+                    job.batch.dead = true
+                end
+            end
+        end
+        if not BLD.q[1] then timer.remove("um2_bspawn") end
+    end
+    net.receive("um2_bcopy", function(_, ply)
+        if ply ~= owner() then return end
+        propPolicy()
+        local new, b = net.readBool(), BLD.batches[#BLD.batches]
+        if new or not b then
+            b = {}
+            BLD.batches[#BLD.batches + 1] = b
+            if #BLD.batches > CFG.buildUndo then table.remove(BLD.batches, 1) end
+        end
+        local n, bad = 0, 0
+        for _ = 1, net.readUInt(8) do
+            local e, p, a = net.readEntity(), net.readVector(), net.readAngle()
+            if allowed(e) and sane(p) and #BLD.q < 2000 then
+                local ok, col = pcall(e.getColor, e)
+                BLD.q[#BLD.q + 1] = { batch = b, pos = p, ang = a, model = e:getModel(), mat = e:getMaterial(), skin = e:getSkin(),
+                    col = ok and col or Color(255, 255, 255) }
+                n = n + 1
+            elseif isValid(e) then bad = bad + 1 end
+        end
+        summary("Copied", n, bad)
+        if n > 0 and not timer.exists("um2_bspawn") then timer.create("um2_bspawn", 0.05, 0, spawnStep) end
+    end)
+    net.receive("um2_bundo", function(_, ply)
+        if ply ~= owner() then return end
+        local last = table.remove(BLD.batches)
+        if not last then return sendToast("Nothing to undo") end
+        last.dead = true
+        local gone = 0
+        for _, ent in ipairs(last) do
+            if isValid(ent) then ent:remove() gone = gone + 1 end
+        end
+        sendToast("Undid copy (" .. gone .. " removed)")
+    end)
+
+    -- ----- walls: one batch per request; pieces are planned as foot points on the wall line
+    local function wallPoints(b)
+        local r, step, pts = b.r, math.max(8, b.w * CFG.wallOverlap), {}
+        local half, turn = CFG.wallGapDeg / 2, b.lean and 180 or 0
+        -- rel = degrees from the front, used only for the entrance of ring / arc / line
+        local function put(x, y, yaw, rel)
+            if b.gap and rel and math.abs(math.normalizeAngle(rel)) < half then return end
+            pts[#pts + 1] = { x = b.c.x + x, y = b.c.y + y, yaw = yaw + turn }
+        end
+        if b.shape == "square" then
+            local per = math.max(2, math.ceil(2 * r / step))   -- pieces per side, ends meet at the corners
+            local pitch = 2 * r / per
+            local door = math.max(1, math.floor(CFG.wallDoorW / pitch + 0.5))
+            if (per - door) % 2 == 1 then door = door + 1 end   -- the door stays centred on its side
+            door = math.min(door, per - 2)
+            local from, doorSide = (per - door) / 2, math.floor(b.yaw / 90 + 0.5) % 4
+            for side = 0, 3 do
+                local nx, ny = math.cos(math.rad(side * 90)), math.sin(math.rad(side * 90))
+                for i = 0, per - 1 do
+                    if side ~= doorSide or i < from or i >= from + door then
+                        local along = (i + 0.5) * pitch - r
+                        put(nx * r - ny * along, ny * r + nx * along, side * 90)
+                    end
+                end
+            end
+        elseif b.shape == "ring" then
+            local cnt = math.max(6, math.ceil(2 * math.pi * r / step))
+            for i = 0, cnt - 1 do
+                local deg = b.yaw + 180 + i * 360 / cnt
+                put(math.cos(math.rad(deg)) * r, math.sin(math.rad(deg)) * r, deg, deg - b.yaw)
+            end
+        elseif b.shape == "arc" then
+            local cnt = math.max(6, math.ceil(math.pi * r / step) + 1)
+            for i = 0, cnt - 1 do
+                local deg = b.yaw - 90 + i * 180 / (cnt - 1)
+                put(math.cos(math.rad(deg)) * r, math.sin(math.rad(deg)) * r, deg, deg - b.yaw)
+            end
+        else
+            local cnt = math.max(6, math.ceil(2 * r / step) + 1)
+            local ax, ay = math.cos(math.rad(b.yaw + 90)), math.sin(math.rad(b.yaw + 90))
+            for i = 0, cnt - 1 do
+                local off = i * (2 * r / (cnt - 1)) - r
+                put(ax * off, ay * off, b.yaw, math.deg(off / r))
+            end
+        end
+        return pts
+    end
+
+    -- ground under a piece: the lowest of its centre and both ends; barricade props never count as ground
+    local function notBarricade(e)
+        if e == owner() then return false end
+        local ok, m = pcall(e.getModel, e)
+        return not (ok and type(m) == "string" and string.find(m, "combine_barricade", 1, true))
+    end
+    local function pieceOrigin(b, s)
+        if not s.gz then
+            local yr = math.rad(s.yaw)
+            local rx, ry, e = -math.sin(yr), math.cos(yr), math.max(0, b.w / 2 - 6)
+            for _, d in ipairs({ 0, e, -e }) do
+                local from = Vector(s.x + rx * d, s.y + ry * d, b.c.z)
+                local tr = trace.line(from + Vector(0, 0, 200), from - Vector(0, 0, 4096), notBarricade)
+                if tr and tr.Hit and not tr.StartSolid and (not s.gz or tr.HitPos.z < s.gz) then s.gz = tr.HitPos.z end
+            end
+            s.gz = s.gz or b.c.z
+        end
+        local yr = math.rad(s.yaw)
+        return Vector(s.x - math.cos(yr) * b.bx, s.y - math.sin(yr) * b.bx, s.gz - b.bz - CFG.wallSink)
+    end
+
+    local function dropBatch(w)
+        w.dead = true
+        local gone = 0
+        for _, ent in ipairs(w.ents) do
+            if isValid(ent) then ent:remove() gone = gone + 1 end
+        end
+        for _, seg in ipairs(w.plan) do
+            if isValid(seg.holo) then seg.holo:remove() end
+        end
+        return gone
+    end
+
+    -- one piece flies in as a hologram; its prop is created when it lands
+    local function launch(b, t)
+        local seg = b.plan[b.li]
+        b.li, b.nextL = b.li + 1, t + CFG.wallStagger
+        local land = pieceOrigin(b, seg)
+        local h = newHolo({}, land + Vector(0, 0, 400), Angle(0, seg.yaw, 0), b.model, 1)
+        if not h then seg.ready = true return end   -- no hologram left: this piece spawns at once
+        seg.holo = h
+        h:setPos((podStart(land)))
+        pcall(h.setTrails, h, 18, 0, 0.6, "trails/smoke", Color(110, 100, 90, 160), nil, false)
+        POD.fl[#POD.fl + 1] = { kind = "wall", h = h, from = h:getPos(), to = land, t0 = t, dur = CFG.wallFlyTime,
+            a0 = Angle(50, seg.yaw, 0), a1 = Angle(0, seg.yaw, 0),
+            land = function()
+                if b.dead then return end
+                local foot = Vector(seg.x, seg.y, seg.gz)
+                for _, name in ipairs(CFG.wallFx) do fx(name, foot + UPV * 4, 1) end
+                snd(h, CFG.podSnd.impact, 110, rnd(90, 105), b.silent)
+                seg.ready = true
+            end,
+            lost = function() if not b.dead then seg.ready = true seg.holo = nil end end }   -- hologram removed by someone else
+        if not timer.exists("um2_pod") then timer.create("um2_pod", 0.03, 0, podTimer) end
+    end
+
+    local function wallStep()
+        local t, cur = timer.curtime(), nil
+        for _, b in ipairs(WALL.list) do
+            if not b.done then cur = b break end   -- walls are built one after the other, so only this one flies
+        end
+        if cur and cur.fly and cur.li <= #cur.plan and t >= cur.nextL then launch(cur, t) end
+        while cur and prop.canSpawn() and cpuAverage() < cpuMax() * 0.4 do
+            local s = cur.plan[cur.i]
+            if not s then
+                cur.done = true
+                WALL.done = WALL.done + 1
+                sendToast("Wall done (" .. #cur.ents .. ")")
+                snd(cur.ents[1], CFG.wallDoneSnd, 80, 100, cur.silent)
+                break
+            end
+            if cur.fly and not s.ready then break end   -- still in the air
+            local ok, e = pcall(prop.create, pieceOrigin(cur, s), Angle(0, s.yaw, 0), cur.model, true)
+            if not (ok and isValid(e)) then
+                sendToast("Wall failed: " .. tostring(e))
+                for i, x in ipairs(WALL.list) do if x == cur then table.remove(WALL.list, i) break end end
+                dropBatch(cur)
+                break
+            end
+            cur.ents[#cur.ents + 1] = e
+            cur.i = cur.i + 1
+            if isValid(s.holo) then s.holo:remove() end
+            s.holo = nil
+        end
+        if not cur then timer.remove("um2_wall") end
+    end
+
+    net.receive("um2_wall", function(_, ply)
+        if ply ~= owner() then return end
+        local c, yaw = net.readVector(), net.readFloat()
+        local shape, r, mi = CFG.wallShapes[net.readUInt(2) + 1], net.readUInt(11), net.readUInt(4)
+        local gap, fly, lean, silent = net.readBool(), net.readBool(), net.readBool(), net.readBool()
+        if not (sane(c) and finite(yaw)) then return sendToast("Wall: bad position") end
+        propPolicy()
+        local m = CFG.wallModels[math.clamp(mi, 1, #CFG.wallModels)]
+        local b = { c = c, yaw = math.normalizeAngle(yaw), shape = shape, r = math.clamp(r, 64, 1500), gap = gap, lean = lean,
+            fly = fly, silent = silent, model = m[2], w = m[3], bx = m[4], bz = m[5], ents = {}, i = 1, li = 1, nextL = 0 }
+        b.plan = wallPoints(b)
+        WALL.list[#WALL.list + 1] = b
+        while #WALL.list > math.clamp(CFG.wallMaxBatches, 1, 20) do dropBatch(table.remove(WALL.list, 1)) end
+        sendToast("Wall: " .. #b.plan .. " segments queued")
+        if not timer.exists("um2_wall") then timer.create("um2_wall", 0.05, 0, wallStep) end
+    end)
+    net.receive("um2_wall_undo", function(_, ply)
+        if ply ~= owner() then return end
+        local all, n = net.readBool(), 0
+        if not WALL.list[1] then return sendToast("No walls to remove") end
+        repeat n = n + dropBatch(table.remove(WALL.list)) until not all or not WALL.list[1]
+        sendToast("Wall removed (" .. n .. ")")
+    end)
+
+    -- the counters are test hooks: a removed prop stays valid until the end of the tick, so the sim cannot see it vanish
+    hook.add("removed", "um2_srv_build", function()
+        local walls, copies = 0, 0
+        for _, b in ipairs(WALL.list) do
+            b.dead = true
+            for _, s in ipairs(b.plan) do if isValid(s.holo) then s.holo:remove() end end   -- flying pieces always go
+            if CFG.wallCleanOnRemove then walls = walls + dropBatch(b) end
+        end
+        if not CFG.buildKeep then
+            for _, b in ipairs(BLD.batches) do for _, e in ipairs(b) do if isValid(e) then e:remove() copies = copies + 1 end end end
+        end
+        UM2X.wallClean, UM2X.copyClean, UM2X.wallHolosAfter = walls, copies, 200 - hologram.hologramsLeft()
+    end)
+    end
+
     hook.add("removed", "um2_srv_cleanup", function()
         clearView()
         if POD.flight then dropGroup(POD.flight.group) end
@@ -621,9 +926,12 @@ local OV_KEYS = { "compass", "radar", "espPlayers", "espNPCs", "chipTags", "info
 local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true,
     compass = false, radar = false, espPlayers = false, espNPCs = false, chipTags = false, infoStrip = false,
     feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000,
-    pod = true, silent = false, wpMarks = false }
+    pod = true, silent = false, wpMarks = false,
+    buildGrid = CFG.buildGrid, buildAng = CFG.buildAngSnap, buildSnap = true, buildOwn = CFG.buildOwnOnly,
+    wallShape = "square", wallRadius = CFG.wallRadius, wallModel = 1, wallFly = true, wallLean = false, wallGap = false }
 local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 },
-    radarRange = { 500, 10000 }, espDist = { 500, 10000 } }
+    radarRange = { 500, 10000 }, espDist = { 500, 10000 },
+    buildGrid = { 1, 128 }, buildAng = { 1, 90 }, wallRadius = { 64, 1500 }, wallModel = { 1, #CFG.wallModels } }
 local S = {}
 for k, v in pairs(S_DEF) do S[k] = v end
 local D = { profiles = {}, maps = {}, imported = false }   -- profiles, per-map waypoints (stage 3), import flag
@@ -689,6 +997,10 @@ local function adoptSettings(src)
             S[k] = v
         end
     end
+    S.wallModel = floor(S.wallModel)
+    local known = false
+    for _, n in ipairs(CFG.wallShapes) do known = known or n == S.wallShape end
+    if not known then S.wallShape = S_DEF.wallShape end
     applyAccent()
     recalcOv()
 end
@@ -794,8 +1106,6 @@ local PLAN = {
     perms = "Permission profiler",
     camera = "Spectate, freecam, deploy map",
     travel = "Teleport, history, waypoints, drop pod",
-    build = "Freecam build mode and defensive walls",
-    walls = "Defensive wall: square, ring, arc, line",
     antiz = "Rod turret, slugs, repel zone, shield, heal station",
 }
 
@@ -2224,6 +2534,10 @@ local K_FREE, K_STOP, K_DEPLOY = KEY[CFG.freecamKey] or KEY.F, KEY[CFG.stopKey] 
 local frametime = timer.frametime
 local ceil, abs = math.ceil, math.abs
 V.keys = { free = K_FREE, stop = K_STOP, deploy = K_DEPLOY }
+V.keys.build = KEY[CFG.buildKey] or KEY.B
+-- build mode state (its code sits below the tabs): sel = selected props, has = the same as a set, undo = stack, q = net queue
+local B = { on = false, sel = {}, has = {}, undo = {}, q = {}, sent = 0, look = false, drawn = 0 }
+UM2X.B = B
 UM2X.run, UM2X.lock = ACT.run, LOCK   -- test hooks: run any palette action by id, read the control-lock claims
 
 local function trLine(a, b, filt)
@@ -2340,6 +2654,7 @@ function V.stop()
     if V.mode == nil and V.tgt == nil and V.anchor == nil then return end
     V.mode, V.tgt, V.anchor, V.base, V.specPos, V.fpos, V.fang, V.marker = nil, nil, nil, nil, nil, nil, nil, nil
     V.center, V.mkPos, V.mkOk, V.aimOk, V.aimHit = nil, nil, false, false, nil
+    B.setOn(false)
     timer.remove("um2_camtick")
     sendStop()
     LOCK.claim("cam", false)
@@ -2351,7 +2666,7 @@ end
 
 local tick
 local function setMode(m)
-    if m ~= "freecam" then V.fpos, V.fang = nil, nil end
+    if m ~= "freecam" then V.fpos, V.fang = nil, nil B.setOn(false) end
     if m == "map" then
         V.pan, V.marker, V.focusZ, V.zoomA, V.needRoof, V.top = Vector(0, 0, 0), nil, nil, nil, true, false
         if V.mode ~= "map" then V.h, V.hT = CFG.mapHeight, CFG.mapHeight end
@@ -2676,6 +2991,7 @@ function V.look(dx, dy)
     if UM2X.open or not V.mode or V.mode == "map" or V.pod.on then return end
     local sn = CFG.mouseSens
     if V.mode == "freecam" then
+        if B.on and not input.isMouseDown(MOUSE.RIGHT) then return end   -- the cursor is free while building
         local a = V.fang or V.ang
         V.fang = Angle(clampv(a.p + dy * sn, -89, 89), a.y - dx * sn, 0)
     else
@@ -2744,7 +3060,7 @@ function tick()
     if V.pvs then net.start("um2_pvs") net.writeVector(V.pvs) net.send(nil, true) end
     V.n = (V.n or 0) + 1
     if V.mode == "freecam" and V.pos then
-        if V.n % 3 == 0 then V.aimCheck() end   -- the label can lag; the spawn itself re-checks
+        if V.n % 3 == 0 and not B.on then V.aimCheck() end   -- the label can lag; the spawn itself re-checks
     elseif V.mode == "map" and V.center then
         if V.marker and (V.mkDirty or now() - (V.mkT or 0) > 0.5) then V.markerCheck() end
         if now() - (V.infoT or 0) > 0.25 then V.infoT = now() mapInfo() end
@@ -2773,6 +3089,7 @@ function V.key(k)
     if k == K_FREE then return V.toggleFreecam() end
     if not V.mode then return end
     if k == K_STOP then return V.stop() end
+    if k == V.keys.build and V.mode == "freecam" then return B.setOn(not B.on) end
     if V.mode == "map" then
         if k == K_DEPLOY then V.deploy()
         elseif k == KEY.PAGEUP or k == KEY.PAGEDOWN then
@@ -2785,6 +3102,7 @@ function V.key(k)
         elseif k == MOUSE.LEFT then V.mapClick()
         elseif k == MOUSE.RIGHT then V.marker, V.mkOk = nil, false end
     elseif V.mode == "freecam" then
+        if B.on then return B.key(k) end
         if k == K_DEPLOY or k == MOUSE.LEFT then V.spawnAtAim()
         elseif k == MOUSE.RIGHT then V.tpCamera() end
     end
@@ -2936,6 +3254,7 @@ function V.draw(k)
     local m = V.mode
     if m == "map" then return drawMap(k) end
     local cx, cy = floor(L.sw / 2), floor(L.sh / 2)
+    if m == "freecam" and B.on then return B.draw(k) end
     if m == "freecam" then
         local col = V.aimOk and C.good or C.bad
         sbox(cx - 1, cy - 1, 3, 3, col)
@@ -3137,6 +3456,450 @@ ACT.add("wp_marks", "Waypoint markers on / off", "Travel", function()
 end)
 PICK.pickwp = function(w) V.tpPos(wpVec(w), "waypoint") end
 PICK.delwp = delWaypoint
+end
+
+--============================================================ BUILD MODE AND WALLS (stage 4)
+-- Own scope after the camera block: the camera's locals are gone here, which keeps the main function under 200 locals.
+do
+local V, B = CAM, UM2X.B
+function B.tr(a, b, filt)
+    local ok, tr = pcall(trace.line, a, b, filt or me)
+    if ok then return tr end
+end
+function B.eye()
+    local tr = me:getEyeTrace()
+    return (tr and tr.Hit) and tr.HitPos or nil
+end
+
+--------------------------------------------------------------- build mode: select, box-select, move, rotate, copy, undo
+B.skip = { viewmodel = true, predicted_viewmodel = true, starfall_hud = true, worldspawn = true, physgun_beam = true,
+    gmod_camera = true, gmod_tool = true, gmod_hands = true }
+B.grids, B.angs = { 1, 2, 4, 8, 16, 32, 64, 128 }, { 1, 5, 15, 22.5, 45, 90 }
+B.axis = { yaw = Vector(0, 0, 1), pitch = Vector(0, 1, 0), roll = Vector(1, 0, 0) }
+B.fwdx, B.fwdy = { 1, 0, -1, 0 }, { 0, 1, 0, -1 }   -- camera yaw rounded to the nearest world axis
+function B.snapTo(v, step) return floor(v / step + 0.5) * step end
+
+-- what can be picked: no players, weapons or this chip; own-only also hides props with a known other owner
+-- a prop whose owner the client cannot tell stays pickable; the server decides
+function B.canPick(e)
+    if not isValid(e) or e == chip() or e:isPlayer() then return false end
+    local cls = e:getClass()
+    if B.skip[cls] or string.sub(cls, 1, 7) == "weapon_" then return false end
+    if S.buildOwn then
+        local o = safe(e, "getOwner", nil)
+        if isValid(o) and o ~= me then return false end
+    end
+    return true
+end
+function B.aimFilter(e) return e ~= me and not B.has[e] end
+
+function B.setSel(list)
+    B.sel = list
+    local d = {}
+    for _, e in ipairs(list) do d[e] = true end
+    B.has = d
+end
+function B.keepOld(add)
+    local l = {}
+    if add then for _, e in ipairs(B.sel) do if isValid(e) then l[#l + 1] = e end end end
+    return l
+end
+
+function B.screenRay(mx, my)
+    return V.pos, trace.aimVector(V.ang, CFG.fov, mx, my, L.sw, L.sh)
+end
+function B.pickAt(mx, my, add)
+    local o, d = B.screenRay(mx, my)
+    local tr = B.tr(o, o + d * CFG.freeMaxDist, B.canPick)
+    local e = tr and tr.Hit and tr.Entity
+    local list = B.keepOld(add)
+    if e and B.canPick(e) then
+        local at
+        for i, x in ipairs(list) do if x == e then at = i end end
+        if at then table.remove(list, at) elseif #list < CFG.buildMaxSel then list[#list + 1] = e end
+    elseif not add then list = {} end   -- a click on nothing clears
+    B.setSel(list)
+end
+function B.boxSelect(x0, y0, x1, y1, add)
+    local lx, hx, ly, hy = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+    local list = B.keepOld(add)
+    local have = {}
+    for _, e in ipairs(list) do have[e] = true end
+    for _, e in ipairs(find.byClass("prop_physics")) do
+        if #list >= CFG.buildMaxSel then break end
+        if not have[e] and B.canPick(e) then
+            local sp = e:getPos():toScreen()
+            if sp.visible and sp.x >= lx and sp.x <= hx and sp.y >= ly and sp.y <= hy then list[#list + 1] = e end
+        end
+    end
+    B.setSel(list)
+end
+-- the world point under the cursor (selected props do not block it)
+function B.aimWorld(mx, my)
+    local o, d = B.screenRay(mx, my)
+    local tr = B.tr(o, o + d * CFG.freeMaxDist, B.aimFilter)
+    if tr and tr.Hit and not tr.HitSky then return tr.HitPos end
+end
+
+-- net: queued, one chunk per tick while the bandwidth allows
+function B.pump()
+    if B.q[1] and net.getBytesLeft() > 2000 then
+        table.remove(B.q, 1)()
+        B.sent = B.sent + 1
+    end
+    if not B.q[1] then timer.remove("um2_bq") end
+end
+function B.enqueue(fn)
+    B.q[#B.q + 1] = fn
+    if not timer.exists("um2_bq") then timer.create("um2_bq", 0.05, 0, B.pump) end
+end
+function B.sendList(msg, list, isCopy)   -- list of { ent, pos, ang }
+    local n = clampv(CFG.buildChunk, 1, 200)
+    for s0 = 1, #list, n do
+        B.enqueue(function()
+            local part = {}
+            for i = s0, min(s0 + n - 1, #list) do
+                if isValid(list[i][1]) then part[#part + 1] = list[i] end
+            end
+            if not part[1] then return end
+            net.start(msg)
+            if isCopy then net.writeBool(s0 == 1) end
+            net.writeUInt(#part, 8)
+            for _, m in ipairs(part) do
+                net.writeEntity(m[1])
+                net.writeVector(m[2])
+                net.writeAngle(m[3])
+            end
+            net.send()
+        end)
+    end
+end
+function B.pushUndo(u)
+    B.undo[#B.undo + 1] = u
+    if #B.undo > CFG.buildUndo then table.remove(B.undo, 1) end
+end
+function B.applyMoves(list, noUndo)
+    if not list[1] then return end
+    if not noUndo then
+        local old = {}
+        for i, m in ipairs(list) do old[i] = { m[1], m[1]:getPos(), m[1]:getAngles() } end
+        B.pushUndo(old)
+    end
+    B.sendList("um2_bmove", list)
+end
+function B.snapshot()
+    local l = {}
+    for _, e in ipairs(B.sel) do if isValid(e) then l[#l + 1] = { e, e:getPos(), e:getAngles() } end end
+    return l
+end
+function B.needSel()
+    local l = B.snapshot()
+    if l[1] then return l end
+    toast("Select something first")
+end
+
+function B.syncOwn()
+    B.enqueue(function() net.start("um2_bown") net.writeBool(S.buildOwn) net.send() end)
+    if S.buildOwn then
+        local keep = {}
+        for _, e in ipairs(B.sel) do if B.canPick(e) then keep[#keep + 1] = e end end
+        B.setSel(keep)
+    end
+end
+function B.setOn(on)
+    if on == B.on then return end
+    B.on, B.drag = on, nil
+    if on then B.syncOwn() else B.setSel({}) end
+    CUR.claim("build", on)
+    toast("Build mode " .. (on and "on" or "off"))
+end
+
+-- move by whole steps; with snap the first prop lands on the grid along the axes that moved
+function B.nudge(dx, dy, dz)
+    local l = B.needSel()
+    if not l then return end
+    local g, p = S.buildGrid, l[1][2]
+    local d = Vector(dx * g, dy * g, dz * g)
+    if S.buildSnap then
+        d = Vector(dx ~= 0 and B.snapTo(p.x + d.x, g) - p.x or 0, dy ~= 0 and B.snapTo(p.y + d.y, g) - p.y or 0,
+            dz ~= 0 and B.snapTo(p.z + d.z, g) - p.z or 0)
+    end
+    local o = {}
+    for i, m in ipairs(l) do o[i] = { m[1], m[2] + d, m[3] } end
+    B.applyMoves(o)
+end
+-- rotate the group around the first prop's origin; with snap every angle lands on a multiple of the step
+function B.rotate(axis, sign)
+    local l = B.needSel()
+    if not l then return end
+    local st, pivot, o = S.buildAng, l[1][2], {}
+    local R = Angle():rotateAroundAxis(B.axis[axis], sign * st)
+    for i, m in ipairs(l) do
+        local lp, la = worldToLocal(m[2], m[3], pivot, Angle())
+        local p, a = localToWorld(lp, la, pivot, R)
+        if S.buildSnap then
+            a = Angle(math.normalizeAngle(B.snapTo(a.p, st)), math.normalizeAngle(B.snapTo(a.y, st)), math.normalizeAngle(B.snapTo(a.r, st)))
+        end
+        o[i] = { m[1], p, a }
+    end
+    B.applyMoves(o)
+end
+-- send or copy the selection so the first prop's bottom rests on the aim point (offsets and angles kept)
+function B.toAim(copy)
+    local l = B.needSel()
+    if not l then return end
+    local a = B.aim
+    if not a then return toast("Aim at the ground first") end
+    local lo = l[1][1]:worldSpaceAABB()
+    local t = Vector(a.x, a.y, a.z + l[1][2].z - lo.z)
+    if S.buildSnap then t = Vector(B.snapTo(t.x, S.buildGrid), B.snapTo(t.y, S.buildGrid), t.z) end
+    local o, p0 = {}, l[1][2]
+    for i, m in ipairs(l) do o[i] = { m[1], m[2] - p0 + t, m[3] } end
+    if copy then
+        B.pushUndo("copy")
+        B.sendList("um2_bcopy", o, true)
+        toast("Copying " .. #o .. " prop(s)")
+    else
+        B.applyMoves(o)
+    end
+end
+function B.undoLast()
+    local step = table.remove(B.undo)
+    if step == "copy" then B.enqueue(function() net.start("um2_bundo") net.send() end)
+    elseif step then B.applyMoves(step, true) toast("Undid move")
+    else toast("Nothing left to undo") end
+end
+function B.stepList(list, v, d)
+    local i = 1
+    for k, x in ipairs(list) do if x <= v then i = k end end
+    return list[clampv(i + d, 1, #list)]
+end
+function B.step(angle, d)
+    local key = angle and "buildAng" or "buildGrid"
+    S[key] = B.stepList(angle and B.angs or B.grids, S[key], d)
+    changed()
+end
+
+function B.key(k)
+    local shift = input.isKeyDown(KEY.LSHIFT)
+    if k == MOUSE.LEFT then
+        local mx, my = input.getCursorPos()
+        if mx then B.drag = { x = mx, y = my, add = shift or input.isKeyDown(KEY.LCONTROL) } end
+    elseif k == KEY.Z then B.undoLast()
+    elseif k == KEY.C then B.toAim(true)
+    elseif k == KEY.V then B.toAim(false)
+    elseif k == KEY.R then B.rotate("yaw", shift and -1 or 1)
+    elseif k == KEY.T then B.rotate("pitch", shift and -1 or 1)
+    elseif k == KEY.Y then B.rotate("roll", shift and -1 or 1)
+    elseif k == KEY.LBRACKET or k == KEY.RBRACKET then B.step(false, k == KEY.RBRACKET and 1 or -1)
+    elseif k == KEY.COMMA or k == KEY.PERIOD then B.step(true, k == KEY.PERIOD and 1 or -1)
+    elseif k == KEY.PAGEUP then B.nudge(0, 0, 1)
+    elseif k == KEY.PAGEDOWN then B.nudge(0, 0, -1)
+    elseif k == KEY.UP or k == KEY.DOWN or k == KEY.LEFT or k == KEY.RIGHT then
+        local q = floor((V.ang.y + 45) / 90) % 4 + 1
+        local fx, fy = B.fwdx[q], B.fwdy[q]
+        if k == KEY.DOWN then B.nudge(-fx, -fy, 0)
+        elseif k == KEY.UP then B.nudge(fx, fy, 0)
+        elseif k == KEY.RIGHT then B.nudge(fy, -fx, 0)
+        else B.nudge(-fy, fx, 0) end
+    end
+end
+
+-- screen rectangle of a prop's bounding box (nil when it is behind the camera)
+function B.entRect(e)
+    local a, b = e:worldSpaceAABB()
+    local x0, y0, x1, y1, seen = math.huge, math.huge, -math.huge, -math.huge, false
+    for i = 0, 7 do
+        local sp = Vector(i % 2 == 0 and a.x or b.x, floor(i / 2) % 2 == 0 and a.y or b.y, i < 4 and a.z or b.z):toScreen()
+        if sp.visible then
+            seen = true
+            x0, y0, x1, y1 = min(x0, sp.x), min(y0, sp.y), max(x1, sp.x), max(y1, sp.y)
+        end
+    end
+    if seen then return x0, y0, x1, y1 end
+end
+
+function B.draw(k)
+    local rmb = input.isMouseDown(MOUSE.RIGHT)
+    B.look = rmb
+    CUR.claim("build", not rmb)   -- holding RMB gives the mouse back to the camera
+    local mx, my = input.getCursorPos()
+    local d = B.drag
+    if UM2X.open then B.drag, d = nil, nil
+    elseif not rmb and mx then B.aim = B.aimWorld(mx, my) end
+    if d then
+        if not input.isMouseDown(MOUSE.LEFT) then
+            B.drag = nil
+            if mx and (math.abs(mx - d.x) > CFG.buildBoxPx or math.abs(my - d.y) > CFG.buildBoxPx) then B.boxSelect(d.x, d.y, mx, my, d.add)
+            else B.pickAt(d.x, d.y, d.add) end
+        elseif mx then
+            sbox(min(d.x, mx), min(d.y, my), math.abs(mx - d.x), math.abs(my - d.y), accent, 40)
+            setCol(accent)
+            render.drawRectOutline(floor(min(d.x, mx)), floor(min(d.y, my)), floor(math.abs(mx - d.x)) + 1, floor(math.abs(my - d.y)) + 1, 1)
+        end
+    end
+    local n = 0
+    setCol(C.warn)
+    for _, e in ipairs(B.sel) do
+        if n >= CFG.buildDrawMax then break end
+        if isValid(e) then
+            n = n + 1
+            local x0, y0, x1, y1 = B.entRect(e)
+            if x0 then render.drawRectOutline(floor(x0), floor(y0), floor(x1 - x0) + 1, floor(y1 - y0) + 1, 2) end
+        end
+    end
+    B.drawn = n
+    local cx = floor(L.sw / 2)
+    stext(cx, floor(24 * k), "BUILD  " .. numStr(#B.sel) .. " selected   step " .. numStr(S.buildGrid) .. "  angle " .. numStr(S.buildAng)
+        .. (S.buildSnap and "  snap" or "  free") .. (S.buildOwn and "  own only" or ""), "b", accent, AC, AC)
+    stext(cx, floor(46 * k), "LMB select / drag box   RMB hold: look   arrows PGUP PGDN move   R T Y rotate   C copy   V send   Z undo   " .. CFG.buildKey .. " leave", "s", C.dim, AC, AC)
+end
+
+--------------------------------------------------------------- tabs: build and walls
+function DRAW.build()
+    local x, y, w, h = cell(3, 2, 1, 1, 2, 1)
+    local cx, cy, cw = card(x, y, w, h, "Build mode")
+    row(cx, cy, cw, "State", B.on and "ON (freecam)" or "off", B.on and accent or C.dim)
+    row(cx, cy + 26, cw, "Selected props", numStr(#B.sel))
+    row(cx, cy + 52, cw, "Undo steps", numStr(#B.undo))
+    row(cx, cy + 78, cw, "Messages sent", numStr(B.sent))
+    local bw = (cw - 20) / 3
+    button("b_toggle", cx, cy + 112, bw, 34, B.on and "Leave build mode" or "Enter build mode (freecam)")
+    button("b_undo", cx + bw + 10, cy + 112, bw, 34, "Undo")
+    button("b_clear", cx + (bw + 10) * 2, cy + 112, bw, 34, "Clear selection")
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Selection")
+    local hw = (cw - 10) / 2
+    button("b_copy", cx, cy, hw, 34, "Copy to aim")
+    button("b_send", cx + hw + 10, cy, hw, 34, "Send to aim")
+    local rw = (cw - 20) / 3
+    for i, ax in ipairs({ "yaw", "pitch", "roll" }) do
+        button("b_rot_" .. ax .. "_m", cx + (i - 1) * (rw + 10), cy + 44, rw / 2 - 2, 30, "-")
+        button("b_rot_" .. ax .. "_p", cx + (i - 1) * (rw + 10) + rw / 2 + 2, cy + 44, rw / 2 - 2, 30, "+")
+        text(cx + (i - 1) * (rw + 10) + rw / 2, cy + 90, ax, "s", C.dim, AC, AC)
+    end
+    text(cx, cy + 116, "Rotates around the first prop. R T Y keys, SHIFT reverses.", "s", C.dim)
+
+    x, y, w, h = cell(3, 2, 1, 2, 2, 1)
+    cx, cy, cw = card(x, y, w, h, "Snap and safety")
+    row(cx, cy, cw, "Move step (units)", numStr(S.buildGrid))
+    row(cx, cy + 26, cw, "Rotate step (degrees)", numStr(S.buildAng))
+    local qw = (cw - 30) / 4
+    button("b_grid_down", cx, cy + 56, qw, 30, "Move -")
+    button("b_grid_up", cx + qw + 10, cy + 56, qw, 30, "Move +")
+    button("b_ang_down", cx + (qw + 10) * 2, cy + 56, qw, 30, "Angle -")
+    button("b_ang_up", cx + (qw + 10) * 3, cy + 56, qw, 30, "Angle +")
+    toggleRow("b_snap", cx, cy + 98, cw, "Snap to the steps", S.buildSnap)
+    toggleRow("b_own", cx, cy + 126, cw, "Own props only (the server checks)", S.buildOwn)
+
+    x, y, w, h = cell(3, 2, 3, 2)
+    cx, cy, cw = card(x, y, w, h, "Keys")
+    local lines = {
+        CFG.buildKey .. "  build mode (in freecam)", "LMB  select, drag a box for many", "SHIFT / CTRL + LMB  add or remove",
+        "Arrows, PGUP, PGDN  move", "C copy to aim   V send to aim", "Z  undo   [ ]  move step   , .  angle step",
+    }
+    for i, s in ipairs(lines) do text(cx, cy + 9 + (i - 1) * 24, fit(s, "n", cw), "n", i == 1 and C.text or C.dim) end
+end
+
+B.wid, B.wname = {}, {}   -- button id and display name per wall shape
+for _, n in ipairs(CFG.wallShapes) do
+    B.wid[n], B.wname[n] = "wall_" .. n, string.upper(string.sub(n, 1, 1)) .. string.sub(n, 2)
+end
+function DRAW.walls()
+    local x, y, w, h = cell(3, 2, 1, 1, 2, 1)
+    local cx, cy, cw = card(x, y, w, h, "Wall shape")
+    local bw = (cw - 30) / 4
+    for i, n in ipairs(CFG.wallShapes) do
+        button(B.wid[n], cx + (i - 1) * (bw + 10), cy, bw, 34, B.wname[n], S.wallShape == n)
+    end
+    button("wall_model", cx, cy + 46, cw, 34, CFG.wallModels[S.wallModel][1])
+    slider("wall_rad", cx, cy + 92, cw, "Radius (square: half side)", "wallRadius", numStr(floor(S.wallRadius)))
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Options")
+    toggleRow("wall_fly", cx, cy, cw, "Fly in from the sky", S.wallFly)
+    toggleRow("wall_lean", cx, cy + 28, cw, "Lean out (top over the outside)", S.wallLean)
+    toggleRow("wall_gap", cx, cy + 56, cw, "Entrance gap (ring, arc, line)", S.wallGap)
+    toggleRow("silent_toggle", cx, cy + 84, cw, "Silent mode (no sounds)", S.silent)
+
+    x, y, w, h = cell(3, 2, 1, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Place")
+    local pw = (cw - 40) / 5
+    button("wall_here", cx, cy, pw, 34, "At my feet")
+    button("wall_aim", cx + (pw + 10), cy, pw, 34, "At crosshair")
+    button("wall_marker", cx + (pw + 10) * 2, cy, pw, 34, "At map marker")
+    button("wall_undo", cx + (pw + 10) * 3, cy, pw, 34, "Undo last wall")
+    button("wall_clear", cx + (pw + 10) * 4, cy, pw, 34, "Remove all walls")
+    text(cx, cy + 56, "Walls are frozen Combine barricades. The square has one door; the others use the gap setting.", "n", C.dim)
+    text(cx, cy + 82, "Freecam: aim at the ground, then press the crosshair button from the palette (" .. CFG.paletteKey .. ").", "n", C.dim)
+end
+
+-- build actions (the keys call the same functions)
+function B.inBuild() if B.on then return true end toast("Enter build mode first (" .. CFG.buildKey .. " in freecam)") end
+function B.flipAct(id, label, tab, key, after)
+    ACT.add(id, label, tab, function()
+        S[key] = not S[key]
+        toast(label .. ": " .. (S[key] and "on" or "off"))
+        if after then after() end
+        changed()
+    end)
+end
+ACT.add("b_toggle", "Build mode on / off", "Build", function()
+    if V.mode == "freecam" then B.setOn(not B.on) setOpen(false) return end
+    V.toggleFreecam()
+    B.setOn(true)
+end)
+ACT.add("b_copy", "Build: copy selection to aim", "Build", function() if B.inBuild() then B.toAim(true) end end)
+ACT.add("b_send", "Build: send selection to aim", "Build", function() if B.inBuild() then B.toAim(false) end end)
+ACT.add("b_undo", "Build: undo", "Build", function() B.undoLast() end)
+ACT.add("b_clear", "Build: clear selection", "Build", function() local n = #B.sel B.sel, B.has = {}, {} toast("Selection cleared (" .. n .. ")") end)
+for _, ax in ipairs({ "yaw", "pitch", "roll" }) do
+    ACT.add("b_rot_" .. ax .. "_p", "Build: rotate " .. ax .. " +", "Build", function() if B.inBuild() then B.rotate(ax, 1) end end)
+    ACT.add("b_rot_" .. ax .. "_m", "Build: rotate " .. ax .. " -", "Build", function() if B.inBuild() then B.rotate(ax, -1) end end)
+end
+ACT.add("b_grid_up", "Build: move step up", "Build", function() B.step(false, 1) end)
+ACT.add("b_grid_down", "Build: move step down", "Build", function() B.step(false, -1) end)
+ACT.add("b_ang_up", "Build: rotate step up", "Build", function() B.step(true, 1) end)
+ACT.add("b_ang_down", "Build: rotate step down", "Build", function() B.step(true, -1) end)
+B.flipAct("b_snap", "Build: snap to the steps", "Build", "buildSnap")
+B.flipAct("b_own", "Build: own props only", "Build", "buildOwn", B.syncOwn)
+
+-- wall actions: a request to the server, which builds it
+function B.wallAt(pos, yaw, what)
+    if not pos then return toast("Aim at the ground first") end
+    local si = 1
+    for i, n in ipairs(CFG.wallShapes) do if n == S.wallShape then si = i end end
+    net.start("um2_wall")
+    net.writeVector(pos) net.writeFloat(yaw) net.writeUInt(si - 1, 2) net.writeUInt(floor(S.wallRadius), 11) net.writeUInt(S.wallModel, 4)
+    net.writeBool(S.wallGap) net.writeBool(S.wallFly) net.writeBool(S.wallLean) net.writeBool(S.silent)
+    net.send()
+    toast("Wall (" .. S.wallShape .. ") at " .. what)
+end
+ACT.add("wall_here", "Wall here", "Walls", function() B.wallAt(me:getPos(), me:getEyeAngles().y, "your feet") end)
+ACT.add("wall_aim", "Wall at the crosshair", "Walls", function()
+    if V.mode == "freecam" then return B.wallAt(B.on and B.aim or V.aimHit, V.ang.y, "the camera aim") end
+    B.wallAt(B.eye(), me:getEyeAngles().y, "the crosshair")
+end)
+ACT.add("wall_marker", "Wall at the map marker", "Walls", function()
+    if V.mode == "map" and V.mkOk then B.wallAt(V.mkPos, me:getEyeAngles().y, "the marker")
+    else toast("Place a valid marker on the deploy map first") end
+end)
+ACT.add("wall_undo", "Wall: undo the last one", "Walls", function() net.start("um2_wall_undo") net.writeBool(false) net.send() end)
+ACT.add("wall_clear", "Wall: remove all", "Walls", function() net.start("um2_wall_undo") net.writeBool(true) net.send() end)
+for _, n in ipairs(CFG.wallShapes) do
+    ACT.add(B.wid[n], "Wall shape: " .. B.wname[n], "Walls", function() S.wallShape = n changed() end)
+end
+ACT.add("wall_model", "Wall model: next", "Walls", function()
+    S.wallModel = S.wallModel % #CFG.wallModels + 1
+    toast("Wall model: " .. CFG.wallModels[S.wallModel][1])
+    changed()
+end)
+B.flipAct("wall_fly", "Wall fly-in", "Walls", "wallFly")
+B.flipAct("wall_lean", "Wall lean out", "Walls", "wallLean")
+B.flipAct("wall_gap", "Wall entrance gap", "Walls", "wallGap")
+ACT.add("wall_r_up", "Wall radius up", "Walls", function() nudge("wallRadius", 50) end)
+ACT.add("wall_r_down", "Wall radius down", "Walls", function() nudge("wallRadius", -50) end)
 end
 
 --============================================================ INPUT

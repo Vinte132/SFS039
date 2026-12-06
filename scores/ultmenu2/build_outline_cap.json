@@ -1,0 +1,557 @@
+{
+ "duration": 3.2,
+ "players": 3,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "cfg": {
+  "buildDrawMax": 5
+ },
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -18,
+    -18,
+    -18
+   ],
+   "maxs": [
+    18,
+    18,
+    18
+   ]
+  }
+ },
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    160,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    168,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    176,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    184,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    192,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    200,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    208,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    216,
+    -140,
+    40
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    160,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    168,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    176,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    184,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    192,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    200,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    208,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    216,
+    -70,
+    60
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    160,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    168,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    176,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    184,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    192,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    200,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    208,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    216,
+    0,
+    80
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    160,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    168,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    176,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    184,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    192,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    200,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    208,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    216,
+    70,
+    100
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    160,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    168,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    176,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    184,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    192,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    200,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    208,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    216,
+    140,
+    120
+   ],
+   "frozen": true,
+   "owner": 1
+  }
+ ],
+ "prop_protection": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "F"
+  },
+  {
+   "t": 0.8,
+   "key": "B"
+  },
+  {
+   "t": 1.2,
+   "cursor": [
+    100,
+    100
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.25,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.7,
+   "cursor": [
+    1800,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.8,
+   "key": "MOUSE1",
+   "down": false
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#CG.UM2X.B.sel == 40",
+   "CG.UM2X.B.drawn == 5"
+  ]
+ }
+}

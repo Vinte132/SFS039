@@ -30,7 +30,6 @@ local CFG = {
     npcMax        = 60,
     tpSeat        = "models/nova/airboat_seat.mdl",   -- seat used for the teleport trick
     tpDelay       = 0.15,       -- seconds the owner sits before the seat is emptied
-    tpLift        = 8,          -- arrival height above the target
     feedMax       = 40,         -- join / leave / death log length
     feedTime      = 8,          -- seconds an entry stays on the HUD
     labelMax      = 24,         -- ESP / chip tag labels drawn per frame
@@ -538,7 +537,7 @@ if SERVER then
                 return groundAt(t:getPos() + off + Vector(0, 0, 32), 32) or t:getPos()
             end, true, silent)
         else
-            seatJump(t:getPos() + Vector(0, 0, CFG.tpLift))
+            seatJump(t:getPos() + CFG.tpOffset)
         end
     end)
 

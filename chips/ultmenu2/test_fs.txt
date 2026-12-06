@@ -1,0 +1,886 @@
+--@name Ultmenu2
+--@author v
+--@shared
+if CLIENT then
+    FAKEFS = {}
+    file = { read = function(n) return FAKEFS[n] end, write = function(n, d) FAKEFS[n] = d end }
+end
+
+-- UM2 "Slate": owner-only utility menu, rebuilt from scratch (stage 1: core shell).
+-- Layout: top command bar (tabs) over a card grid. A command palette lists every button.
+-- Test hooks: the global table UM2X (open, tab, palette, S, rect, acts, log) exists in both realms.
+
+local CFG = {
+    menuKey       = "INSERT",   -- KEY name that toggles the menu
+    paletteKey    = "TAB",      -- KEY name that opens/closes the palette while the menu is open
+    chatCmd       = "/um2",     -- chat command: toggles the menu; "/um2 words" opens the palette filtered by words
+    w             = 1180,       -- window size in design pixels (at 1920x1080)
+    h             = 700,
+    barH          = 48,         -- command bar height
+    cardGap       = 12,         -- space between cards
+    streamRate    = 2,          -- seconds between server packets while the menu is open
+    saveFile      = "ultimate_menu2.json",
+    importFile    = "ultimate_menu.json",   -- old chip's file, read once
+    saveDelay     = 1,          -- seconds between a change and the autosave write
+    toastTime     = 3.5,
+    toastMax      = 5,
+    palRows       = 9,
+    pad           = 12,
+    cardHead      = 28,
+    footH         = 22,
+}
+
+UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = false }
+
+local ACCENTS = {
+    { "Cyan", 0, 200, 220 }, { "Amber", 255, 176, 0 }, { "Lime", 140, 220, 60 },
+    { "Magenta", 230, 70, 170 }, { "Orange", 255, 110, 40 }, { "Violet", 150, 110, 255 },
+}
+
+--====================================================================== SERVER
+if SERVER then
+    UM2X.streaming, UM2X.sent = false, 0
+
+    -- one small packet: player count and this chip's server CPU (microseconds)
+    local function push()
+        net.start("um2_srv")
+        net.writeUInt(#find.allPlayers(), 8)
+        net.writeFloat(cpuAverage() * 1e6)
+        net.writeFloat(cpuMax() * 1e6)
+        net.send(owner(), true)
+        UM2X.sent = UM2X.sent + 1
+    end
+
+    -- the stream exists only while the owner's menu asks for it
+    local function setStream(on)
+        if on == UM2X.streaming then return end
+        UM2X.streaming = on
+        if on then
+            push()
+            timer.create("um2_stream", CFG.streamRate, 0, push)
+        else
+            timer.remove("um2_stream")
+        end
+    end
+
+    net.receive("um2_want", function(_, ply)
+        if ply == owner() then setStream(net.readBool()) end
+    end)
+
+    local function sendToast(msg)
+        net.start("um2_toast") net.writeString(msg) net.send(owner())
+    end
+
+    hook.add("clientinitialized", "um2_hello", function(ply)
+        if ply == owner() then sendToast("UM2 ready: " .. CFG.menuKey .. " or " .. CFG.chatCmd) end
+    end)
+
+    hook.add("playersay", "um2_chat", function(ply, txt)
+        if ply ~= owner() then return end
+        local low = string.lower(txt)
+        local n = #CFG.chatCmd
+        local words
+        if low == CFG.chatCmd then words = ""
+        elseif string.sub(low, 1, n + 1) == CFG.chatCmd .. " " then
+            local tail = string.sub(low, n + 2, n + 61)   -- capped: long chat lines must not reach the regex engine
+            local first = string.find(tail, "%S")
+            words = first and string.sub(tail, first) or ""
+        else return end
+        net.start("um2_cmd") net.writeString(words) net.send(owner())
+        return ""
+    end)
+    return
+end
+
+--====================================================================== CLIENT
+if player() ~= owner() then return end
+pcall(enableHud, owner(), true)
+pcall(setupPermissionRequest, { "input.enablecursor", "render.hud", "file.read", "file.write" },
+    "UM2 menu: cursor, HUD and saving settings", true)
+
+local me = player()
+local now = timer.curtime
+local floor, max, min = math.floor, math.max, math.min
+local AL, AC, AR = TEXT_ALIGN.LEFT, TEXT_ALIGN.CENTER, TEXT_ALIGN.RIGHT
+local function clampv(v, lo, hi) return max(lo, min(hi, v)) end
+
+-- Colours (flat Slate palette; accent comes from settings)
+local C = {
+    panel = { 17, 20, 24 }, bar = { 12, 14, 17 }, card = { 22, 26, 32 }, head = { 28, 33, 40 },
+    edge = { 40, 47, 58 }, btn = { 33, 39, 48 }, hover = { 48, 57, 70 }, text = { 226, 230, 236 },
+    dim = { 134, 143, 156 }, good = { 90, 200, 120 }, warn = { 240, 180, 60 }, bad = { 230, 90, 90 },
+}
+local accent = { 0, 200, 220 }
+for i, a in ipairs(ACCENTS) do a.id, a.col = "accent_" .. i, { a[2], a[3], a[4] } end
+
+-- Settings: defaults, limits, persisted extras
+local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true }
+local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 } }
+local S = {}
+for k, v in pairs(S_DEF) do S[k] = v end
+local D = { profiles = {}, maps = {}, imported = false }   -- profiles, per-map waypoints (stage 3), import flag
+UM2X.S, UM2X.D, UM2X.saves = S, D, 0
+
+local function applyAccent()
+    local a = ACCENTS[clampv(floor(S.accent), 1, #ACCENTS)]
+    accent[1], accent[2], accent[3] = a[2], a[3], a[4]
+end
+applyAccent()
+
+--============================================================ FILES
+local FS = {}
+function FS.read(path)
+    local ok, raw = pcall(file.read, path)
+    if ok and type(raw) == "string" and raw ~= "" then return raw end
+end
+function FS.write(path, data)
+    return (pcall(file.write, path, data))
+end
+
+local saveSig, savePending = nil, false
+
+local function persist()
+    local ok, data = pcall(json.encode, { v = 1, s = S, profiles = D.profiles, maps = D.maps, imported = D.imported })
+    if not ok or data == saveSig then return false end
+    if FS.write(CFG.saveFile, data) then
+        saveSig = data
+        UM2X.saves = UM2X.saves + 1
+        return true
+    end
+    return false
+end
+
+-- called after every change: one write a moment later, however many changes came in
+local function changed()
+    if not S.autosave or savePending then return end
+    savePending = true
+    timer.simple(CFG.saveDelay, function() savePending = false persist() end)
+end
+
+local function adoptSettings(src)
+    for k, def in pairs(S_DEF) do
+        local v = src[k]
+        if type(v) == type(def) then
+            if LIMITS[k] then v = clampv(v, LIMITS[k][1], LIMITS[k][2]) end
+            S[k] = v
+        end
+    end
+    applyAccent()
+end
+
+local toast   -- defined with the toast code below
+
+local function loadSaved()
+    local raw = FS.read(CFG.saveFile)
+    if not raw then return end
+    local ok, data = pcall(json.decode, raw)
+    if not ok or type(data) ~= "table" then return end
+    if type(data.s) == "table" then adoptSettings(data.s) end
+    if type(data.profiles) == "table" then D.profiles = data.profiles end
+    if type(data.maps) == "table" then D.maps = data.maps end
+    D.imported = data.imported == true
+    saveSig = raw
+end
+
+-- one-time import of the old chip's opacity and waypoints
+local function importOld(force)
+    if D.imported and not force then return false end
+    local raw = FS.read(CFG.importFile)
+    if not raw then return false end
+    local ok, old = pcall(json.decode, raw)
+    if not ok or type(old) ~= "table" then return false end
+    local n = 0
+    if type(old.s) == "table" and tonumber(old.s.glassAlpha) then
+        S.alpha = clampv(tonumber(old.s.glassAlpha), LIMITS.alpha[1], LIMITS.alpha[2])
+    end
+    if type(old.maps) == "table" then
+        for map, list in pairs(old.maps) do
+            if type(list) == "table" and D.maps[map] == nil then D.maps[map] = list n = n + 1 end
+        end
+    end
+    D.imported = true
+    persist()
+    toast("Imported from " .. CFG.importFile .. ": " .. n .. " map(s) of waypoints")
+    return true
+end
+
+--============================================================ ACTIONS (command palette registry)
+local ACT = { list = {}, byId = {} }
+function ACT.add(id, label, tab, fn)
+    local a = { id = id, label = label, tab = tab, fn = fn, key = string.lower(label .. " " .. tab) }
+    ACT.list[#ACT.list + 1] = a
+    ACT.byId[id] = a
+    UM2X.acts[#UM2X.acts + 1] = id
+end
+function ACT.run(id)
+    local a = ACT.byId[id]
+    if a then a.fn() end
+end
+
+--============================================================ CURSOR + INPUT RULES
+-- Several features may want the cursor; it is on while any claim exists and off again when all are gone.
+local CUR = { claims = {}, on = false }
+function CUR.claim(name, want)
+    CUR.claims[name] = want or nil
+    local on = next(CUR.claims) ~= nil
+    if on ~= CUR.on then
+        CUR.on, UM2X.cursor = on, on
+        pcall(input.enableCursor, on)
+    end
+end
+
+--============================================================ TOASTS
+local toasts = {}
+function toast(msg)
+    local log = UM2X.log
+    log[#log + 1] = msg
+    if #log > 20 then table.remove(log, 1) end
+    if S.toasts then
+        toasts[#toasts + 1] = { msg = msg, t = now() }
+        if #toasts > CFG.toastMax then table.remove(toasts, 1) end
+    end
+end
+
+--============================================================ MENU STATE
+local TABS = {   -- key, label, stage that fills it in
+    { "overview", "Overview", 1 }, { "players", "Players", 2 }, { "server", "Server", 2 },
+    { "chips", "Chips", 2 }, { "npcs", "NPCs", 2 }, { "inspect", "Inspect", 2 }, { "perms", "Perms", 2 },
+    { "camera", "Camera", 3 }, { "travel", "Travel", 3 }, { "build", "Build", 4 },
+    { "walls", "Walls", 4 }, { "antiz", "AntiZ", 5 }, { "settings", "Settings", 1 },
+}
+for _, t in ipairs(TABS) do t.id = "tab_" .. t[1] end
+local PLAN = {
+    players = "Player list, teleport to, bring to seat, spectate",
+    server = "Server details and uptime",
+    chips = "Per-chip CPU, owner totals, chip tags overlay",
+    npcs = "NPC list and ESP",
+    inspect = "Look-at and locked entity details",
+    perms = "Permission profiler",
+    camera = "Spectate, freecam, deploy map",
+    travel = "Teleport, history, waypoints, drop pod",
+    build = "Freecam build mode and defensive walls",
+    walls = "Defensive wall: square, ring, arc, line",
+    antiz = "Rod turret, slugs, repel zone, shield, heal station",
+}
+
+local P = { q = "", sel = 1, res = {} }      -- palette state
+UM2X.pal = P
+local srv = { players = 0, cpu = 0, cpuMax = 0, at = nil }   -- last server packet
+UM2X.srv = srv
+local liveInfo = { me = me:getName(), keys = CFG.paletteKey .. " palette    " .. CFG.menuKey .. " close", hint = "Press " .. CFG.paletteKey .. " to search every action.", clock = "--:--", players = 0, clockLine = "--:--   0 online", host = "?", map = game.getMap(), max = game.getMaxPlayers() }
+do
+    local ok, name = pcall(game.getHostname)   -- static facts: read once
+    if ok then liveInfo.host = name end
+end
+
+local function refreshInfo()
+    local ok, s = pcall(os.date, S.clock24 and "%H:%M" or "%I:%M %p")
+    if ok and type(s) == "string" then liveInfo.clock = s end
+    liveInfo.players = #find.allPlayers()
+    liveInfo.clockLine = liveInfo.clock .. "   " .. liveInfo.players .. " online"
+end
+
+local function setWant(w)
+    if UM2X.want == w then return end
+    UM2X.want = w
+    net.start("um2_want") net.writeBool(w) net.send()
+end
+
+local function setPalette(on)
+    if on == UM2X.palette then return end
+    UM2X.palette = on
+    P.q, P.sel = "", 1
+    pcall(input.lockControls, on)   -- typing in the palette must not walk the player
+end
+
+local function setOpen(on)
+    if on == UM2X.open then return end
+    UM2X.open = on
+    CUR.claim("menu", on)
+    setWant(on)
+    if on then
+        refreshInfo()
+        timer.create("um2_info", 1, 0, refreshInfo)
+    else
+        timer.remove("um2_info")
+        setPalette(false)
+        for id in pairs(UM2X.rect) do UM2X.rect[id] = nil end
+        persist()
+    end
+end
+
+local function setTab(key)
+    UM2X.tab = key
+end
+
+--============================================================ LAYOUT + DRAW PRIMITIVES
+-- Everything is laid out in design pixels of the window and scaled to the real screen.
+local L = { k = 1, x = 0, y = 0, w = 0, h = 0, fs = 1 }
+local HIT, pointer, drag = {}, { x = -1, y = -1 }, nil
+
+local function relayout()
+    local sw, sh = render.getResolution()
+    local k = min(sw / 1920, sh / 1080) * S.scale
+    k = min(k, sw / CFG.w, sh / CFG.h)
+    L.k = k
+    L.w, L.h = floor(CFG.w * k), floor(CFG.h * k)
+    L.x = clampv(floor((sw - L.w) / 2), 0, max(0, sw - L.w))
+    L.y = clampv(floor((sh - L.h) / 2), 0, max(0, sh - L.h))
+    L.fs = max(0.5, floor(k * 4 + 0.5) / 4)
+    L.sw, L.sh = sw, sh
+end
+
+local FONTS = { s = { 12, 500 }, n = { 14, 500 }, b = { 15, 700 }, t = { 22, 700 } }
+local fontCache, fontNow, fontFs = {}, {}, 0
+local function font(key)
+    if fontFs ~= L.fs then fontNow, fontFs = {}, L.fs end
+    local f = fontNow[key]
+    if f then return f end
+    local d = FONTS[key]
+    local px = max(8, floor(d[1] * L.fs + 0.5))
+    local id = key .. px
+    f = fontCache[id]
+    if not f then f = render.createFont("Roboto", px, d[2], true) fontCache[id] = f end
+    fontNow[key] = f
+    return f
+end
+
+-- draw state is remembered so repeated colours and fonts cost no API call
+local cur = { r = -1, g = -1, b = -1, a = -1, font = nil }
+local function setCol(c, a)
+    a = a or 255
+    if c[1] ~= cur.r or c[2] ~= cur.g or c[3] ~= cur.b or a ~= cur.a then
+        cur.r, cur.g, cur.b, cur.a = c[1], c[2], c[3], a
+        render.setRGBA(c[1], c[2], c[3], a)
+    end
+end
+local function setFnt(f)
+    if f ~= cur.font then cur.font = f render.setFont(f) end
+end
+
+local function box(x, y, w, h, c, a)
+    local k = L.k
+    local x0, y0 = floor(L.x + x * k), floor(L.y + y * k)
+    local x1, y1 = floor(L.x + (x + w) * k), floor(L.y + (y + h) * k)
+    setCol(c, a)
+    render.drawRect(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+end
+
+local function outline(x, y, w, h, c)
+    local k = L.k
+    setCol(c)
+    render.drawRectOutline(floor(L.x + x * k), floor(L.y + y * k), max(2, floor(w * k)), max(2, floor(h * k)), 1)
+end
+
+local function text(x, y, s, fk, c, ax, ay, a)
+    setFnt(font(fk))
+    setCol(c, a)
+    render.drawSimpleText(L.x + x * L.k, L.y + y * L.k, s, ax or AL, ay or AC)
+end
+
+local function tw(s, fk)
+    setFnt(font(fk))
+    return (render.getTextSize(s)) / L.k
+end
+
+-- shorten s with ".." until it fits maxw (design pixels); short strings skip the measuring
+local function fit(s, fk, maxw)
+    if #s * 10 <= maxw or tw(s, fk) <= maxw then return s end
+    while #s > 1 and tw(s .. "..", fk) > maxw do s = string.sub(s, 1, #s - 1) end
+    return s .. ".."
+end
+
+local inModal = false
+local HITN, RECT = 0, UM2X.rect
+-- register a clickable area; the entries are pooled (no per-frame garbage). Returns true when the pointer is over it.
+-- kind: "act" runs ACT[id], "slider" starts a drag on setting arg, "palrow" runs palette action arg, "palout"/"palbox" are palette backdrop
+local function hit(id, x, y, w, h, kind, arg)
+    local k = L.k
+    local sx, sy, sw, sh = L.x + x * k, L.y + y * k, w * k, h * k
+    local r = RECT[id]
+    if not r then r = {} RECT[id] = r end
+    r.x, r.y, r.w, r.h, r.f = sx, sy, sw, sh, UM2X.frame
+    HITN = HITN + 1
+    local e = HIT[HITN]
+    if not e then e = {} HIT[HITN] = e end
+    e.id, e.x, e.y, e.w, e.h, e.kind, e.arg, e.modal = id, sx, sy, sw, sh, kind or "act", arg, inModal
+    return pointer.x >= sx and pointer.x < sx + sw and pointer.y >= sy and pointer.y < sy + sh
+end
+
+local function button(id, x, y, w, h, label, active)
+    local over = hit(id, x, y, w, h)
+    box(x, y, w, h, over and C.hover or C.btn)
+    if active then box(x, y + h - 2, w, 2, accent) end
+    if over then box(x, y, w, 1, accent, 160) end
+    text(x + w / 2, y + h / 2, fit(label or ACT.byId[id].label, "n", w - 8), "n", C.text, AC, AC)
+end
+
+local function toggleRow(id, x, y, w, label, on)
+    local over = hit(id, x, y, w, 26)
+    if over then box(x, y, w, 26, C.head) end
+    text(x + 4, y + 13, label, "n", C.text)
+    box(x + w - 40, y + 5, 36, 16, C.btn)
+    box(x + w - (on and 20 or 38), y + 7, 16, 12, on and accent or C.dim)
+end
+
+local function slider(id, x, y, w, label, key, valueText)
+    local lim = LIMITS[key]
+    text(x + 4, y + 8, label, "n", C.text)
+    text(x + w - 4, y + 8, valueText, "n", C.dim, AR)
+    local ty = y + 26
+    hit(id, x, ty - 8, w, 20, "slider", key)
+    box(x, ty, w, 4, C.btn)
+    local f = (S[key] - lim[1]) / (lim[2] - lim[1])
+    box(x, ty, w * f, 4, accent)
+    box(x + w * f - 3, ty - 5, 6, 14, C.text)
+end
+
+local function card(x, y, w, h, title)
+    box(x, y, w, h, C.card)
+    outline(x, y, w, h, C.edge)
+    box(x + 1, y + 1, w - 2, CFG.cardHead - 1, C.head)
+    box(x + 1, y + CFG.cardHead - 1, w - 2, 1, accent, 150)
+    text(x + 10, y + CFG.cardHead / 2, title, "s", C.text)
+    return x + 10, y + CFG.cardHead + 8, w - 20, h - CFG.cardHead - 14
+end
+
+-- grid cell (col, row) spanning cs x rs cells, inside the body area
+local function cell(cols, rows, c, r, cs, rs)
+    local ax, ay = CFG.pad, CFG.barH + CFG.pad
+    local aw = CFG.w - 2 * CFG.pad
+    local ah = CFG.h - CFG.barH - 2 * CFG.pad - CFG.footH
+    local gap = CFG.cardGap
+    local cw, ch = (aw - (cols - 1) * gap) / cols, (ah - (rows - 1) * gap) / rows
+    return ax + (c - 1) * (cw + gap), ay + (r - 1) * (ch + gap), cw * (cs or 1) + gap * ((cs or 1) - 1), ch * (rs or 1) + gap * ((rs or 1) - 1)
+end
+
+local function row(x, y, w, label, value, c)
+    text(x, y + 9, label, "n", C.dim)
+    text(x + w, y + 9, fit(value, "n", w - 90), "n", c or C.text, AR)
+end
+
+local function bar(x, y, w, f, c)
+    box(x, y, w, 6, C.btn)
+    box(x, y, w * clampv(f, 0, 1), 6, c or accent)
+end
+
+--============================================================ TABS
+local function fmtTime(s)
+    s = floor(s)
+    return string.format("%d:%02d:%02d", floor(s / 3600), floor(s / 60) % 60, s % 60)
+end
+
+local function cpuColor(f) return f > 0.6 and C.bad or (f > 0.3 and C.warn or C.good) end
+
+local DRAW = {}
+
+-- Overview lines are built twice a second, not every frame (fewer strings and text calls while the menu is open)
+local OV = { t = -1 }
+local function refreshOverview()
+    local cl, cm = cpuAverage() * 1e6, cpuMax() * 1e6
+    OV.t, OV.cf = now(), cl / cm
+    OV.name, OV.map = "Name   " .. liveInfo.host, "Map   " .. liveInfo.map
+    OV.players = "Players   " .. (srv.at and srv.players or liveInfo.players) .. " / " .. liveInfo.max
+    OV.up = "Uptime   " .. fmtTime(now())
+    OV.cl = string.format("Client   %.0f us of %.0f us", cl, cm)
+    OV.sf = srv.cpuMax > 0 and srv.cpu / srv.cpuMax or 0
+    OV.srv = srv.at and string.format("Server   %.0f us of %.0f us", srv.cpu, srv.cpuMax) or "Server   waiting"
+    OV.me = "You   " .. liveInfo.me
+    OV.stream = srv.at and string.format("Stream   live, %.1fs old", now() - srv.at) or "Stream   waiting"
+    OV.saves = "Saves   " .. UM2X.saves
+    OV.auto = S.autosave and "Autosave   on" or "Autosave   off"
+end
+
+function DRAW.overview()
+    if now() - OV.t > 0.5 then refreshOverview() end
+    local x, y, w, h = cell(3, 2, 1, 1)
+    local cx, cy, cw = card(x, y, w, h, "Server")
+    text(cx, cy + 9, OV.name, "n", C.text)
+    text(cx, cy + 35, OV.map, "n", C.text)
+    text(cx, cy + 61, OV.players, "n", C.text)
+    text(cx, cy + 87, OV.up, "n", C.text)
+
+    x, y, w, h = cell(3, 2, 2, 1)
+    cx, cy, cw = card(x, y, w, h, "Chip CPU")
+    text(cx, cy + 9, OV.cl, "n", C.text)
+    bar(cx, cy + 26, cw, OV.cf, cpuColor(OV.cf))
+    text(cx, cy + 53, OV.srv, "n", C.text)
+    bar(cx, cy + 70, cw, OV.sf, cpuColor(OV.sf))
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Session")
+    text(cx, cy + 9, OV.me, "n", C.text)
+    text(cx, cy + 35, OV.stream, "n", srv.at and C.good or C.warn)
+    text(cx, cy + 61, OV.saves, "n", C.text)
+    text(cx, cy + 87, OV.auto, "n", C.text)
+
+    x, y, w, h = cell(3, 2, 1, 2, 2, 1)
+    cx, cy, cw = card(x, y, w, h, "Quick actions")
+    local bw = (cw - 10) / 2
+    button("open_settings", cx, cy, bw, 34)
+    button("save_now", cx + bw + 10, cy, bw, 34)
+    button("toast_test", cx, cy + 44, bw, 34)
+    button("close", cx + bw + 10, cy + 44, bw, 34)
+    text(cx, cy + 104, liveInfo.hint, "n", C.dim)
+
+    x, y, w, h = cell(3, 2, 3, 2)
+    cx, cy, cw = card(x, y, w, h, "Recent toasts")
+    local log = UM2X.log
+    for i = 0, 3 do
+        local m = log[#log - i]
+        if not m then break end
+        text(cx, cy + 9 + i * 22, fit(m, "n", cw), "n", i == 0 and C.text or C.dim)
+    end
+    if #log == 0 then text(cx, cy + 9, "Nothing yet.", "n", C.dim) end
+end
+
+function DRAW.settings()
+    local x, y, w, h = cell(3, 2, 1, 1)
+    local cx, cy, cw = card(x, y, w, h, "Appearance")
+    local sw = (cw - 5 * 6) / 6
+    for i = 1, #ACCENTS do
+        local a = ACCENTS[i]
+        local sx = cx + (i - 1) * (sw + 6)
+        hit(a.id, sx, cy, sw, 26)
+        box(sx, cy, sw, 26, a.col)
+        if S.accent == i then box(sx, cy + 28, sw, 2, C.text) end
+    end
+    slider("sl_alpha", cx, cy + 40, cw, "Panel opacity", "alpha", floor(S.alpha) .. "")
+    slider("sl_scale", cx, cy + 82, cw, "Window scale", "scale", floor(S.scale * 100 + 0.5) / 100 .. "")
+
+    x, y, w, h = cell(3, 2, 2, 1)
+    cx, cy, cw = card(x, y, w, h, "Behaviour")
+    toggleRow("set_toasts", cx, cy, cw, "Show toast messages", S.toasts)
+    toggleRow("set_clock24", cx, cy + 30, cw, "24 hour clock", S.clock24)
+    toggleRow("set_autosave", cx, cy + 60, cw, "Autosave after a change", S.autosave)
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Storage")
+    row(cx, cy, cw, "File", CFG.saveFile)
+    row(cx, cy + 26, cw, "Old file", D.imported and "imported" or "not imported yet", D.imported and C.good or C.warn)
+    button("save_now", cx, cy + 56, (cw - 8) / 2, 30)
+    button("import_old", cx + (cw + 8) / 2, cy + 56, (cw - 8) / 2, 30)
+
+    x, y, w, h = cell(3, 2, 1, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Profiles")
+    local pw = (cw - 4 * 10) / 5
+    button("prof_defaults", cx, cy, pw, 34)
+    text(cx, cy + 50, "Resets every setting to its default", "s", C.dim)
+    for i = 1, 4 do
+        local px = cx + i * (pw + 10)
+        text(px, cy + 9, "Profile " .. i, "n", C.text)
+        text(px + pw, cy + 9, D.profiles[i] and "saved" or "empty", "s", D.profiles[i] and C.good or C.dim, AR)
+        button("prof_save_" .. i, px, cy + 24, pw / 2 - 3, 30, "Save")
+        button("prof_load_" .. i, px + pw / 2 + 3, cy + 24, pw / 2 - 3, 30, "Load")
+    end
+end
+
+local function drawPlaceholder(tab)
+    local x, y, w, h = cell(3, 2, 1, 1, 3, 2)
+    local cx, cy, cw = card(x, y, w, h, tab[2])
+    text(cx, cy + 20, "Stage " .. tab[3], "t", accent)
+    text(cx, cy + 56, PLAN[tab[1]] or "", "n", C.text)
+    text(cx, cy + 82, "Arrives in a later stage. Its actions will appear in the palette.", "n", C.dim)
+end
+
+--============================================================ COMMAND BAR, FOOTER, PALETTE
+local tabX, tabSig = {}, nil
+
+-- tab strip positions: measured once per scale, padding shrinks to fit the bar
+local function layoutTabs()
+    local sig = L.k * 1000 + CFG.w
+    if sig == tabSig then return end
+    tabSig = sig
+    local left, avail, sum = 76, CFG.w - 76 - 150, 0
+    local widths = {}
+    for i, t in ipairs(TABS) do widths[i] = tw(t[2], "n") sum = sum + widths[i] end
+    local pad = clampv((avail - sum) / #TABS, 4, 16)
+    local x = left
+    for i = 1, #TABS do
+        tabX[i] = { x = x, w = widths[i] + pad }
+        x = x + widths[i] + pad
+    end
+end
+
+local function drawBar()
+    box(0, 0, CFG.w, CFG.barH, C.bar)
+    box(0, CFG.barH - 1, CFG.w, 1, accent)
+    text(16, CFG.barH / 2, "UM2", "t", accent)
+    layoutTabs()
+    for i, t in ipairs(TABS) do
+        local r = tabX[i]
+        local over = hit(t.id, r.x, 0, r.w, CFG.barH - 1)
+        local on = UM2X.tab == t[1]
+        if over and not on then box(r.x, 0, r.w, CFG.barH - 1, C.head) end
+        text(r.x + r.w / 2, CFG.barH / 2, t[2], "n", on and C.text or (t[3] > 1 and C.dim or C.text), AC, AC)
+        if on then box(r.x + 2, CFG.barH - 4, r.w - 4, 3, accent) end
+    end
+    text(CFG.w - 14, CFG.barH / 2, liveInfo.clockLine, "n", C.text, AR)
+end
+
+local function drawFooter()
+    local y = CFG.h - CFG.footH
+    box(0, y, CFG.w, 1, C.edge)
+    text(14, y + CFG.footH / 2 + 1, liveInfo.keys, "s", C.dim)
+end
+
+-- words must all appear in "label tab" (contains-match)
+local function filterActions()
+    local words = {}
+    for wd in string.gmatch(string.lower(P.q), "%S+") do words[#words + 1] = wd end
+    local res = P.res
+    for i = #res, 1, -1 do res[i] = nil end
+    for _, a in ipairs(ACT.list) do
+        local okAll = true
+        for _, wd in ipairs(words) do
+            if not string.find(a.key, wd, 1, true) then okAll = false break end
+        end
+        if okAll then res[#res + 1] = a end
+    end
+    P.sel = clampv(P.sel, 1, max(1, #res))
+end
+
+local function runPalette(a)
+    setPalette(false)
+    if a then a.fn() end
+end
+
+local PAL_IDS = {}
+for i = 1, 20 do PAL_IDS[i] = "pal_row_" .. i end
+
+local function drawPalette()
+    filterActions()
+    local rows = min(CFG.palRows, max(1, #P.res))
+    local pw, ph = 560, 56 + rows * 30
+    local px, py = (CFG.w - pw) / 2, 90   -- fixed top edge: rows stay where they are while typing
+    inModal = true
+    -- a full-window catcher so clicks outside the box close the palette
+    hit("pal_outside", -L.x / L.k, -L.y / L.k, L.sw / L.k, L.sh / L.k, "palout")
+    hit("pal_box", px, py, pw, ph, "palbox")
+    box(px - 1, py - 1, pw + 2, ph + 2, accent)
+    box(px, py, pw, ph, C.panel)
+    text(px + 14, py + 22, ">", "b", accent)
+    text(px + 32, py + 22, P.q == "" and "type to search actions" or P.q .. "_", "b", P.q == "" and C.dim or C.text)
+    box(px, py + 44, pw, 1, C.edge)
+    local first = clampv(P.sel - rows + 1, 1, max(1, #P.res - rows + 1))
+    for i = 0, rows - 1 do
+        local a = P.res[first + i]
+        if not a then break end
+        local ry = py + 48 + i * 30
+        local idx = first + i
+        local over = hit(PAL_IDS[i + 1], px, ry, pw, 30, "palrow", a)
+        if over then P.sel = idx end
+        if idx == P.sel then box(px, ry, pw, 30, C.hover) box(px, ry, 3, 30, accent) end
+        text(px + 16, ry + 15, fit(a.label, "n", pw - 160), "n", C.text)
+        text(px + pw - 14, ry + 15, a.tab, "s", C.dim, AR)
+    end
+    if #P.res == 0 then text(px + 16, py + 63, "No matching action", "n", C.dim) end
+    inModal = false
+end
+
+local function drawToasts()
+    local y = L.sh - 24
+    local t0 = now()
+    for i = #toasts, 1, -1 do
+        local t = toasts[i]
+        local age = t0 - t.t
+        if age > CFG.toastTime then
+            table.remove(toasts, i)
+        else
+            local a = clampv((CFG.toastTime - age) / 0.5, 0, 1) * 255
+            if not t.s then t.s = fit(t.msg, "n", 420) t.wd = tw(t.s, "n") + 28 end   -- measured once per toast
+            local s = t.s
+            local w = t.wd * L.k
+            local h = 30 * L.k
+            local x = L.sw - w - 24
+            y = y - h - 6
+            render.setRGBA(C.bar[1], C.bar[2], C.bar[3], a * 0.95)
+            render.drawRect(floor(x), floor(y), floor(w), floor(h))
+            render.setRGBA(accent[1], accent[2], accent[3], a)
+            render.drawRect(floor(x), floor(y), 3, floor(h))
+            render.setFont(font("n"))
+            render.setRGBA(C.text[1], C.text[2], C.text[3], a)
+            render.drawSimpleText(x + 14 * L.k, y + h / 2, s, AL, AC)
+        end
+    end
+end
+
+--============================================================ ACTION REGISTRATION (every button)
+for _, t in ipairs(TABS) do
+    ACT.add(t.id, "Go to " .. t[2], t[2], function() setTab(t[1]) end)
+end
+ACT.add("open_settings", "Open Settings", "Menu", function() setTab("settings") end)
+ACT.add("close", "Close menu", "Menu", function() setOpen(false) end)
+ACT.add("save_now", "Save settings now", "Settings", function()
+    if persist() then toast("Saved " .. CFG.saveFile) else toast("Nothing new to save") end
+end)
+ACT.add("toast_test", "Show a test toast", "Menu", function() toast("Test toast #" .. (#UM2X.log + 1)) end)
+ACT.add("import_old", "Import from ultimate_menu.json", "Settings", function()
+    if not importOld(true) then toast("No " .. CFG.importFile .. " to import") end
+    changed()
+end)
+local function toggle(id, label, key)
+    ACT.add(id, label, "Settings", function()
+        S[key] = not S[key]
+        toast(label .. ": " .. (S[key] and "on" or "off"))
+        if key == "clock24" then refreshInfo() end
+        changed()
+    end)
+end
+toggle("set_toasts", "Toast messages", "toasts")
+toggle("set_clock24", "24 hour clock", "clock24")
+ACT.add("set_autosave", "Autosave", "Settings", function()
+    S.autosave = not S.autosave
+    toast("Autosave: " .. (S.autosave and "on" or "off"))
+    if S.autosave then savePending = false changed() end
+end)
+for i, a in ipairs(ACCENTS) do
+    ACT.add(a.id, "Accent colour: " .. a[1], "Settings", function() S.accent = i applyAccent() changed() end)
+end
+local function nudge(key, d)
+    S[key] = clampv(S[key] + d, LIMITS[key][1], LIMITS[key][2])
+    changed()
+end
+ACT.add("alpha_up", "Panel opacity up", "Settings", function() nudge("alpha", 20) end)
+ACT.add("alpha_down", "Panel opacity down", "Settings", function() nudge("alpha", -20) end)
+ACT.add("scale_up", "Window scale up", "Settings", function() nudge("scale", 0.05) end)
+ACT.add("scale_down", "Window scale down", "Settings", function() nudge("scale", -0.05) end)
+ACT.add("prof_defaults", "Load Defaults", "Settings", function()
+    adoptSettings(S_DEF)
+    toast("Defaults loaded")
+    changed()
+end)
+for i = 1, 4 do
+    ACT.add("prof_save_" .. i, "Save profile " .. i, "Settings", function()
+        local c = {}
+        for k in pairs(S_DEF) do c[k] = S[k] end
+        D.profiles[i] = c
+        toast("Profile " .. i .. " saved")
+        changed()
+    end)
+    ACT.add("prof_load_" .. i, "Load profile " .. i, "Settings", function()
+        if not D.profiles[i] then toast("Profile " .. i .. " is empty") return end
+        adoptSettings(D.profiles[i])
+        toast("Profile " .. i .. " loaded")
+        changed()
+    end)
+end
+
+--============================================================ INPUT
+local TYPED = { [KEY.SPACE] = " " }
+for i = 0, 25 do
+    local ch = string.char(97 + i)
+    TYPED[KEY[string.upper(ch)]] = ch
+end
+for i = 0, 9 do
+    local k = KEY[tostring(i)] or KEY[i]
+    if k then TYPED[k] = tostring(i) end
+end
+local K_MENU, K_PAL = KEY[CFG.menuKey] or KEY.INSERT, KEY[CFG.paletteKey] or KEY.TAB
+
+local function activate(h)
+    local kind = h.kind
+    if kind == "act" then ACT.run(h.id)
+    elseif kind == "slider" then drag = { id = h.id, key = h.arg }
+    elseif kind == "palrow" then runPalette(h.arg)
+    elseif kind == "palout" then setPalette(false) end
+end
+
+-- topmost clickable under the cursor; while the palette is open only its own areas count
+local function click()
+    local mx, my = input.getCursorPos()
+    if not mx then return end
+    for i = HITN, 1, -1 do
+        local h = HIT[i]
+        if (h.modal or not UM2X.palette) and mx >= h.x and mx < h.x + h.w and my >= h.y and my < h.y + h.h then
+            activate(h)
+            return
+        end
+    end
+end
+
+local function paletteKey(k)
+    if k == KEY.ESCAPE or k == K_PAL then return setPalette(false) end
+    if k == KEY.ENTER then return runPalette(P.res[P.sel]) end
+    if k == KEY.UP then P.sel = max(1, P.sel - 1) return end
+    if k == KEY.DOWN then P.sel = min(max(1, #P.res), P.sel + 1) return end
+    if k == KEY.BACKSPACE then P.q = string.sub(P.q, 1, #P.q - 1) P.sel = 1 return end
+    local ch = TYPED[k]
+    if ch and #P.q < 40 then P.q = P.q .. ch P.sel = 1 end
+end
+
+hook.add("inputpressed", "um2_input", function(k)
+    if me:isTyping() then return end   -- never fight the chat box
+    if k == K_MENU then return setOpen(not UM2X.open) end
+    if not UM2X.open then return end
+    if k == MOUSE.LEFT then return click() end
+    if UM2X.palette then return paletteKey(k) end
+    if k == K_PAL then return setPalette(true) end
+    if k == KEY.ESCAPE then return setOpen(false) end
+end)
+
+net.receive("um2_srv", function()
+    srv.players, srv.cpu, srv.cpuMax = net.readUInt(8), net.readFloat(), net.readFloat()
+    srv.at = now()
+end)
+net.receive("um2_toast", function() toast(net.readString()) end)
+net.receive("um2_cmd", function()
+    local words = net.readString()
+    if words == "" then return setOpen(not UM2X.open) end   -- plain "/um2" toggles
+    setOpen(true)
+    setPalette(true)
+    P.q = words
+end)
+
+--============================================================ DRAW HOOK
+local function dragUpdate()
+    if not drag then return end
+    if not input.isMouseDown(MOUSE.LEFT) then drag = nil return end
+    local lim = LIMITS[drag.key]
+    local r = RECT[drag.id]
+    if not r then drag = nil return end
+    local f = clampv((pointer.x - r.x) / r.w, 0, 1)
+    local v = lim[1] + f * (lim[2] - lim[1])
+    if drag.key == "alpha" then v = floor(v + 0.5) else v = floor(v * 100 + 0.5) / 100 end
+    if v ~= S[drag.key] then S[drag.key] = v changed() end
+end
+
+hook.add("drawhud", "um2_draw", function()
+    if not UM2X.open and #toasts == 0 then return end   -- idle cost: this check only
+    relayout()
+    cur.r, cur.font = -1, nil   -- the engine may have changed colour/font since last frame
+    if UM2X.open then
+        HITN = 0
+        UM2X.frame = UM2X.frame + 1
+        local mx, my = input.getCursorPos()
+        pointer.x, pointer.y = mx or -1, my or -1
+        dragUpdate()
+        box(0, 0, CFG.w, CFG.h, C.panel, S.alpha)
+        outline(0, 0, CFG.w, CFG.h, C.edge)
+        box(0, 0, CFG.w, 1, accent)
+        local wr = RECT.window or {}
+        RECT.window = wr
+        wr.x, wr.y, wr.w, wr.h, wr.f = L.x, L.y, L.w, L.h, UM2X.frame
+        drawBar()
+        if UM2X.palette then
+            drawPalette()   -- the palette is modal: the body behind it is not drawn at all
+        else
+            local key = UM2X.tab
+            if DRAW[key] then DRAW[key]() else
+                for _, t in ipairs(TABS) do if t[1] == key then drawPlaceholder(t) end end
+            end
+            drawFooter()
+        end
+        for id, r in pairs(RECT) do if r.f ~= UM2X.frame then RECT[id] = nil end end   -- only last frame's areas stay
+    end
+    drawToasts()
+end)
+
+hook.add("removed", "um2_cleanup", function()
+    pcall(input.enableCursor, false)
+    pcall(input.lockControls, false)
+    persist()
+end)
+
+loadSaved()
+importOld(false)

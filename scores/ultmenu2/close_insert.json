@@ -1,0 +1,30 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 3.0,
+   "key": "INSERT"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.open == false",
+   "CG.UM2X.cursor == false",
+   "CG.UM2X.rect.window == nil",
+   "G.UM2X.streaming == false",
+   "G.UM2X.sent == 2"
+  ]
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "duration": 2.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu.json": {
+   "s": {
+    "glassAlpha": 150
+   },
+   "maps": {
+    "gm_x": [
+     {
+      "n": "A",
+      "x": 1,
+      "y": 2,
+      "z": 3
+     }
+    ]
+   }
+  }
+ },
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.alpha == 150",
+   "CG.UM2X.D.imported == true",
+   "CG.UM2X.D.maps.gm_x[1].n == 'A'",
+   "files['ultimate_menu2.json']:find('\"imported\":true', 1, true) ~= nil",
+   "table.concat(CG.UM2X.log, '|'):find('Imported', 1, true) ~= nil"
+  ]
+ }
+}

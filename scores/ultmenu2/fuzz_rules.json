@@ -1,0 +1,6 @@
+{
+ "asserts": [
+  "(function() for id, r in pairs(CG.UM2X.rect) do if r.x < -0.5 or r.y < -0.5 or r.x + r.w > 1920.5 or r.y + r.h > 1080.5 then return false end end return true end)()",
+  "#CG.UM2X.log <= 20"
+ ]
+}

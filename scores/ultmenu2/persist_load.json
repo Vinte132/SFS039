@@ -1,0 +1,47 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "accent": 4,
+    "alpha": 150,
+    "clock24": false,
+    "bogus": 1,
+    "scale": 99
+   },
+   "profiles": [
+    {
+     "accent": 2
+    }
+   ],
+   "maps": {},
+   "imported": true
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.accent == 4",
+   "CG.UM2X.S.alpha == 150",
+   "CG.UM2X.S.clock24 == false",
+   "CG.UM2X.S.scale == 1.25",
+   "CG.UM2X.S.bogus == nil",
+   "CG.UM2X.D.profiles[1].accent == 2",
+   "CG.UM2X.D.imported == true"
+  ]
+ }
+}

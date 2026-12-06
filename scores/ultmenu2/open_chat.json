@@ -1,0 +1,24 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "/um2"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.open == true",
+   "CG.UM2X.cursor == true",
+   "G.UM2X.streaming == true"
+  ]
+ }
+}

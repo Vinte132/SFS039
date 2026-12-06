@@ -1,0 +1,43 @@
+{
+ "duration": 2.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "key": "TAB"
+  },
+  {
+   "t": 1.3,
+   "key": "Z"
+  },
+  {
+   "t": 1.36,
+   "key": "Z"
+  },
+  {
+   "t": 1.42,
+   "key": "Z"
+  },
+  {
+   "t": 1.48,
+   "key": "Z"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#CG.UM2X.pal.res == 0",
+   "CG.UM2X.pal.q == 'zzzz'"
+  ]
+ }
+}

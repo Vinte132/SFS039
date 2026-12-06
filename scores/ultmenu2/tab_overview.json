@@ -1,0 +1,39 @@
+{
+ "duration": 2.2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": {
+  "times": [
+   2.1
+  ]
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.tab == 'overview'"
+  ]
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    484,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ]
+}

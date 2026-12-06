@@ -1,0 +1,62 @@
+{
+ "duration": 4.0,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1169,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    395,
+    354
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.55,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    571,
+    354
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "key": "MOUSE1",
+   "down": false
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.alpha > 150 and CG.UM2X.S.alpha < 185",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"alpha\":', 1, true)"
+  ]
+ }
+}

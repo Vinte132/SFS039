@@ -1,0 +1,142 @@
+{
+ "duration": 4.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1169,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    419,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    674,
+    634
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.85,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    480,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.2,
+   "cursor": [
+    904,
+    634
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.25,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    540,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.45,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.6,
+   "cursor": [
+    1133,
+    634
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.8,
+   "cursor": [
+    601,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.85,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.0,
+   "cursor": [
+    1362,
+    634
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.D.profiles[4].accent == 4",
+   "CG.UM2X.D.profiles[1].accent == 1",
+   "CG.UM2X.D.profiles[2].accent == 2",
+   "CG.UM2X.D.profiles[3].accent == 3"
+  ]
+ }
+}

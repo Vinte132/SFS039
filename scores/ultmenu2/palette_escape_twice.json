@@ -1,0 +1,36 @@
+{
+ "duration": 3,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "key": "TAB"
+  },
+  {
+   "t": 1.5,
+   "key": "ESCAPE"
+  },
+  {
+   "t": 2.0,
+   "key": "ESCAPE"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.palette == false",
+   "CG.UM2X.open == false",
+   "CG.UM2X.cursor == false"
+  ]
+ }
+}

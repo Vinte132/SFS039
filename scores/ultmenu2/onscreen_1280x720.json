@@ -1,0 +1,169 @@
+{
+ "duration": 5.499999999999998,
+ "players": 2,
+ "resolution": [
+  1280,
+  720
+ ],
+ "capture": {
+  "times": [
+   5.199999999999998
+  ]
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "lua": "UM2X.tab='overview' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 1.15,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 1.3,
+   "lua": "UM2X.tab='players' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 1.45,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 1.6,
+   "lua": "UM2X.tab='server' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 1.75,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 1.9000000000000001,
+   "lua": "UM2X.tab='chips' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 2.0500000000000003,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 2.2,
+   "lua": "UM2X.tab='npcs' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 2.35,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 2.5,
+   "lua": "UM2X.tab='inspect' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 2.65,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 2.8,
+   "lua": "UM2X.tab='perms' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 2.9499999999999997,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 3.0999999999999996,
+   "lua": "UM2X.tab='camera' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 3.2499999999999996,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 3.3999999999999995,
+   "lua": "UM2X.tab='travel' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 3.5499999999999994,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 3.6999999999999993,
+   "lua": "UM2X.tab='build' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 3.849999999999999,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 3.999999999999999,
+   "lua": "UM2X.tab='walls' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 4.1499999999999995,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 4.299999999999999,
+   "lua": "UM2X.tab='antiz' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 4.449999999999999,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 4.599999999999999,
+   "lua": "UM2X.tab='settings' return 1",
+   "realm": "client"
+  },
+  {
+   "t": 4.749999999999999,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  },
+  {
+   "t": 4.899999999999999,
+   "key": "TAB"
+  },
+  {
+   "t": 5.049999999999999,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "client"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.bad == 0",
+   "CG.UM2X.seen > 150",
+   "CG.UM2X.rect.window.w > 0",
+   "CG.UM2X.rect.window.x >= 0 and CG.UM2X.rect.window.y >= 0",
+   "math.abs(CG.UM2X.rect.window.w - 1180*1280/1920) < 2"
+  ]
+ }
+}

@@ -1,0 +1,76 @@
+{
+ "duration": 4.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1169,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    601,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    960,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    960,
+    299
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.45,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.accent == 4",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"accent\":4', 1, true)",
+   "CG.UM2X.saves == 1"
+  ]
+ }
+}

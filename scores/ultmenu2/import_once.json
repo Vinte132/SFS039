@@ -1,0 +1,42 @@
+{
+ "duration": 2.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu.json": {
+   "s": {
+    "glassAlpha": 150
+   },
+   "maps": {
+    "gm_x": [
+     {
+      "n": "A",
+      "x": 1,
+      "y": 2,
+      "z": 3
+     }
+    ]
+   }
+  },
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "alpha": 200
+   },
+   "imported": true
+  }
+ },
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.alpha == 200",
+   "CG.UM2X.D.maps.gm_x == nil"
+  ]
+ }
+}

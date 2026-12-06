@@ -1,0 +1,99 @@
+# Runs one sfsim optimizer search split across up to 20 free GitHub machines at once.
+# Start it by hand: Actions tab -> "sim farm" -> Run workflow.
+name: sim farm
+
+on:
+  workflow_dispatch:
+    inputs:
+      chip:
+        description: "Chip file (repo path)"
+        default: "chips/_selftest/spin.txt"
+      scenario:
+        description: "Scenario JSON (repo path)"
+        default: "scores/ci/spin_target.json"
+      param:
+        description: "CFG key to search"
+        default: "speed"
+      lo:
+        description: "Search range start"
+        default: "0"
+      hi:
+        description: "Search range end"
+        default: "400"
+      step:
+        description: "Step size"
+        default: "0.001"
+      shards:
+        description: "Machines to use (max 20 on the Free plan)"
+        default: "20"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.m.outputs.shards }}
+    steps:
+      - id: m
+        run: |
+          n=${{ inputs.shards }}
+          [ "$n" -gt 20 ] && n=20
+          echo "shards=$(python3 -c "import json;print(json.dumps(list(range($n))))")" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sfsim
+          key: sfsim-luajit-${{ runner.os }}-${{ hashFiles('sfsim-iterate/scripts/sfsim.py') }}
+      - name: Build LuaJIT (cached after the first run)
+        run: python3 sfsim-iterate/scripts/sfsim.py lua
+      - name: Search this machine's slice
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          read SLO SHI <<< "$(python3 -c "
+          lo,hi,step,k,n=${{ inputs.lo }},${{ inputs.hi }},${{ inputs.step }},$SHARD,min($SHARDS,20)
+          w=(hi-lo)/n; a=lo+k*w; b=a+w-(step if k<n-1 else 0)
+          print(round(a,6), round(b,6))")"
+          echo "shard $SHARD searches ${{ inputs.param }}=$SLO:$SHI step ${{ inputs.step }} on $(nproc) cores"
+          start=$(date +%s.%N)
+          python3 sfsim-iterate/scripts/sfsim.py opt "${{ inputs.chip }}" \
+            -s "${{ inputs.scenario }}" \
+            --param "${{ inputs.param }}=$SLO:$SHI:${{ inputs.step }}" \
+            --budget 1000000 -j "$(nproc)" --top 5 --no-story --no-frames \
+            -o "out/shard_$SHARD" | tee "out_shard.log"
+          end=$(date +%s.%N)
+          python3 -c "import json;r=json.load(open('out/shard_$SHARD/results.json'));json.dump({'shard':$SHARD,'runs':len(r),'secs':$end-$start,'cores':$(nproc)},open('out/shard_$SHARD/meta.json','w'))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shard-${{ matrix.shard }}
+          path: out/shard_${{ matrix.shard }}/*.json
+          retention-days: 7
+
+  merge:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: shards
+      - name: Pick the best result
+        run: python3 .github/scripts/merge_shards.py shards >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: best
+          path: best.json

@@ -6,7 +6,7 @@ SF=sfsim-iterate/scripts/sfsim.py
 scores/ultmenu2/make_test_fs.sh
 run_one() {
     s="$1"; n=$(basename "$s" .json)
-    case "$n" in settings_*|profile_*) chip=chips/ultmenu2/test_fs.txt ;; *) chip=chips/ultmenu2/main.txt ;; esac
+    case "$n" in denyfs_*) chip=chips/ultmenu2/test_fs_deny.txt ;; settings_*|profile_*) chip=chips/ultmenu2/test_fs.txt ;; *) chip=chips/ultmenu2/main.txt ;; esac
     out=$(mktemp -d)
     if python3 sfsim-iterate/scripts/sfsim.py run "$chip" -s "$s" --no-story --no-frames -o "$out" > "$out/log.txt" 2>&1; then
         echo "PASS $n"

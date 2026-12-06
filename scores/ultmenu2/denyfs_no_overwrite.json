@@ -1,0 +1,55 @@
+{
+ "duration": 5.0,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1169,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    960,
+    329
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.clock24 == false",
+   "CG.FAKEFS['ultimate_menu2.json'] == CG.FAKEFS_ORIG",
+   "CG.UM2X.saves == 0",
+   "table.concat(CG.UM2X.log,'|'):find('Saving is off', 1, true) ~= nil"
+  ]
+ },
+ "permissions": {
+  "file.read": false,
+  "file.write": false
+ }
+}

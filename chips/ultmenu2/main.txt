@@ -140,7 +140,7 @@ local CFG = {
     },
 }
 
-UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0 }
+UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0, made = setmetatable({}, { __mode = "k" }) }
 
 local ACCENTS = {
     { "Cyan", 0, 200, 220 }, { "Amber", 255, 176, 0 }, { "Lime", 140, 220, 60 },
@@ -187,7 +187,7 @@ if SERVER then
             net.writeUInt(ownerOf(c.e), 16)
             net.writeFloat(c.cpu)
         end
-        net.send(owner())
+        net.send(owner(), true)
     end
 
     -- props per owner: counted in slices over several timer ticks, skipped above the cap
@@ -285,6 +285,10 @@ if SERVER then
         VIEW.holo = nil
     end
 
+    -- vectors from the client are checked before use: no NaN, nothing huge
+    local function finite(v) return type(v) == "number" and v == v and math.abs(v) < 1e6 end
+    local function sane(v) return v ~= nil and finite(v.x) and finite(v.y) and finite(v.z) end
+
     -- setPVSPoint when the build has it; otherwise a see-through hologram becomes the owner's view entity
     local function setPVS(p)
         local me = owner()
@@ -326,9 +330,11 @@ if SERVER then
     end)
     net.receive("um2_pvs", function(_, ply)
         if ply ~= owner() then return end
+        local p = net.readVector()
+        if not sane(p) then return end
         VIEW.on = true
         UM2X.pvsN = (UM2X.pvsN or 0) + 1
-        setPVS(net.readVector())
+        setPVS(p)
     end)
     net.receive("um2_sky", function(_, ply)
         if ply ~= owner() then return end
@@ -363,6 +369,7 @@ if SERVER then
         if not prop.canSpawn() then return fail("Teleport: prop limit or cooldown") end
         local ok, seat = pcall(prop.createSeat, me:getPos(), Angle(), CFG.tpSeat, true)
         if not ok or not isValid(seat) then return fail("Teleport failed: no seat") end
+        UM2X.made[seat] = true
         TP.busy, TP.id = true, TP.id + 1
         UM2X.tps = UM2X.tps + 1
         if not noHist then pushHist(me:getPos()) end
@@ -397,8 +404,8 @@ if SERVER then
     end
     -- the floor under a point, searched from far above; the point itself when nothing is below
     local function floorUnder(p)
-        local tr = trace.line(p + Vector(0, 0, 16), p - Vector(0, 0, 32768), owner())
-        return (tr and tr.Hit) and tr.HitPos or p
+        local ok, tr = pcall(trace.line, p + Vector(0, 0, 16), p - Vector(0, 0, 32768), owner())
+        return (ok and tr and tr.Hit) and tr.HitPos or p
     end
 
     -- ===== drop pod: holo pod falls in, rocks fly, a light flashes, the owner is seated out at the landing
@@ -617,6 +624,7 @@ if SERVER then
     net.receive("um2_tpos", function(_, ply)
         if ply ~= owner() then return end
         local p, pod, silent = net.readVector(), net.readBool(), net.readBool()
+        if not sane(p) then return sendToast("Teleport refused: bad position") end
         local g = floorUnder(p)
         if pod then podTP(function() return g end, false, silent) else seatJump(g + CFG.tpOffset) end
     end)
@@ -647,12 +655,14 @@ if SERVER then
         pcall(prop.setPropClean, false)
         pcall(prop.setPropUndo, CFG.buildKeep)
     end
-    local function finite(v) return type(v) == "number" and v == v and math.abs(v) < 1e6 end
-    local function sane(v) return finite(v.x) and finite(v.y) and finite(v.z) end
-
-    -- players and this chip are never touched; own-only means getOwner() must be the owner
+    -- only prop_physics and entities this chip made are ever touched (never NPCs, players, vehicles, the world, other chips);
+    -- own-only is an extra filter on top: getOwner() must be the owner
     local function allowed(e)
         if not isValid(e) or e == chip() or e:isPlayer() then return false end
+        if not UM2X.made[e] then
+            local okc, cls = pcall(e.getClass, e)
+            if not okc or cls ~= "prop_physics" then return false end
+        end
         if not BLD.own then return true end
         local ok, o = pcall(e.getOwner, e)
         return ok and o == owner()
@@ -957,14 +967,14 @@ if SERVER then
         zone = false, ring = true, zslug = true, radius = A.radius, wallW = A.wallW, wallH = A.wallH, silent = A.silent,
         pool = {}, byEnt = {}, mine = {}, nSmall = 0, nMain = 0, busy = 0, marked = {}, zhit = {}, volleys = {},
         walls = {}, stns = {}, kills = 0, target = nil, on = false, denied = 0, snds = 0, fired = 0, splits = 0, cfgN = 0, pushes = 0,
-        nextRod = 0, nextZone = 0, nextWall = 0, armAt = 0, fillAt = 0, ringH = nil }
+        nextRod = 0, nextZone = 0, nextWall = 0, armAt = 0, fillAt = 0, ringH = nil, hs = { t = -1, list = {} } }
     UM2X.az = AZ
     local CUBE, CYL, SPH = "models/holograms/cube.mdl", "models/holograms/hq_cylinder.mdl", "models/holograms/hq_sphere.mdl"
     local WHITE = "models/debug/debugwhite"
 
     local arm, setSilent   -- defined further down
     local function try(o, m, ...) return pcall(o[m], o, ...) end
-    local function finiteV(v) return v.x == v.x and v.y == v.y and v.z == v.z and math.abs(v.x) < 1e6 and math.abs(v.y) < 1e6 and math.abs(v.z) < 1e6 end
+    local finiteV = sane
     local function num(v, lo, hi, def)
         if v ~= v then return def end
         return math.clamp(v, lo, hi)
@@ -1029,16 +1039,26 @@ if SERVER then
         setAlpha(sl.glow, 0)
         if isValid(sl.tip) then sl.tip:setColor(Color(255, 150, 60, 0)) end
     end
+    -- a rod's child holograms are removed with it (isValid-guarded), so their count is freed at once
+    local function dropRodHolos(sl)
+        if isValid(sl.glow) then pcall(sl.glow.remove, sl.glow) end
+        if isValid(sl.tip) then pcall(sl.tip.remove, sl.tip) end
+        sl.glow, sl.tip = nil, nil
+    end
     local function purgePool()
         for i = #AZ.pool, 1, -1 do
             local sl = AZ.pool[i]
             if not isValid(sl.e) then
+                dropRodHolos(sl)
                 if sl.busy then AZ.busy = AZ.busy - 1 end
                 if sl.kind == "main" then AZ.nMain = AZ.nMain - 1 else AZ.nSmall = AZ.nSmall - 1 end
                 AZ.byEnt[sl.e] = nil
+                AZ.mine[sl.e] = nil
                 table.remove(AZ.pool, i)
             end
         end
+        for e in pairs(AZ.zhit) do if not isValid(e) then AZ.zhit[e] = nil end end   -- gone NPCs and rods leave no entries behind
+        for e in pairs(AZ.mine) do if not isValid(e) then AZ.mine[e] = nil end end
     end
     -- one prop per call, only when the spawn limit allows; small rods first, the two main rods only with the turret on
     local function spawnSlug()
@@ -1207,6 +1227,18 @@ if SERVER then
         end
     end
 
+    -- one hostile scan shared by the zone and the walls, at most every 0.3 s; the consumers filter the list by position
+    local function hostileScan(t, me)
+        local hs = AZ.hs
+        if t - hs.t < 0.3 then return hs.list end
+        hs.t = t
+        local c = me:getPos()
+        local r = AZ.zone and AZ.radius or 0
+        for _, w in ipairs(AZ.walls) do r = math.max(r, c:getDistance(w.pos) + w.w / 2 + 80) end
+        hs.list = r > 0 and find.inSphere(c, math.min(r, 4000), hostile) or {}
+        return hs.list
+    end
+
     ---------------------------------------------------------------- repel zone
     local function zoneStep(t, me, alive)
         if not AZ.zone then
@@ -1234,8 +1266,10 @@ if SERVER then
             end
         end
         if not alive or t < AZ.nextZone then return end
-        AZ.nextZone = t + 0.15
-        for _, e in ipairs(find.inSphere(c, AZ.radius, hostile)) do
+        if AZ.zslug and not AZ.pool[1] then return end   -- the first slug is still being made: push and shoot together
+        AZ.nextZone = t + 0.3
+        for _, e in ipairs(hostileScan(t, me)) do
+            if not isValid(e) or c:getDistance(e:getPos()) > AZ.radius then goto next end
             local d = e:getPos() - c
             d.z = 0
             d = d:getLength() < 1 and me:getForward() or d:getNormalized()
@@ -1243,6 +1277,7 @@ if SERVER then
             if AZ.zslug and t >= (AZ.zhit[e] or 0) and fire(c + Vector(0, 0, 40) + d * 34, e:obbCenterW(), e, t, "small", AZ.speed) then
                 AZ.zhit[e] = t + A.slugGap
             end
+            ::next::
         end
     end
 
@@ -1322,13 +1357,16 @@ if SERVER then
         end
     end
     -- hostile NPCs inside the box are pushed out along the wall normal
-    local function wallPush(t)
+    local function wallPush(t, me)
+        local list = hostileScan(t, me)
+        if not list[1] then return end   -- the last scan found nothing hostile: nothing to push
         for _, w in ipairs(AZ.walls) do
             local hw, depth = w.w / 2 + 40, A.wallT / 2 + 40
-            for _, e in ipairs(find.inBox(w.pos - Vector(hw, hw, 0), w.pos + Vector(hw, hw, w.ht + 40), hostile)) do
-                local d = e:getPos() - w.pos
-                local fd, rd = d:dot(w.f), d:dot(w.r)
-                if math.abs(fd) <= depth and math.abs(rd) <= hw then
+            for _, e in ipairs(list) do
+                local d = isValid(e) and (e:getPos() - w.pos)
+                local fd, rd = 0, 0
+                if d then fd, rd = d:dot(w.f), d:dot(w.r) end
+                if d and d.z >= 0 and d.z <= w.ht + 40 and math.abs(fd) <= depth and math.abs(rd) <= hw then
                     if pushed(e, w.f * ((fd >= 0 and 1 or -1) * A.wallPush) + Vector(0, 0, 80)) then AZ.pushes = AZ.pushes + 1 end
                     w.flashT, w.nextP = t + 0.15, 0
                     if t >= (w.nextFx or 0) then
@@ -1420,6 +1458,7 @@ if SERVER then
                 if ok and isValid(e) then
                     st.ents[#st.ents + 1] = e
                     AZ.mine[e] = true
+                    UM2X.made[e] = true
                     try(e, "setUnbreakable", true)
                 else
                     sendToast("Heal station: could not spawn " .. c[1])
@@ -1527,7 +1566,7 @@ if SERVER then
         if AZ.zone then zoneStep(t, me, alive) end   -- the ring follows every tick, the push has its own gate
         if AZ.walls[1] then
             wallVisual(t)
-            if t >= AZ.nextWall then AZ.nextWall = t + 0.1 wallPush(t) end
+            if t >= AZ.nextWall then AZ.nextWall = t + 0.3 wallPush(t, me) end
         end
         if AZ.stns[1] then stationStep(t) end
         if t >= AZ.fillAt then
@@ -1613,6 +1652,7 @@ if SERVER then
         AZ.cleaned = 0
         for _, sl in ipairs(AZ.pool) do
             if isValid(sl.e) then pcall(sl.e.remove, sl.e) AZ.cleaned = AZ.cleaned + 1 end
+            dropRodHolos(sl)
         end
         for _, st in ipairs(AZ.stns) do
             AZ.cleaned = AZ.cleaned + #st.ents
@@ -1721,17 +1761,34 @@ applyAccent()
 
 --============================================================ FILES
 local FS = {}
+-- returns the text (nil when empty or missing) and whether the read itself worked (a denied or failing read is not "missing")
 function FS.read(path)
     local ok, raw = pcall(file.read, path)
-    if ok and type(raw) == "string" and raw ~= "" then return raw end
+    if ok and type(raw) == "string" and raw ~= "" then return raw, true end
+    return nil, ok
 end
 function FS.write(path, data)
     return (pcall(file.write, path, data))
 end
 
 local saveSig, savePending = nil, false
+FS.loaded = false   -- set once the saved file was read or confirmed missing; until then nothing is written (a failed read must not wipe it)
+FS.warned = false
+
+local toast   -- defined with the toast code below
+
+-- tell the owner once when the file permissions are missing, so they know saving is off
+function FS.warn()
+    if FS.warned then return end
+    local okR, r = pcall(hasPermission, "file.read")
+    local okW, w = pcall(hasPermission, "file.write")
+    if (okR and r) and (okW and w) then return end
+    FS.warned = true
+    toast("Saving is off: file read/write permission missing")
+end
 
 local function persist()
+    if not FS.loaded then FS.warn() return false end
     local delta = {}   -- only settings that differ from the defaults are written (short file, cheap encode)
     for k, def in pairs(S_DEF) do
         if S[k] ~= def then delta[k] = S[k] end
@@ -1743,6 +1800,7 @@ local function persist()
         UM2X.saves = UM2X.saves + 1
         return true
     end
+    FS.warn()
     return false
 end
 
@@ -1772,11 +1830,14 @@ local function adoptSettings(src)
     WIN.apply()
 end
 
-local toast   -- defined with the toast code below
-
 local function loadSaved()
-    local raw = FS.read(CFG.saveFile)
-    if not raw then return end
+    local raw, readOk = FS.read(CFG.saveFile)
+    if not raw then
+        FS.loaded = readOk   -- missing file: fine to create it; failed read: stay off
+        if not readOk then FS.warn() end
+        return
+    end
+    FS.loaded = true   -- the file was read; a corrupt one is replaced by the next save
     local ok, data = pcall(json.decode, raw)
     if not ok or type(data) ~= "table" then return end
     if type(data.s) == "table" then adoptSettings(data.s) end
@@ -2217,7 +2278,7 @@ sync = function()
     local V = WIN.vis
     local map = CAM.mode == "map"
     timerSet("pl", V.players or V.server or V.camera or S.radar or S.espPlayers or map, 1, scanPlayersAndServer)
-    timerSet("npc", V.npcs or S.radar or S.espNPCs or map, 0.5, scanNPCs)
+    timerSet("npc", V.npcs or S.radar or S.espNPCs or map, 1, scanNPCs)
     timerSet("aim", V.inspect or S.crosshair or S.measure, 0.1, scanAim)
     timerSet("perm", V.perms, 2, scanPerms)
     timerSet("info", V.menu or V.overview, 1, refreshInfo)
@@ -2328,16 +2389,40 @@ local function text(x, y, s, fk, c, ax, ay, a)
     render.drawSimpleText(L.x + x * L.k, L.y + y * L.k, s, ax or AL, ay or AC)
 end
 
+-- text widths and shortened strings are cached per font (render.getTextSize is a real API call); the cache resets when it grows
+UM2X.txc = { w = {}, f = {}, n = 0 }   -- on UM2X: the main function is at its 200-local limit
 local function tw(s, fk)
-    setFnt(font(fk))
-    return (render.getTextSize(s)) / L.k
+    local f = font(fk)
+    local c = UM2X.txc.w[f]
+    if not c then c = {} UM2X.txc.w[f] = c end
+    local px = c[s]
+    if not px then
+        if UM2X.txc.n > 3000 then UM2X.txc.w, UM2X.txc.f, UM2X.txc.n = { [f] = {} }, {}, 0 c = UM2X.txc.w[f] end
+        setFnt(f)
+        px = (render.getTextSize(s))
+        c[s] = px
+        UM2X.txc.n = UM2X.txc.n + 1
+    end
+    return px / L.k
 end
 
 -- shorten s with ".." until it fits maxw (design pixels); short strings skip the measuring
 local function fit(s, fk, maxw)
-    if #s * 10 <= maxw or tw(s, fk) <= maxw then return s end
-    while #s > 1 and tw(s .. "..", fk) > maxw do s = string.sub(s, 1, #s - 1) end
-    return s .. ".."
+    if #s * 10 <= maxw then return s end
+    local f = font(fk)
+    local c = UM2X.txc.f[f]
+    if not c then c = {} UM2X.txc.f[f] = c end
+    local key = s .. "\1" .. maxw
+    local r = c[key]
+    if r then return r end
+    r = s
+    if tw(s, fk) > maxw then
+        while #r > 1 and tw(r .. "..", fk) > maxw do r = string.sub(r, 1, #r - 1) end
+        r = r .. ".."
+    end
+    c[key] = r
+    UM2X.txc.n = UM2X.txc.n + 1
+    return r
 end
 
 local inModal = false
@@ -3405,6 +3490,7 @@ end
 
 --------------------------------------------------------------- waypoints (per map, saved with the settings file)
 local WVEC, WD = {}, { t = -1 }
+UM2X.wd = WD
 local NOWP = {}
 local function wps() return D.maps[liveInfo.map] or NOWP end
 local function wpVec(w)
@@ -3425,7 +3511,7 @@ end
 local function delWaypoint(w)
     local l = wps()
     for i, e in ipairs(l) do
-        if e == w then table.remove(l, i) WVEC[w] = nil WD.t = -1 toast("Waypoint deleted: " .. tostring(w.n)) changed() return end
+        if e == w then table.remove(l, i) WVEC[w] = nil WD[w] = nil WD.t = -1 toast("Waypoint deleted: " .. tostring(w.n)) changed() return end
     end
 end
 
@@ -4890,7 +4976,13 @@ AZ.sig = sigOf(S_DEF)   -- the server starts with these values
 function UM2X.azSync()
     local sig = sigOf(S)
     if sig == AZ.sig then return end
-    if net.getBytesLeft() < 1000 then timer.simple(0.5, UM2X.azSync) return end
+    if net.getBytesLeft() < 1000 then   -- one retry at a time, however often this is called meanwhile
+        if not AZ.retry then
+            AZ.retry = true
+            timer.simple(0.5, function() AZ.retry = false UM2X.azSync() end)
+        end
+        return
+    end
     AZ.sig, AZ.sent = sig, AZ.sent + 1
     net.start("um2_azcfg")
     net.writeBool(S.azTurret) net.writeBool(S.azCombine)

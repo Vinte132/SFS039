@@ -1,0 +1,8 @@
+{
+  "duration": 12,
+  "npcs": [{ "class": "npc_zombie", "pos": [300, 0, 0], "health": 100 }],
+  "chips": [
+    { "name": "fidelity probes", "file": "fidelity.txt", "pos": [0, 0, 20] },
+    { "name": "G-Man Ascendant v26 (server side)", "file": "gman_v26.txt", "pos": [-200, 0, 20] }
+  ]
+}

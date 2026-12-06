@@ -1,0 +1,91 @@
+# Runs chips on a real headless Garry's Mod dedicated server (free, anonymous SteamCMD download) with StarfallEx.
+# Server realm only: a bot owns the chips and bots have no game client.
+# Start it: Actions tab -> "gmod server" -> Run workflow (or push to the gmod-ci branch).
+name: gmod server
+
+on:
+  workflow_dispatch:
+    inputs:
+      sf_ref:
+        description: "StarfallEx commit/branch (your server runs a631274)"
+        default: "a631274"
+      map:
+        description: "Map"
+        default: "gm_flatgrass"
+  push:
+    branches: [gmod-ci]
+    paths: ["ci/gmod/**", ".github/workflows/gmod-server.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SF_REF: ${{ inputs.sf_ref || 'a631274' }}
+      MAP: ${{ inputs.map || 'gm_flatgrass' }}
+      DS: ${{ github.workspace }}/../gmodds
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 32-bit libraries for SteamCMD and srcds
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lib32gcc-s1 lib32stdc++6 > /dev/null
+
+      - name: Restore server install
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/../gmodds
+            ${{ github.workspace }}/../steamcmd
+          key: gmodds-4020-v1
+
+      - name: Install Garry's Mod dedicated server (first run only)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ../steamcmd && cd ../steamcmd
+          curl -sSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar xz
+          for i in 1 2 3; do
+            ./steamcmd.sh +force_install_dir "$DS" +login anonymous +app_update 4020 validate +quit && break
+            echo "steamcmd attempt $i failed, retrying"; sleep 10
+          done
+          test -f "$DS/srcds_run"
+          du -sh "$DS"
+
+      - name: Add StarfallEx and the test harness
+        run: |
+          A="$DS/garrysmod/addons"; D="$DS/garrysmod/data/sfci"
+          rm -rf "$A/starfallex" "$A/sfci" "$D"
+          git clone -q https://github.com/thegrb93/StarfallEx "$A/starfallex"
+          git -C "$A/starfallex" checkout -q "$SF_REF"
+          echo "StarfallEx at $(git -C "$A/starfallex" log -1 --format='%h %cd')"
+          mkdir -p "$A/sfci/lua/autorun/server" "$D"
+          cp ci/gmod/sfci.lua "$A/sfci/lua/autorun/server/sfci.lua"
+          cp ci/gmod/job.json ci/gmod/probes/*.txt "$D/"
+          cp chips/gman/gman_v26.txt "$D/"
+
+      - name: Run the server
+        run: |
+          cd "$DS"
+          timeout 300 ./srcds_run -game garrysmod -console -norestart -port 27015 \
+            +maxplayers 4 +sv_lan 1 +sv_hibernate_think 1 +map "$MAP" 2>&1 | tee ../server.log | grep -E 'sfci|Error|error|Starfall' | head -200 || true
+          test -f garrysmod/data/sfci/result.json || { echo "no result.json"; tail -60 ../server.log; exit 1; }
+
+      - name: Summary
+        if: always()
+        run: |
+          R="$DS/garrysmod/data/sfci/result.json"
+          [ -f "$R" ] && python3 .github/scripts/gmod_summary.py "$R" >> "$GITHUB_STEP_SUMMARY" && cat "$R"
+          mkdir -p out && cp "$R" out/ 2>/dev/null; cp ../server.log out/ 2>/dev/null; true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gmod-result
+          path: out/
+          retention-days: 14

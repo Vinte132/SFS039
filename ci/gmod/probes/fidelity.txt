@@ -1,0 +1,41 @@
+--@name sfci fidelity probes
+--@server
+-- Measures real-engine behaviour that sfsim can only approximate. Results go to CI_RESULT for the harness.
+CI_RESULT = { done = false }
+local R = CI_RESULT
+
+local function errText(e) return type(e) == "table" and e.message or tostring(e) end
+
+timer.simple(1, function()
+    local zs = find.byClass("npc_zombie")
+    local z = zs[1]
+    R.zombies = #zs
+    if not isValid(z) then R.note = "no zombie found" return end
+
+    -- 1. direct damage on a world-owned NPC
+    local before = z:getHealth()
+    local ok, e = pcall(z.applyDamage, z, 10, owner(), chip())
+    R.applyDamage = { ok = ok, err = ok and nil or errText(e), before = before }
+    timer.simple(0.2, function() if isValid(z) then R.applyDamage.after = z:getHealth() end end)
+
+    -- 2. pushing a world-owned NPC
+    local ok2, e2 = pcall(z.setVelocity, z, Vector(0, 0, 300))
+    R.setVelocityNPC = { ok = ok2, err = ok2 and nil or errText(e2) }
+
+    -- 3. engine speed cap on an owned physics prop
+    local okp, p = pcall(prop.create, chip():getPos() + Vector(0, 0, 200), Angle(), "models/props_junk/PopCan01a.mdl", false)
+    if okp and isValid(p) then
+        p:getPhysicsObject():enableGravity(false)
+        p:getPhysicsObject():setVelocity(Vector(5000, 0, 0))
+        timer.simple(0.1, function()
+            if isValid(p) then
+                R.speedCap = { asked = 5000, got = math.floor(p:getVelocity():getLength()) }
+                p:remove()
+            end
+        end)
+    else
+        R.speedCap = { err = errText(p) }
+    end
+end)
+
+timer.simple(3, function() R.done = true end)

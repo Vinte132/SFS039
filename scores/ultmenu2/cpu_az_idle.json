@@ -1,0 +1,312 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 8,
+ "players": 2,
+ "capture": false,
+ "events": [
+  {
+   "t": 2,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.5,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.5,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.75,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 2.75,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.0,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.0,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.5,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.5,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.75,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 3.75,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.0,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.0,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.5,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.5,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.75,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 4.75,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.0,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.0,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.5,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.5,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.75,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 5.75,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.0,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.0,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.5,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.5,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.75,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 6.75,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 7.0,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 7.0,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 7.25,
+   "realm": "owner",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  },
+  {
+   "t": 7.25,
+   "realm": "server",
+   "lua": "UM2X.cpuS = UM2X.cpuS or {} UM2X.cpuS[#UM2X.cpuS + 1] = cpuAverage() / cpuMax() * 100 return 1"
+  }
+ ],
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": false
+   },
+   "imported": true
+  }
+ },
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -2467,
+    -13294,
+    -263.7
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -2427,
+    -13274,
+    -263.7
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -2387,
+    -13254,
+    -263.7
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -2347,
+    -13234,
+    -263.7
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    -2307,
+    -13214,
+    -263.7
+   ],
+   "health": 5000,
+   "owner": 1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return (function() local t = {} for i, v in ipairs(CG.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 1.5 end)()",
+   "return (function() local t = {} for i, v in ipairs(G.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 0.8 end)()",
+   "G.UM2X.az.on == false"
+  ]
+ }
+}

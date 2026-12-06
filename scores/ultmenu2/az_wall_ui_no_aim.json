@@ -1,0 +1,57 @@
+{
+ "duration": 3,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "world": {
+  "floor": false
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1110,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    868,
+    708
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#G.UM2X.az.walls == 0",
+   "string.find(table.concat(CG.UM2X.log, '|'), 'Aim at the ground first', 1, true) ~= nil"
+  ]
+ }
+}

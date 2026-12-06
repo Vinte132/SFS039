@@ -1,0 +1,62 @@
+{
+ "duration": 9,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "track": {
+  "n": "#G.UM2X.az.stns"
+ },
+ "track_every": 0.25,
+ "cfg": {
+  "az.station.life": 3
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,0,0)) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.n) == 1",
+   "last(track.n) == 0"
+  ]
+ }
+}

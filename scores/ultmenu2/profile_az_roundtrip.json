@@ -1,0 +1,29 @@
+{
+ "duration": 3.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "lua": "UM2X.run('az_turret') UM2X.run('az_zone') UM2X.run('prof_save_1') UM2X.run('az_turret') UM2X.run('prof_load_1') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.azTurret == true",
+   "CG.UM2X.D.profiles[1].azZone == true",
+   "G.UM2X.az.turret == true"
+  ]
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  }
+ ],
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": true
+   },
+   "imported": true
+  }
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.az.target ~= nil"
+  ],
+  "drawn_contains": [
+   "npc_zombie"
+  ]
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 0.9,
+   "lua": "UM2X.go('antiz') return 1",
+   "realm": "owner"
+  }
+ ]
+}

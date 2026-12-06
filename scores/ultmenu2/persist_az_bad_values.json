@@ -1,0 +1,30 @@
+{
+ "duration": 2.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azRange": 99999,
+    "azRate": -3,
+    "azTurret": "yes"
+   },
+   "imported": true
+  }
+ },
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.azRange == 3000",
+   "CG.UM2X.S.azRate == 0.5",
+   "CG.UM2X.S.azTurret == false"
+  ]
+ }
+}

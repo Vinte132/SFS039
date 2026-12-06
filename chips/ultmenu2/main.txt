@@ -98,6 +98,39 @@ local CFG = {
         { "Barricade short", "models/props_combine/combine_barricade_short01a.mdl", 65, 0, -30.3, 48.3 },
         { "Barricade tall", "models/props_combine/combine_barricade_tall01a.mdl", 65, 36, -30.3, 171.2 },
     },
+    -- anti-zombie (stage 5): the live values (range, rate, ...) are saved settings; these are their defaults and the fixed tuning
+    az = {
+        range = 900, rate = 1.5, speed = 3000, mass = 2300,   -- turret range (u), seconds between drops, slug speed (u/s), rod mass (kg)
+        radius = 220, wallW = 300, wallH = 160,               -- repel zone radius, shield wall size
+        rodHeight = 1400,     -- the main rod starts this far above the group (lower under a ceiling)
+        rodSplitAlt = 240,    -- it splits this far above the targets
+        rodSpeed = 4200,      -- main rod fall speed (u/s)
+        rodSplit = 6,         -- most small rods per drop, one per target
+        mainPool = 2,         -- main rod props kept
+        model = "models/hunter/blocks/cube025x025x025.mdl", pool = 8, life = 1.2,   -- small rod props kept, seconds before a miss is parked
+        push = 450, slugGap = 0.6,                            -- zone push (u/s), seconds between slugs per NPC
+        wallT = 12, wallPush = 420, wallMax = 4,
+        wallMat = "models/effects/vortshield", wallCol = Color(80, 180, 255, 110), pulse = 2,   -- shield look; pulse = seconds per idle pulse (1-4)
+        fallSnd = "weapons/mortar/mortar_shell_incomming1.wav", splitSnd = "weapons/357/357_fire2.wav",
+        wallSnd = "ambient/machines/thumper_startup1.wav", openSnd = "HeadcrabCanister.Open",
+        zombieMatch = { "zombie", "zombine", "headcrab", "antlion" },   -- substring match on the NPC class
+        priority = {          -- higher is shot first; classes in combineSet only count with "also Combine" on
+            npc_hunter = 10, npc_strider = 9, npc_antlionguard = 8, npc_zombine = 6, npc_fastzombie = 5, npc_poisonzombie = 5,
+            npc_antlion = 4, npc_combine_s = 4, npc_metropolice = 4, npc_zombie = 3, npc_manhack = 3, npc_headcrab = 2,
+            npc_headcrab_fast = 2, npc_headcrab_black = 2, npc_headcrab_poison = 2, npc_zombie_torso = 1, npc_fastzombie_torso = 1,
+            npc_cscanner = 1,
+        },
+        combineSet = { npc_hunter = true, npc_strider = true, npc_combine_s = true, npc_metropolice = true, npc_manhack = true, npc_cscanner = true },
+        station = {           -- heal station pod
+            width = 72, depth = 60, height = 100,   -- inner room (u): a player fits inside
+            chargerZ = 44, chargerInset = 1,        -- charger height, gap to the back wall
+            doorOpen = 105,                         -- door swing (degrees)
+            life = 0,                               -- seconds before it removes itself (0 = stays)
+            max = 2,                                -- stations at once (the oldest goes first)
+            mats = { shell = "models/props_canal/metalwall005b", trim = "phoenix_storms/metalset_1-2",
+                floor = "phoenix_storms/metalfloor_2-3", inner = "models/props_combine/metal_combinebridge001" },
+        },
+    },
 }
 
 UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0 }
@@ -194,6 +227,7 @@ if SERVER then
         net.writeFloat(cpuAverage() * 1e6)
         net.writeFloat(cpuMax() * 1e6)
         net.send(owner(), true)
+        if UM2X.azPush then UM2X.azPush() end
         local m = UM2X.mask
         if band(m, 2) ~= 0 and cpuAverage() <= cpuMax() * 0.5 then sendChips() end   -- back off under quota pressure
         if band(m, 4) ~= 0 then sendProps() end
@@ -908,7 +942,681 @@ if SERVER then
     end)
     end
 
+    -- ===== anti-zombie (owner only): rod strike turret, repel zone, shield walls, heal station pod.
+    -- Rods and slugs are pooled physics props (no damage calls). The think hook exists only while something is active.
+    local function azServer()
+    local A, SP = CFG.az, CFG.az.station
+    local AZ = { turret = false, combine = false, range = A.range, rate = A.rate, speed = A.speed, mass = A.mass,
+        zone = false, ring = true, zslug = true, radius = A.radius, wallW = A.wallW, wallH = A.wallH, silent = false,
+        pool = {}, byEnt = {}, mine = {}, nSmall = 0, nMain = 0, busy = 0, marked = {}, zhit = {}, volleys = {},
+        walls = {}, stns = {}, kills = 0, target = nil, on = false, denied = 0, snds = 0, fired = 0, splits = 0, cfgN = 0, pushes = 0,
+        nextRod = 0, nextZone = 0, nextWall = 0, armAt = 0, fillAt = 0, ringH = nil }
+    UM2X.az = AZ
+    local CUBE, CYL, SPH = "models/holograms/cube.mdl", "models/holograms/hq_cylinder.mdl", "models/holograms/hq_sphere.mdl"
+    local WHITE = "models/debug/debugwhite"
+
+    local arm, setSilent   -- defined further down
+    local function try(o, m, ...) return pcall(o[m], o, ...) end
+    local function finiteV(v) return v.x == v.x and v.y == v.y and v.z == v.z and math.abs(v.x) < 1e6 and math.abs(v.y) < 1e6 and math.abs(v.z) < 1e6 end
+    local function num(v, lo, hi, def)
+        if v ~= v then return def end
+        return math.clamp(v, lo, hi)
+    end
+    local function asnd(ent, path, lvl, pitch)
+        if AZ.silent then return end
+        AZ.snds = AZ.snds + 1
+        snd(ent, path, lvl, pitch, false)
+    end
+    local function afx(name, pos, scale)
+        if AZ.silent and name == "Explosion" then return end
+        fx(name, pos, scale)
+    end
+    local function holosLeft()
+        local ok, n = pcall(hologram.hologramsLeft)
+        return (ok and type(n) == "number") and n or math.huge
+    end
+
+    -- shove an NPC; prop protection may refuse NPCs that are not yours, which is said once instead of failing silently
+    local function pushed(e, v)
+        if try(e, "setVelocity", v) then return true end
+        AZ.denied = AZ.denied + 1
+        if AZ.denied == 1 then sendToast("Anti-zombie: the server refused to push an NPC (prop protection)") end
+    end
+
+    -- which NPC classes count: zombie types always, Combine only with the toggle (verdicts are cached per class)
+    local KIND = {}
+    local function kindOf(cls)
+        local k = KIND[cls]
+        if k ~= nil then return k end
+        k = false
+        for _, w in ipairs(A.zombieMatch) do
+            if string.find(cls, w, 1, true) then k = "z" break end
+        end
+        if A.combineSet[cls] then k = "c" elseif A.priority[cls] then k = "z" end
+        KIND[cls] = k
+        return k
+    end
+    local function hostile(e)
+        if not isValid(e) or not e:isNPC() or e:getHealth() <= 0 then return false end
+        local k = kindOf(string.lower(e:getClass()))
+        return k == "z" or (k == "c" and AZ.combine)
+    end
+
+    ---------------------------------------------------------------- slug pool
+    local function homePos() return chip():getPos() end
+    local function setAlpha(h, a)
+        if not isValid(h) then return end
+        local c = h:getColor()
+        c.a = a
+        h:setColor(c)
+    end
+    -- back to the pool: frozen, no collision, under the chip, rod hologram hidden
+    local function park(sl)
+        if sl.busy then sl.busy = false AZ.busy = AZ.busy - 1 end
+        sl.target = nil
+        if not isValid(sl.e) then return end
+        local e = sl.e
+        try(e, "setFrozen", true)
+        try(e, "setNocollideAll", true)
+        try(e, "setPos", homePos())
+        setAlpha(sl.glow, 0)
+        if isValid(sl.tip) then sl.tip:setColor(Color(255, 150, 60, 0)) end
+    end
+    local function purgePool()
+        for i = #AZ.pool, 1, -1 do
+            local sl = AZ.pool[i]
+            if not isValid(sl.e) then
+                if sl.busy then AZ.busy = AZ.busy - 1 end
+                if sl.kind == "main" then AZ.nMain = AZ.nMain - 1 else AZ.nSmall = AZ.nSmall - 1 end
+                AZ.byEnt[sl.e] = nil
+                table.remove(AZ.pool, i)
+            end
+        end
+    end
+    -- one prop per call, only when the spawn limit allows; small rods first, the two main rods only with the turret on
+    local function spawnSlug()
+        local kind = (AZ.nSmall < A.pool and "small") or (AZ.turret and AZ.nMain < A.mainPool and "main") or nil
+        if not kind or not prop.canSpawn() then return end
+        local ok, e = pcall(prop.create, homePos(), Angle(), A.model, true)
+        if not ok or not isValid(e) then return end
+        try(e, "setRenderMode", RENDERMODE.TRANSALPHA or 4)
+        try(e, "setColor", Color(255, 255, 255, 0))
+        try(e, "setDrawShadow", false)
+        try(e, "setNocollideAll", true)
+        try(e, "setPhysMaterial", AZ.silent and "gmod_silent" or "metal")
+        local main = kind == "main"
+        local sl = { e = e, kind = kind, busy = false }
+        AZ.mine[e], AZ.byEnt[e] = true, sl
+        -- the visible rod: a cylinder hologram along the flight line
+        local g = {}
+        local len, dia = main and 150 or 36, main and 7 or 3
+        sl.glow = newHolo(g, e:getPos(), e:localToWorldAngles(Angle(90, 0, 0)), CYL, 1)
+        if sl.glow then
+            sl.glow:setScale(Vector(dia / 12, dia / 12, len / 12))
+            sl.glow:setMaterial(main and "phoenix_storms/metalset_1-2" or WHITE)
+            sl.glow:setColor(Color(main and 210 or 255, main and 215 or 150, main and 225 or 60, 0))
+            if not main then try(sl.glow, "suppressEngineLighting", true) end
+            sl.glow:setParent(e)
+            try(sl.glow, "setTrails", main and 22 or 6, 0, main and 0.5 or 0.2, "trails/laser", Color(255, 140, 50), nil, true)
+        end
+        if main then
+            sl.tip = newHolo(g, e:localToWorld(Vector(len / 2, 0, 0)), Angle(), SPH, 0.9)
+            if sl.tip then
+                sl.tip:setMaterial(WHITE)
+                sl.tip:setColor(Color(255, 150, 60, 0))
+                try(sl.tip, "suppressEngineLighting", true)
+                sl.tip:setParent(e)
+            end
+        end
+        AZ.pool[#AZ.pool + 1] = sl
+        if main then AZ.nMain = AZ.nMain + 1 else AZ.nSmall = AZ.nSmall + 1 end
+    end
+    -- throw a free rod of this kind from src towards aim; the target is remembered so a death counts as a kill
+    local function fire(src, aim, tg, t, kind, speed)
+        local sl
+        for _, s in ipairs(AZ.pool) do
+            if not s.busy and s.kind == kind and isValid(s.e) then sl = s break end
+        end
+        if not sl then return end
+        local e, dir = sl.e, (aim - src):getNormalized()
+        sl.busy, sl.target, sl.t0 = true, tg, t
+        sl.endT = t + (kind == "main" and 6 or A.life)
+        AZ.busy, AZ.fired = AZ.busy + 1, AZ.fired + 1
+        try(e, "setPos", src)
+        try(e, "setAngles", dir:getAngle())
+        try(e, "setNocollideAll", false)
+        try(e, "setFrozen", false)
+        try(e, "setMass", AZ.mass)
+        local ph = e:getPhysicsObject()
+        if ph and ph:isValid() then
+            try(ph, "enableGravity", false)
+            try(ph, "wake")
+            try(ph, "setVelocity", dir * speed)
+        else
+            try(e, "applyForceCenter", dir * AZ.mass * speed)
+        end
+        setAlpha(sl.glow, 255)
+        if isValid(sl.tip) then sl.tip:setColor(Color(255, 150, 60, 255)) end
+        if isValid(tg) then AZ.marked[tg] = t + 2 end
+        return sl
+    end
+    -- small rods end by timeout or when they slow right down (they hit something); a struck NPC that dies within 2 s is a kill
+    local function slugStep(t)
+        for _, sl in ipairs(AZ.pool) do
+            if sl.busy and sl.kind == "small" then
+                local slow = false
+                if t - sl.t0 > 0.15 and isValid(sl.e) then slow = sl.e:getVelocity():getLength() < AZ.speed * 0.25 end
+                if t >= sl.endT or slow then park(sl) end
+            end
+        end
+        for e, untilT in pairs(AZ.marked) do
+            if not isValid(e) or e:getHealth() <= 0 then
+                AZ.kills = AZ.kills + 1
+                AZ.marked[e] = nil
+            elseif t > untilT then
+                AZ.marked[e] = nil
+            end
+        end
+    end
+
+    ---------------------------------------------------------------- rod strike
+    local function aimPos(e)
+        local head = e:obbCenterW()
+        local b = e:lookupBone("ValveBiped.Bip01_Head1") or e:lookupBone("ValveBiped.Bip01_Head")
+        if b and b >= 0 then
+            local ok, p = pcall(e.getBonePosition, e, b)
+            if ok and p then head = p end
+        end
+        return e:obbCenterW() * 0.4 + head * 0.6
+    end
+    -- the best targets near you: priority first, then distance
+    local function pickTargets(n)
+        local o = owner():getPos()
+        local list = {}
+        for _, e in ipairs(find.inSphere(o, AZ.range, hostile)) do
+            list[#list + 1] = { e = e, s = (A.priority[string.lower(e:getClass())] or 3) * 1000 - o:getDistance(e:getPos()) }
+        end
+        table.sort(list, function(a, b) return a.s > b.s end)
+        local out = {}
+        for i = 1, math.min(n, #list) do out[i] = list[i].e end
+        return out
+    end
+    local function startVolley(t)
+        local tg = pickTargets(A.rodSplit)
+        if #tg == 0 then return end
+        local c, top = Vector(0, 0, 0), -1e9
+        for _, e in ipairs(tg) do
+            local p = e:getPos()
+            c = c + p
+            top = math.max(top, p.z)
+        end
+        c = c / #tg
+        AZ.target = tg[1]
+        -- drop height: the open air above the group, lower under a ceiling
+        local tr = trace.line(c + Vector(0, 0, 80), c + Vector(0, 0, A.rodHeight), function(x) return not x:isNPC() and not AZ.byEnt[x] end)
+        local h = A.rodHeight
+        if tr and tr.Hit and not tr.HitSky then h = math.max(120, (A.rodHeight - 80) * tr.Fraction + 40) end
+        local sl = fire(Vector(c.x, c.y, c.z + h), Vector(c.x, c.y, c.z - 100), nil, t, "main", A.rodSpeed)
+        if not sl then return false end   -- no main rod in the pool yet
+        asnd(sl.e, A.fallSnd, 90, rnd(140, 160))
+        AZ.volleys[#AZ.volleys + 1] = { sl = sl, tg = tg, splitZ = top + math.min(A.rodSplitAlt, h * 0.6), t0 = t }
+    end
+    -- the main rod reached its split height: it detaches into small rods, one per target
+    local function splitVolley(v, t)
+        local e = v.sl.e
+        local p = isValid(e) and e:getPos() or Vector(0, 0, v.splitZ)
+        AZ.splits, AZ.splitZ = AZ.splits + 1, p.z
+        asnd(e, A.splitSnd, 120, rnd(55, 62))
+        local fl = newHolo({}, p, Angle(), SPH, 1.5)
+        if fl then
+            fl:setMaterial(WHITE)
+            fl:setColor(Color(255, 170, 90, 230))
+            try(fl, "suppressEngineLighting", true)
+            POD.fl[#POD.fl + 1] = { kind = "flash", h = fl, t0 = t, dur = 0.35 }
+            if not timer.exists("um2_pod") then timer.create("um2_pod", 0.03, 0, podTimer) end
+        end
+        park(v.sl)
+        for i, tg in ipairs(v.tg) do
+            if hostile(tg) then
+                local a = i / #v.tg * 2 * math.pi
+                fire(p + Vector(math.cos(a) * 10, math.sin(a) * 10, -8), aimPos(tg), tg, t, "small", AZ.speed)
+            end
+        end
+    end
+    local function rodStep(t, alive)
+        for i = #AZ.volleys, 1, -1 do
+            local v = AZ.volleys[i]
+            if not isValid(v.sl.e) or t - v.t0 > 3 then
+                park(v.sl)
+                table.remove(AZ.volleys, i)
+            elseif v.sl.e:getPos().z <= v.splitZ then
+                splitVolley(v, t)
+                table.remove(AZ.volleys, i)
+            end
+        end
+        if alive and AZ.turret and t >= AZ.nextRod then
+            AZ.nextRod = t + AZ.rate
+            if startVolley(t) == false then AZ.nextRod = t + 0.2 end   -- the pool is still filling: try again soon
+        end
+    end
+
+    ---------------------------------------------------------------- repel zone
+    local function zoneStep(t, me, alive)
+        if not AZ.zone then
+            if isValid(AZ.ringH) then AZ.ringH:remove() AZ.ringH = nil end
+            return
+        end
+        local c = me:getPos()
+        if AZ.ring and not isValid(AZ.ringH) then
+            AZ.ringH = newHolo({}, c + Vector(0, 0, 36), Angle(), SPH, AZ.radius / 6)
+            AZ.ringPos, AZ.ringR = c, AZ.radius
+            if AZ.ringH then AZ.ringH:setColor(Color(255, 60, 60, 35)) AZ.ringH:setMaterial("models/effects/vol_light001") end
+        elseif not AZ.ring and isValid(AZ.ringH) then
+            AZ.ringH:remove()
+            AZ.ringH = nil
+        end
+        if isValid(AZ.ringH) then   -- only when something changed: a call per tick adds up
+            local rp = AZ.ringPos
+            if not rp or (c - rp):getLengthSqr() > 4 then
+                AZ.ringH:setPos(c + Vector(0, 0, 36))
+                AZ.ringPos = c
+            end
+            if AZ.ringR ~= AZ.radius then
+                AZ.ringH:setScale(Vector(AZ.radius / 6))
+                AZ.ringR = AZ.radius
+            end
+        end
+        if not alive or t < AZ.nextZone then return end
+        AZ.nextZone = t + 0.15
+        for _, e in ipairs(find.inSphere(c, AZ.radius, hostile)) do
+            local d = e:getPos() - c
+            d.z = 0
+            d = d:getLength() < 1 and me:getForward() or d:getNormalized()
+            if pushed(e, d * A.push + Vector(0, 0, 120)) then AZ.pushes = AZ.pushes + 1 end
+            if AZ.zslug and t >= (AZ.zhit[e] or 0) and fire(c + Vector(0, 0, 40) + d * 34, e:obbCenterW(), e, t, "small", AZ.speed) then
+                AZ.zhit[e] = t + A.slugGap
+            end
+        end
+    end
+
+    ---------------------------------------------------------------- shield walls
+    local function dropWall(w)
+        if not w then return end
+        for _, h in ipairs(w.parts) do if isValid(h) then h:remove() end end
+    end
+    -- panel size for grow factor k (0..1); the bottom edge stays on the ground
+    local function shape(w, k)
+        local ht = math.max(0.5, w.ht * k)
+        if isValid(w.panel) then
+            w.panel:setScale(Vector(A.wallT / 12, w.w / 12, ht / 12))
+            w.panel:setPos(w.pos + Vector(0, 0, ht / 2))
+        end
+        if isValid(w.top) then w.top:setPos(w.pos + Vector(0, 0, ht)) end
+    end
+    local function placeWall(pos, yaw)
+        while #AZ.walls >= A.wallMax do dropWall(table.remove(AZ.walls, 1)) end
+        local ang = Angle(0, yaw, 0)
+        local fwd, rgt = ang:getForward(), ang:getRight()
+        -- ground: the lowest of centre and both ends; the bottom sits 2 u into it
+        local lo
+        for _, d in ipairs({ 0, AZ.wallW / 2, -AZ.wallW / 2 }) do
+            local q = pos + rgt * d
+            local gp = groundAt(Vector(q.x, q.y, pos.z), 64)
+            if gp and (not lo or gp.z < lo) then lo = gp.z end
+        end
+        local base = Vector(pos.x, pos.y, (lo or pos.z) - 2)
+        local parts = {}
+        local panel = newHolo(parts, base, ang, CUBE, 1)
+        if not panel then return sendToast("Shield wall: hologram limit") end
+        panel:setColor(A.wallCol)
+        if not pcall(panel.setMaterial, panel, A.wallMat) then panel:setMaterial(WHITE) end
+        local w = { panel = panel, parts = parts, pos = base, yaw = yaw, w = AZ.wallW, ht = AZ.wallH, f = fwd, r = rgt, born = timer.curtime(), nextP = 0 }
+        -- frame: two posts and two glow beams, only while holograms are plentiful
+        if holosLeft() > 12 then
+            local dark, glow, H = Color(25, 28, 34), Color(120, 220, 255), AZ.wallH
+            for _, s in ipairs({ 1, -1 }) do
+                local post = newHolo(parts, base + rgt * (s * AZ.wallW / 2) + Vector(0, 0, H / 2), ang, CUBE, 1)
+                if post then post:setScale(Vector(0.5, 0.5, (H + 8) / 12)) post:setColor(dark) post:setMaterial(WHITE) end
+            end
+            for i, z in ipairs({ 0, H }) do
+                local beam = newHolo(parts, base + Vector(0, 0, z), ang, CUBE, 1)
+                if beam then
+                    beam:setScale(Vector(0.25, AZ.wallW / 12, 0.25))
+                    beam:setColor(glow)
+                    beam:setMaterial(WHITE)
+                    if i == 2 then w.top = beam end
+                end
+            end
+        end
+        shape(w, 0)
+        AZ.walls[#AZ.walls + 1] = w
+        asnd(panel, A.wallSnd, 80, 140)
+    end
+    -- grow-in (0.35 s), idle pulse and hit flash
+    local function wallVisual(t)
+        for _, w in ipairs(AZ.walls) do
+            if isValid(w.panel) then
+                local k = math.min(1, (t - w.born) / 0.35)
+                if k < 1 or not w.grown then
+                    shape(w, k * k * (3 - 2 * k))
+                    w.grown = k >= 1
+                end
+                if t >= w.nextP then
+                    w.nextP = t + 0.1
+                    local col = A.wallCol
+                    if t < (w.flashT or 0) then
+                        w.panel:setColor(Color(210, 240, 255, 230))
+                    else
+                        local per = math.clamp(A.pulse, 1, 4)
+                        w.panel:setColor(Color(col.r, col.g, col.b, col.a * (0.75 + 0.25 * math.sin(t * 2 * math.pi / per))))
+                    end
+                end
+            end
+        end
+    end
+    -- hostile NPCs inside the box are pushed out along the wall normal
+    local function wallPush(t)
+        for _, w in ipairs(AZ.walls) do
+            local hw, depth = w.w / 2 + 40, A.wallT / 2 + 40
+            for _, e in ipairs(find.inBox(w.pos - Vector(hw, hw, 0), w.pos + Vector(hw, hw, w.ht + 40), hostile)) do
+                local d = e:getPos() - w.pos
+                local fd, rd = d:dot(w.f), d:dot(w.r)
+                if math.abs(fd) <= depth and math.abs(rd) <= hw then
+                    if pushed(e, w.f * ((fd >= 0 and 1 or -1) * A.wallPush) + Vector(0, 0, 80)) then AZ.pushes = AZ.pushes + 1 end
+                    w.flashT, w.nextP = t + 0.15, 0
+                    if t >= (w.nextFx or 0) then
+                        w.nextFx = t + 0.3
+                        afx("ManhackSparks", w.pos + w.r * rd + Vector(0, 0, math.clamp(d.z + 30, 8, w.ht)), 1)
+                    end
+                end
+            end
+        end
+    end
+
+    ---------------------------------------------------------------- heal station pod
+    -- Hologram capsule: room, armour, hatch frame, grated floor, lamps, a hinged door. Local frame: x out of the hatch,
+    -- y left, z up, origin at the floor centre. The real item_suitcharger and item_healthcharger hang on the back wall.
+    local function layout()
+        local W, Wd, H = SP.width, SP.depth, SP.height
+        local hw, hd, T = W / 2, Wd / 2, 6
+        local M = SP.mats
+        local grey, steel, black, orange = Color(140, 140, 140), Color(170, 170, 170), Color(30, 30, 30), Color(255, 140, 40)
+        local list = {}
+        local function add(model, pos, size, mat, col, rot, glow)
+            list[#list + 1] = { model = model, pos = pos, size = size, mat = mat, col = col, rot = rot, glow = glow }
+        end
+        add(CUBE, Vector(-hd - T / 2, 0, H / 2), Vector(T, W + 2 * T, H + T), M.inner, grey)
+        for _, s in ipairs({ 1, -1 }) do add(CUBE, Vector(0, s * (hw + T / 2), H / 2), Vector(Wd, T, H + T), M.inner, grey) end
+        add(CUBE, Vector(0, 0, H + T / 2), Vector(Wd + T, W + 2 * T, T), M.inner, grey)
+        add(CUBE, Vector(0, 0, 1), Vector(Wd, W, 2), M.floor, steel)
+        for _, s in ipairs({ 1, -1 }) do
+            add(CUBE, Vector(-4, s * (hw + T + 5), H * 0.48), Vector(Wd + 6, 8, H * 0.82), M.shell)
+            add(CUBE, Vector(-4, s * (hw + 1), H + 3), Vector(Wd + 6, 8, 30), M.shell, nil, Angle(0, 0, s * 45))
+            add(CUBE, Vector(-4, s * (hw + 1), 7), Vector(Wd + 6, 8, 26), M.shell, nil, Angle(0, 0, -s * 45))
+            add(CUBE, Vector(-hd - 1, s * (hw + 1), H * 0.48), Vector(8, 26, H * 0.82), M.shell, nil, Angle(0, s * 45, 0))
+            add(CUBE, Vector(hd + 4, s * (hw - 4), H / 2), Vector(10, 16, H + 8), M.trim)
+            add(CUBE, Vector(hd + 4, s * (hw - 10), H - 14), Vector(10, 18, 18), M.trim, nil, Angle(0, 0, s * 45))
+        end
+        add(CUBE, Vector(-hd - T - 5, 0, H * 0.48), Vector(8, W * 0.7, H * 0.82), M.shell)
+        add(CUBE, Vector(-4, 0, H + T + 5), Vector(Wd + 6, W * 0.7, 8), M.shell)
+        add(CUBE, Vector(hd + 4, 0, H - 4), Vector(10, W, 16), M.trim)
+        add(CUBE, Vector(hd + 6, 0, 3), Vector(14, W + 4, 6), M.trim)
+        for i = 1, 3 do add(CYL, Vector(-hd + 6 + i * 6, hw - 3, H * 0.55), Vector(2, 2, H * 0.8), nil, black) end
+        local lamps = { { Vector(hd - 2, 0, H + T + 12), Vector(10, 14, 7) }, { Vector(-hd + 10, hw - 6, H - 6), Vector(4, 4, 4) },
+            { Vector(hd - 8, -hw + 8, H - 4), Vector(4, 4, 4) }, { Vector(hd + 8, hw - 12, 6), Vector(3, 3, 3) },
+            { Vector(hd + 8, -hw + 12, 6), Vector(3, 3, 3) } }
+        for _, l in ipairs(lamps) do add(SPH, l[1], l[2], WHITE, orange, nil, true) end
+        return list, { hinge = Vector(hd + 10, hw + 4, H / 2), parts = {
+            { Vector(0, -hw - 4, 0), Vector(6, W + 6, H + 6), M.shell },
+            { Vector(3, -hw - 4, 0), Vector(2, W - 14, H - 14), M.trim },
+            { Vector(4, -W + 4, 0), Vector(3, 4, 24), M.trim, grey } } }
+    end
+    local function hang(st, d, parent)
+        local p = parent or st.root
+        local h = newHolo(st.holos, p:getPos(), p:getAngles(), d.model, 1)
+        if not h then return end
+        h:setScale(d.size / 12)
+        if d.mat then h:setMaterial(d.mat) end
+        if d.col then h:setColor(d.col) end
+        if d.glow then try(h, "suppressEngineLighting", true) end
+        h:setParent(p)
+        h:setPos(p:localToWorld(d.pos))
+        h:setAngles(p:localToWorldAngles(d.rot or Angle()))
+        return h
+    end
+    local function buildStation(st)
+        local list, door = layout()
+        st.lamps = {}
+        for _, d in ipairs(list) do
+            local h = hang(st, d)
+            if h and d.glow then st.lamps[#st.lamps + 1] = h end
+        end
+        local hinge = hang(st, { model = CUBE, pos = door.hinge, size = Vector(1, 1, 1), col = Color(255, 255, 255, 0) })
+        if hinge then
+            st.hinge = hinge
+            for _, p in ipairs(door.parts) do hang(st, { model = CUBE, pos = p[1], size = p[2], mat = p[3], col = p[4] }, hinge) end
+        end
+    end
+    -- the two chargers go in one after the other (spawn limit aware); the pod may be gone by then
+    local function spawnChargers(st)
+        local todo = { { "item_suitcharger", SP.width * 0.22 }, { "item_healthcharger", -SP.width * 0.22 } }
+        local function nextOne(i)
+            local c = todo[i]
+            if not c or st.dead or not isValid(st.root) then return end
+            local function attempt(n)
+                if st.dead or not isValid(st.root) then return end
+                if not prop.canSpawn() then
+                    if n < 20 then timer.simple(0.3, function() attempt(n + 1) end) end
+                    return
+                end
+                local ok, e = pcall(prop.createSent, st.root:localToWorld(Vector(-SP.depth / 2 + SP.chargerInset, c[2], SP.chargerZ)), st.root:getAngles(), c[1], true)
+                if ok and isValid(e) then
+                    st.ents[#st.ents + 1] = e
+                    AZ.mine[e] = true
+                    try(e, "setUnbreakable", true)
+                else
+                    sendToast("Heal station: could not spawn " .. c[1])
+                end
+                timer.simple(0.25, function() nextOne(i + 1) end)
+            end
+            attempt(0)
+        end
+        nextOne(1)
+    end
+    local function dropStn(st)
+        for _, h in ipairs(st.holos) do if isValid(h) then h:remove() end end
+        for _, e in ipairs(st.ents) do if isValid(e) then pcall(e.remove, e) end end
+        st.dead = true
+    end
+    local function newStation(L)
+        local g = groundAt(L, 64)
+        if not g then return sendToast("Heal station: no ground there") end
+        while #AZ.stns >= SP.max do dropStn(table.remove(AZ.stns, 1)) end
+        freeDebris(70)
+        if holosLeft() < 45 then return sendToast("Heal station: hologram limit") end
+        local start, len = podStart(g)
+        local o = owner():getPos()
+        local yaw = math.deg(math.atan2(o.y - g.y, o.x - g.x))   -- the hatch faces you
+        local st = { holos = {}, ents = {}, L = g, start = start, yaw = yaw, t0 = timer.curtime(),
+            dur = CFG.podTime * math.clamp(len / CFG.podHeight, 0.35, 1) * 1.15 }
+        st.root = newHolo(st.holos, start, Angle(0, yaw, 0), CUBE, 0.1)
+        if not st.root then return sendToast("Heal station: hologram limit") end
+        st.root:setColor(Color(255, 255, 255, 0))
+        buildStation(st)
+        try(st.root, "setTrails", 70, 0, 1.6, "trails/smoke", Color(110, 100, 90, 220), nil, false)
+        asnd(st.root, CFG.podSnd.incoming, 120)
+        AZ.stns[#AZ.stns + 1] = st
+        AZ.drops = (AZ.drops or 0) + 1
+        sendToast("Heal station incoming")
+        arm()
+    end
+    local function landStation(st, t)
+        st.landed = t
+        st.root:setPos(st.L - UPV * 2)
+        st.root:setAngles(Angle(rnd(-2, 2), st.yaw, rnd(-2, 2)))
+        try(st.root, "removeTrails")
+        asnd(st.root, CFG.podSnd.impact, 140, rnd(90, 105))
+        asnd(st.root, CFG.podSnd.debris, 110, rnd(85, 100))
+        for i, name in ipairs(CFG.podFx) do afx(name, st.L + UPV * 4, i == 1 and 2 or 1) end
+        local falling = POD.flight ~= nil
+        for _, o in ipairs(AZ.stns) do falling = falling or (o ~= st and not o.landed) end
+        if not VIEW.on and not falling then clearView() end
+        local group = {}
+        for _ = 1, CFG.podRocks do
+            local a = math.random() * 6.2832
+            local r = rnd(CFG.podRockRadius[1], CFG.podRockRadius[2]) + 30
+            local gp = groundAt(st.L + Vector(math.cos(a) * r, math.sin(a) * r, 0), 48)
+            local a0 = Angle(rnd(0, 360), rnd(0, 360), rnd(0, 360))
+            local h = gp and newHolo(group, st.L + UPV * 10, a0, CFG.podRock, rnd(CFG.podRockScale[1], CFG.podRockScale[2]))
+            if h then
+                UM2X.rocks = UM2X.rocks + 1
+                POD.fl[#POD.fl + 1] = { kind = "rock", h = h, from = st.L + UPV * 10, to = gp - UPV * 2, t0 = t,
+                    dur = rnd(0.3, 0.55), up = rnd(40, 120), a0 = a0, a1 = Angle(rnd(-12, 12), rnd(0, 360), rnd(-12, 12)) }
+            end
+        end
+        POD.debris[#POD.debris + 1] = { holos = group, fade = t + CFG.podLinger }
+        if not timer.exists("um2_pod") then timer.create("um2_pod", 0.03, 0, podTimer) end
+        timer.simple(0.6, function() if isValid(st.root) then asnd(st.root, A.openSnd, 90) end end)
+        timer.simple(1.0, function() spawnChargers(st) end)
+        sendToast("Heal station landed: E on the chargers")
+    end
+    local function stationStep(t)
+        for i = #AZ.stns, 1, -1 do
+            local st = AZ.stns[i]
+            if st.dead or not isValid(st.root) then
+                if not st.dead then dropStn(st) end
+                table.remove(AZ.stns, i)
+            elseif not st.landed then
+                local k = math.min(1, (t - st.t0) / st.dur)
+                local p = st.start + (st.L - st.start) * ease(k)
+                st.root:setPos(p)
+                st.root:setAngles(Angle(((st.L - st.start):getAngle().p - 90) * 0.25 * (1 - k), st.yaw, 0))   -- leans along the fall
+                setPVS(p)
+                if k >= 1 then landStation(st, t) end
+            else
+                local a = t - st.landed
+                if st.hinge and a >= 0.6 and a <= 1.6 then   -- the door swings open
+                    local k = 1 - (1 - math.min(1, (a - 0.6) / 0.9)) ^ 3
+                    st.hinge:setAngles(st.root:localToWorldAngles(Angle(0, SP.doorOpen * k, 0)))
+                end
+                if st.lamps[1] and t >= (st.nextBlink or 0) then   -- the roof beacon blinks
+                    st.nextBlink, st.blink = t + 0.5, not st.blink
+                    if isValid(st.lamps[1]) then st.lamps[1]:setColor(st.blink and Color(255, 150, 50) or Color(110, 55, 20)) end
+                end
+                if SP.life > 0 and a > SP.life then dropStn(st) end
+            end
+        end
+    end
+
+    ---------------------------------------------------------------- loop, config, messages
+    -- each part has its own gate, so a tick with nothing to do costs a few comparisons
+    local function tick()
+        local t = timer.curtime()
+        if AZ.busy > 0 or next(AZ.marked) then slugStep(t) end
+        local me = owner()
+        if not isValid(me) then return end
+        local alive = me:getHealth() > 0   -- a dead owner shoots and pushes nothing
+        if AZ.volleys[1] or (AZ.turret and t >= AZ.nextRod) then rodStep(t, alive) end
+        if AZ.zone then zoneStep(t, me, alive) end   -- the ring follows every tick, the push has its own gate
+        if AZ.walls[1] then
+            wallVisual(t)
+            if t >= AZ.nextWall then AZ.nextWall = t + 0.1 wallPush(t) end
+        end
+        if AZ.stns[1] then stationStep(t) end
+        if t >= AZ.fillAt then
+            AZ.fillAt = t + 0.1
+            if AZ.turret or (AZ.zone and AZ.zslug) then spawnSlug() end   -- the pool fills one prop at a time
+        end
+        if t >= AZ.armAt then
+            AZ.armAt = t + 0.5
+            purgePool()
+            arm()
+        end
+    end
+    arm = function()
+        local need = AZ.turret or AZ.zone or AZ.busy > 0 or AZ.volleys[1] or AZ.walls[1] or AZ.stns[1] or next(AZ.marked)
+        need = need and true or false
+        if need == AZ.on then return end
+        AZ.on = need
+        if need then hook.add("think", "um2_az", tick) else hook.remove("think", "um2_az") end
+    end
+
+    local function recv(name, fn)
+        net.receive(name, function(_, ply) if ply == owner() then fn() end end)
+    end
+    recv("um2_azcfg", function()
+        AZ.turret, AZ.combine = net.readBool(), net.readBool()
+        AZ.range, AZ.rate = num(net.readFloat(), 100, 3000, A.range), num(net.readFloat(), 0.5, 5, A.rate)
+        AZ.speed, AZ.mass = num(net.readFloat(), 500, 8000, A.speed), num(net.readFloat(), 50, 50000, A.mass)
+        AZ.zone, AZ.ring, AZ.zslug = net.readBool(), net.readBool(), net.readBool()
+        AZ.radius = num(net.readFloat(), 60, 1200, A.radius)
+        AZ.wallW, AZ.wallH = num(net.readFloat(), 60, 1000, A.wallW), num(net.readFloat(), 40, 500, A.wallH)
+        local sil = net.readBool()
+        if sil ~= AZ.silent then setSilent(sil) end
+        if not AZ.zone and isValid(AZ.ringH) then AZ.ringH:remove() AZ.ringH = nil end   -- the loop may be about to stop
+        AZ.cfgN = AZ.cfgN + 1
+        arm()
+    end)
+    recv("um2_azwall", function()
+        local p, yaw = net.readVector(), net.readFloat()
+        if not (finiteV(p) and yaw == yaw) then return end
+        placeWall(p, yaw)
+        arm()
+    end)
+    recv("um2_azwall_clr", function()
+        for _, w in ipairs(AZ.walls) do dropWall(w) end
+        AZ.walls = {}
+        arm()
+    end)
+    recv("um2_azstn", function()
+        local p = net.readVector()
+        if finiteV(p) then newStation(p) end
+    end)
+    recv("um2_azstn_clr", function()
+        for _, st in ipairs(AZ.stns) do dropStn(st) end
+        AZ.stns = {}
+        arm()
+    end)
+    -- Silent mode: sounds made by our own props and chargers (impacts, hum, click) are blocked. The hook sees every sound
+    -- in the world, so it exists only while silent mode is on.
+    setSilent = function(on)
+        AZ.silent = on
+        if on then
+            hook.add("EntityEmitSound", "um2_az_silent", function(data)
+                if data.Entity and AZ.mine[data.Entity] then return false end
+            end)
+        else
+            hook.remove("EntityEmitSound", "um2_az_silent")
+        end
+        for _, sl in ipairs(AZ.pool) do
+            if isValid(sl.e) then try(sl.e, "setPhysMaterial", on and "gmod_silent" or "metal") end
+        end
+    end
+    -- stats packet, sent with every stream tick while the menu is open
+    function UM2X.azPush()
+        AZ.pstat = (AZ.pstat or 0) + 1
+        net.start("um2_azstat")
+        net.writeUInt(math.min(AZ.kills, 65535), 16) net.writeUInt(#AZ.walls, 4) net.writeUInt(#AZ.stns, 4) net.writeUInt(#AZ.pool, 5)
+        net.writeEntity(isValid(AZ.target) and AZ.target or game.getWorld())
+        net.send(owner(), true)
+    end
+    -- AZ.cleaned is a test hook: a removed entity stays valid until the end of the tick, so the sim cannot see it vanish
+    function UM2X.azClean()
+        AZ.cleaned = 0
+        for _, sl in ipairs(AZ.pool) do
+            if isValid(sl.e) then pcall(sl.e.remove, sl.e) AZ.cleaned = AZ.cleaned + 1 end
+        end
+        for _, st in ipairs(AZ.stns) do
+            AZ.cleaned = AZ.cleaned + #st.ents
+            dropStn(st)
+        end
+        if isValid(AZ.ringH) then AZ.ringH:remove() end
+    end
+    end
+    azServer()
+
     hook.add("removed", "um2_srv_cleanup", function()
+        UM2X.azClean()
         clearView()
         if POD.flight then dropGroup(POD.flight.group) end
         for _, d in ipairs(POD.debris) do dropGroup(d.holos) end
@@ -970,11 +1678,15 @@ local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = tru
     compass = false, radar = false, espPlayers = false, espNPCs = false, chipTags = false, infoStrip = false,
     feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000,
     pod = true, silent = false, wpMarks = false,
+    azTurret = false, azCombine = false, azRange = CFG.az.range, azRate = CFG.az.rate, azSpeed = CFG.az.speed, azMass = CFG.az.mass,
+    azZone = false, azRing = true, azZSlug = true, azRadius = CFG.az.radius, azWallW = CFG.az.wallW, azWallH = CFG.az.wallH,
     buildGrid = CFG.buildGrid, buildAng = CFG.buildAngSnap, buildSnap = true, buildOwn = CFG.buildOwnOnly,
     wallShape = "square", wallRadius = CFG.wallRadius, wallModel = 1, wallFly = true, wallLean = false, wallGap = false, wallLayers = false }
 local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 },
     radarRange = { 500, 10000 }, espDist = { 500, 10000 },
-    buildGrid = { 1, 128 }, buildAng = { 1, 90 }, wallRadius = { 64, 1500 }, wallModel = { 1, #CFG.wallModels } }
+    buildGrid = { 1, 128 }, buildAng = { 1, 90 }, wallRadius = { 64, 1500 }, wallModel = { 1, #CFG.wallModels },
+    azRange = { 200, 3000 }, azRate = { 0.5, 5 }, azMass = { 100, 10000 }, azSpeed = { 500, 8000 }, azRadius = { 60, 1200 },
+    azWallW = { 60, 1000 }, azWallH = { 40, 500 } }
 local S = {}
 for k, v in pairs(S_DEF) do S[k] = v end
 local D = { profiles = {}, maps = {}, imported = false }   -- profiles, per-map waypoints (stage 3), import flag
@@ -1498,6 +2210,7 @@ sync = function()
     if open and tab == "server" then m = m + 4 end
     if S.feed or (open and tab == "server") then m = m + 8 end
     setWant(m)
+    if UM2X.azSync then UM2X.azSync() end   -- anti-zombie settings go to the server when they changed
 end
 
 local function setPalette(on)
@@ -2297,6 +3010,7 @@ local function drawBar()
         if over and not on then box(r.x, 0, r.w, CFG.barH - 1, C.head) end
         text(r.x + r.w / 2, CFG.barH / 2, t[2], "n", on and C.text or (t[3] > 1 and C.dim or C.text), AC, AC)
         if on then box(r.x + 2, CFG.barH - 4, r.w - 4, 3, accent) end
+        if t[1] == "antiz" and (S.azTurret or S.azZone) then text(r.x + r.w - 3, 9, "ON", "s", C.good, AR, AC) end   -- badge
     end
     text(CFG.w - 14, CFG.barH / 2, liveInfo.clockLine, "n", C.text, AR)
 end
@@ -4131,6 +4845,141 @@ ACT.add("wall_r_up", "Wall radius up", "Walls", function() nudge("wallRadius", 5
 ACT.add("wall_r_down", "Wall radius down", "Walls", function() nudge("wallRadius", -50) end)
 end
 
+--============================================================ ANTI-ZOMBIE (stage 5)
+-- Own scope again (main function locals). The server does the work; this side holds the settings, sends them, and shows the stats.
+do
+local V, B = CAM, UM2X.B
+local AZ = { kills = 0, walls = 0, stns = 0, pool = 0, target = nil, sig = nil, sent = 0, got = 0 }
+UM2X.az = AZ
+local KEYS = { "azTurret", "azCombine", "azRange", "azRate", "azSpeed", "azMass", "azZone", "azRing", "azZSlug", "azRadius", "azWallW", "azWallH", "silent" }
+local function sigOf(t)
+    local s = ""
+    for _, k in ipairs(KEYS) do s = s .. tostring(t[k]) .. "," end
+    return s
+end
+AZ.sig = sigOf(S_DEF)   -- the server starts with these values
+
+-- one message with every setting, only when something changed (and the net budget allows it)
+function UM2X.azSync()
+    local sig = sigOf(S)
+    if sig == AZ.sig then return end
+    if net.getBytesLeft() < 1000 then timer.simple(0.5, UM2X.azSync) return end
+    AZ.sig, AZ.sent = sig, AZ.sent + 1
+    net.start("um2_azcfg")
+    net.writeBool(S.azTurret) net.writeBool(S.azCombine)
+    net.writeFloat(S.azRange) net.writeFloat(S.azRate) net.writeFloat(S.azSpeed) net.writeFloat(S.azMass)
+    net.writeBool(S.azZone) net.writeBool(S.azRing) net.writeBool(S.azZSlug)
+    net.writeFloat(S.azRadius) net.writeFloat(S.azWallW) net.writeFloat(S.azWallH)
+    net.writeBool(S.silent)
+    net.send()
+end
+
+net.receive("um2_azstat", function()
+    AZ.kills, AZ.walls, AZ.stns, AZ.pool = net.readUInt(16), net.readUInt(4), net.readUInt(4), net.readUInt(5)
+    local e = net.readEntity()
+    AZ.target = (isValid(e) and e:isNPC()) and e or nil
+    AZ.got = AZ.got + 1
+end)
+
+-- ground point under the crosshair, or under the freecam aim
+local function aimPoint()
+    if V.mode == "freecam" then return B.on and B.aim or V.aimHit end
+    return B.eye()
+end
+local function stationAt(p)
+    if not p then return toast("Aim at the ground first") end
+    net.start("um2_azstn") net.writeVector(p) net.send()
+end
+local function wallAt(p)
+    if not p then return toast("Aim at the ground first") end
+    local d = me:getPos() - p
+    net.start("um2_azwall") net.writeVector(p) net.writeFloat(math.deg(math.atan2(d.y, d.x))) net.send()   -- the panel faces you
+    toast("Shield wall placed")
+end
+local function markerPoint()
+    if V.mode == "map" and V.mkOk then return V.mkPos end
+    toast("Place a valid marker on the deploy map first")
+end
+
+
+function DRAW.antiz()
+    local x, y, w, h = cell(3, 2, 1, 1, 1, 2)
+    local cx, cy, cw = card(x, y, w, h, "Rod strike")
+    text(x + w - 10, y + CFG.cardHead / 2, S.azTurret and "TURRET ON" or "TURRET off", "s", S.azTurret and C.good or C.dim, AR)
+    toggleRow("az_turret", cx, cy, cw, "Rod strikes on", S.azTurret)
+    toggleRow("az_combine", cx, cy + 28, cw, "Also shoot Combine", S.azCombine)
+    slider("az_range", cx, cy + 66, cw, "Range (units)", "azRange", numStr(floor(S.azRange)))
+    slider("az_rate", cx, cy + 112, cw, "Time between drops (s)", "azRate", numStr(S.azRate))
+    slider("az_mass", cx, cy + 158, cw, "Rod mass (kg, strike and zone)", "azMass", numStr(floor(S.azMass)))
+    slider("az_speed", cx, cy + 204, cw, "Slug speed (units per second)", "azSpeed", numStr(floor(S.azSpeed)))
+    local tg = isValid(AZ.target) and AZ.target   -- the struck NPC may be gone by now
+    row(cx, cy + 262, cw, "Rod target", tg and tg:getClass() or "-", tg and C.warn or C.dim)
+    row(cx, cy + 288, cw, "Kills this session", numStr(AZ.kills), C.good)
+    text(cx, cy + 322, "A rod falls, splits, one small rod per target.", "s", C.dim)
+
+    x, y, w, h = cell(3, 2, 2, 1)
+    cx, cy, cw = card(x, y, w, h, "Repel zone")
+    text(x + w - 10, y + CFG.cardHead / 2, S.azZone and "ZONE ON" or "ZONE off", "s", S.azZone and C.good or C.dim, AR)
+    toggleRow("az_zone", cx, cy, cw, "Zone on", S.azZone)
+    toggleRow("az_zslug", cx, cy + 28, cw, "Slug strikes", S.azZSlug)
+    toggleRow("az_ring", cx, cy + 56, cw, "Show the ring", S.azRing)
+    slider("az_radius", cx, cy + 96, cw, "Radius (units)", "azRadius", numStr(floor(S.azRadius)))
+
+    x, y, w, h = cell(3, 2, 2, 2)
+    cx, cy, cw = card(x, y, w, h, "Shield walls")
+    slider("az_ww", cx, cy, cw, "Width (units)", "azWallW", numStr(floor(S.azWallW)))
+    slider("az_wh", cx, cy + 46, cw, "Height (units)", "azWallH", numStr(floor(S.azWallH)))
+    local bw = (cw - 10) / 2
+    button("az_wall", cx, cy + 96, bw, 34, "Wall at crosshair")
+    button("az_wall_clr", cx + bw + 10, cy + 96, bw, 34, "Clear (" .. AZ.walls .. ")")
+    text(cx, cy + 146, "Pushes zombies back; the panel faces you.", "s", C.dim)
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Heal station pod")
+    local tw3 = (cw - 20) / 3
+    button("az_stn_aim", cx, cy, tw3, 34, "At crosshair")
+    button("az_stn_me", cx + tw3 + 10, cy, tw3, 34, "On me")
+    button("az_stn_marker", cx + (tw3 + 10) * 2, cy, tw3, 34, "At drop zone")
+    button("az_stn_clr", cx, cy + 44, cw, 30, "Remove stations (" .. AZ.stns .. ")")
+    text(cx, cy + 92, "Suit and health charger inside a pod that drops in.", "s", C.dim)
+
+    x, y, w, h = cell(3, 2, 3, 2)
+    cx, cy, cw = card(x, y, w, h, "Status")
+    row(cx, cy, cw, "Turret", S.azTurret and "on" or "off", S.azTurret and C.good or C.dim)
+    row(cx, cy + 26, cw, "Repel zone", S.azZone and "on" or "off", S.azZone and C.good or C.dim)
+    row(cx, cy + 52, cw, "Combine targets", S.azCombine and "yes" or "no")
+    row(cx, cy + 78, cw, "Rod props ready", numStr(AZ.pool))
+    row(cx, cy + 104, cw, "Walls up", numStr(AZ.walls))
+    row(cx, cy + 130, cw, "Stations up", numStr(AZ.stns))
+    toggleRow("silent_toggle", cx, cy + 170, cw, "Silent mode (no sounds)", S.silent)
+end
+
+-- actions (palette): the same functions the cards use
+local function flip(id, label, key)
+    ACT.add(id, label, "AntiZ", function()
+        S[key] = not S[key]
+        toast(label .. ": " .. (S[key] and "on" or "off"))
+        changed()
+    end)
+end
+flip("az_turret", "Rod strike turret", "azTurret")
+flip("az_combine", "Also shoot Combine", "azCombine")
+flip("az_zone", "Repel zone", "azZone")
+flip("az_zslug", "Zone slug strikes", "azZSlug")
+flip("az_ring", "Zone ring", "azRing")
+for _, n in ipairs({ { "range", "azRange", 100 }, { "rate", "azRate", 0.25 }, { "mass", "azMass", 500 }, { "speed", "azSpeed", 250 },
+    { "radius", "azRadius", 40 }, { "ww", "azWallW", 50 }, { "wh", "azWallH", 25 } }) do
+    ACT.add("az_" .. n[1] .. "_up", "AntiZ " .. n[1] .. " up", "AntiZ", function() nudge(n[2], n[3]) end)
+    ACT.add("az_" .. n[1] .. "_down", "AntiZ " .. n[1] .. " down", "AntiZ", function() nudge(n[2], -n[3]) end)
+end
+ACT.add("az_wall", "Shield wall at the crosshair", "AntiZ", function() wallAt(aimPoint()) end)
+ACT.add("az_wall_clr", "Shield walls: remove all", "AntiZ", function() net.start("um2_azwall_clr") net.send() end)
+ACT.add("az_stn_aim", "Heal station at the crosshair", "AntiZ", function() stationAt(aimPoint()) end)
+ACT.add("az_stn_me", "Heal station on me", "AntiZ", function() stationAt(me:getPos() + me:getForward() * 90) end)
+ACT.add("az_stn_marker", "Heal station at the map marker", "AntiZ", function() stationAt(markerPoint()) end)
+ACT.add("az_stn_clr", "Heal stations: remove all", "AntiZ", function() net.start("um2_azstn_clr") net.send() end)
+end
+
 --============================================================ INPUT
 local TYPED = { [KEY.SPACE] = " " }
 for i = 0, 25 do
@@ -4217,6 +5066,7 @@ net.receive("um2_cmd", function()
 end)
 
 --============================================================ DRAW HOOK
+local DRAG_STEP = { scale = 100, azRate = 20 }   -- slider resolution: steps per unit (default 1 unit)
 local function dragUpdate()
     if not drag then return end
     if not input.isMouseDown(MOUSE.LEFT) then drag = nil return end
@@ -4225,7 +5075,8 @@ local function dragUpdate()
     if not r then drag = nil return end
     local f = clampv((pointer.x - r.x) / r.w, 0, 1)
     local v = lim[1] + f * (lim[2] - lim[1])
-    if drag.key == "scale" then v = floor(v * 100 + 0.5) / 100 else v = floor(v + 0.5) end
+    local st = DRAG_STEP[drag.key]
+    if st then v = floor(v * st + 0.5) / st else v = floor(v + 0.5) end
     if v ~= S[drag.key] then S[drag.key] = v changed() end
 end
 

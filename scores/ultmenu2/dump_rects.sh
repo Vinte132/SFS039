@@ -8,7 +8,7 @@ import json, sys
 w = json.load(open("scores/ultmenu2/world2.json"))
 ev = [{"t": 0.5, "key": "INSERT"}, {"t": 1.0, "lua": "return json.encode(UM2X.rect)", "realm": "owner"}]
 t = 1.1
-tabs = ["settings", "players", "server", "chips", "npcs", "inspect", "perms", "camera", "travel", "build", "walls"]
+tabs = ["settings", "players", "server", "chips", "npcs", "inspect", "perms", "camera", "travel", "build", "walls", "antiz"]
 for tab in tabs:
     ev.append({"t": t, "lua": "UM2X.go('%s') return 1" % tab, "realm": "owner"})
     if tab == "travel":
@@ -29,7 +29,7 @@ python3 - "$OUT" <<'P'
 import sys, json, glob
 rep = json.load(open(glob.glob(sys.argv[1] + "/**/report.json", recursive=True)[0]))
 outs = [json.loads(p[2].split("[lua] ", 1)[1]) for p in rep["prints"] if "[lua] {" in p[2]]
-names = ["overview", "settings", "players", "server", "chips", "npcs", "inspect", "perms", "camera", "travel", "build", "walls", "palette", "map"]
+names = ["overview", "settings", "players", "server", "chips", "npcs", "inspect", "perms", "camera", "travel", "build", "walls", "antiz", "palette", "map"]
 d = {"resolution": [1920, 1080]}
 d.update(dict(zip(names, outs)))
 json.dump(d, open("scores/ultmenu2/rects.json", "w"), indent=1, sort_keys=True)

@@ -1,0 +1,62 @@
+{
+ "duration": 6,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "track": {
+  "door": "return (function() local s = G.UM2X.az.stns[1] if not s or not s.hinge or not s.landed then return 0 end return math.abs(math.deg(math.acos(math.max(-1, math.min(1, s.hinge:getForward():dot(s.root:getForward())))))) end)()"
+ },
+ "track_every": 0.1,
+ "cfg": {
+  "az.station.doorOpen": 50
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,0,0)) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.door) > 40",
+   "maxv(track.door) < 60"
+  ]
+ }
+}

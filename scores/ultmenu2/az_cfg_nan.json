@@ -1,0 +1,60 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azcfg') net.writeBool(true) net.writeBool(false) net.writeFloat(0/0) net.writeFloat(0/0) net.writeFloat(0/0) net.writeFloat(0/0) net.writeBool(true) net.writeBool(true) net.writeBool(true) net.writeFloat(0/0) net.writeFloat(0/0) net.writeFloat(0/0) net.writeBool(false) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "G.UM2X.az.range == 900",
+   "G.UM2X.az.rate == 1.5",
+   "G.UM2X.az.speed == 3000",
+   "G.UM2X.az.mass == 2300",
+   "G.UM2X.az.radius == 220",
+   "G.UM2X.az.wallW == 300",
+   "G.UM2X.az.wallH == 160"
+  ]
+ }
+}

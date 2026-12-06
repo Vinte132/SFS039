@@ -1,0 +1,47 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#CG.UM2X.acts >= 110",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_turret' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_combine' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_zone' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_zslug' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_ring' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_wall' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_wall_clr' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_stn_aim' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_stn_me' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_stn_marker' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_stn_clr' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_range_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_range_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_rate_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_rate_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_mass_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_mass_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_speed_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_speed_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_radius_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_radius_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_ww_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_ww_down' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_wh_up' then return true end end return false end)()",
+   "return (function() for _, a in ipairs(CG.UM2X.acts) do if a == 'az_wh_down' then return true end end return false end)()"
+  ]
+ }
+}

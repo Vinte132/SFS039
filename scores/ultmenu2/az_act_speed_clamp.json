@@ -1,0 +1,28 @@
+{
+ "duration": 1.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.6,
+   "lua": "for i = 1, 200 do UM2X.run('az_speed_up') end return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.8,
+   "lua": "for i = 1, 400 do UM2X.run('az_speed_down') end return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.azSpeed == 500"
+  ]
+ }
+}

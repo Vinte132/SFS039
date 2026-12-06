@@ -1,0 +1,94 @@
+{
+ "duration": 4.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    200,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    250,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  }
+ ],
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": true,
+    "azRate": 5
+   },
+   "imported": true
+  }
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "G.UM2X.az.splits == 1",
+   "G.UM2X.az.fired == 4"
+  ]
+ }
+}

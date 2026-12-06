@@ -1,0 +1,65 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  }
+ ],
+ "track": {
+  "mz": "return (function() local m = -1e9 for _, s in ipairs(G.UM2X.az.pool) do if s.kind == 'main' and s.busy then m = math.max(m, s.e:getPos().z) end end return m end)()"
+ },
+ "track_every": 0.02,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": true
+   },
+   "imported": true
+  }
+ },
+ "cfg": {
+  "az.rodSpeed": 800
+ },
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     -3000,
+     -3000,
+     400
+    ],
+    "max": [
+     3000,
+     3000,
+     420
+    ]
+   }
+  ]
+ },
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.mz) < 420",
+   "maxv(track.mz) > 150",
+   "G.UM2X.az.splits >= 1"
+  ]
+ }
+}

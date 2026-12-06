@@ -1,0 +1,79 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 5000,
+   "owner": 1
+  }
+ ],
+ "track": {
+  "mz": "return (function() local m = -1e9 for _, s in ipairs(G.UM2X.az.pool) do if s.kind == 'main' and s.busy then m = math.max(m, s.e:getPos().z) end end return m end)()"
+ },
+ "track_every": 0.02,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": true
+   },
+   "imported": true
+  }
+ },
+ "cfg": {
+  "az.rodSpeed": 800,
+  "az.rodHeight": 800
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.mz) > 700",
+   "maxv(track.mz) < 900"
+  ]
+ }
+}

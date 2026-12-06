@@ -1,0 +1,69 @@
+{
+ "duration": 4,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "track": {
+  "ring": "return (function() local n = 0 for _, h in ipairs(holos) do if h.valid and h.model and h.model:find('hq_sphere', 1, true) and h.scale.x > 30 then n = n + 1 end end return n end)()"
+ },
+ "track_every": 0.25,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azZone": true
+   },
+   "imported": true
+  }
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 2.0,
+   "lua": "UM2X.run('az_zone') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.ring) == 1",
+   "last(track.ring) == 0",
+   "G.UM2X.az.on == false"
+  ]
+ }
+}

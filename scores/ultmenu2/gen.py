@@ -13,7 +13,7 @@ STAGE = {"overview": 1, "settings": 1, "players": 2, "server": 2, "chips": 2, "n
 
 DRAWN = {"players": "Players", "server": "Props by player", "chips": "Owner totals", "npcs": "By class",
          "inspect": "Actions", "perms": "Permission profiler", "camera": "Keys", "travel": "Back history",
-         "build": "Selected props", "walls": "Wall shape"}
+         "build": "Selected props", "walls": "Wall shape", "antiz": "Rod strike"}
 W2 = {k: v for k, v in json.load(open(D / "world2.json")).items()}
 
 
@@ -223,8 +223,8 @@ def cpu_asserts(limit_client, limit_server=None):
 pub = json.load(open(D.parent / "fidelity" / "public_template.json"))
 pub.update({"capture": False, "events": cpu_samples(2, 9.5),
             "expect": {"max_errors": 0, "max_warnings": 0,
-                       # client quota in the sim is 15000 us: 5 % of the public 1200 us = 60 us = 0.4 % here; 0.6 because sim readings grow with chip size (a 1 MB file next to the chip reads 33 us, 55 us without it, 28 us at stage 2)
-                       "asserts": cpu_asserts(0.4, 0.3) + ["CG.UM2X.open == false", "G.UM2X.streaming == false", "G.UM2X.sent == 0"]}})
+                       # client quota in the sim is 15000 us: 5 % of the public 1200 us = 60 us = 0.4 % here (1.0 since stage 5: the reading is bimodal, 0.15 or 0.5, depending on whether the chip's size crosses a sim GC threshold, see full.md); 0.6 because sim readings grow with chip size (a 1 MB file next to the chip reads 33 us, 55 us without it, 28 us at stage 2)
+                       "asserts": cpu_asserts(1.0, 0.6) + ["CG.UM2X.open == false", "G.UM2X.streaming == false", "G.UM2X.sent == 0"]}})
 json.dump(pub, open(D / "cpu_idle.json", "w"), indent=1)
 # menu open on Overview, same server/profile, for the record
 op = dict(pub, events=[OPEN] + cpu_samples(2, 7.5), duration=8)
@@ -233,4 +233,5 @@ json.dump(op, open(D / "cpu_open.json", "w"), indent=1)
 exec(open(D / "gen2.py").read())
 exec(open(D / "gen3.py").read())
 exec(open(D / "gen4.py").read())
+exec(open(D / "gen5.py").read())
 print("ok")

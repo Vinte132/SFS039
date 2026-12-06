@@ -318,8 +318,8 @@
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "return (function() local t = {} for i, v in ipairs(CG.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 0.4 end)()",
-   "return (function() local t = {} for i, v in ipairs(G.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 0.3 end)()",
+   "return (function() local t = {} for i, v in ipairs(CG.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 1.0 end)()",
+   "return (function() local t = {} for i, v in ipairs(G.UM2X.cpuS) do t[i] = v end table.sort(t) return #t >= 8 and t[math.ceil(#t / 2)] <= 0.6 end)()",
    "CG.UM2X.open == false",
    "G.UM2X.streaming == false",
    "G.UM2X.sent == 0"

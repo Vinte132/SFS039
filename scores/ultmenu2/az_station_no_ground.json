@@ -1,0 +1,32 @@
+{
+ "duration": 3,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "world": {
+  "floor": false
+ },
+ "events": [
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,0,0)) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#G.UM2X.az.stns == 0",
+   "string.find(table.concat(CG.UM2X.log, '|'), 'no ground', 1, true) ~= nil"
+  ]
+ }
+}

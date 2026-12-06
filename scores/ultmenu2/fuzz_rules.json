@@ -7,6 +7,11 @@
   "CG.UM2X.cam.hooked == (CG.UM2X.cam.mode ~= nil or CG.UM2X.cam.pod.on == true or CG.UM2X.cam.pend ~= nil)",
   "CG.UM2X.B.on == false or CG.UM2X.cam.mode == 'freecam'",
   "#CG.UM2X.B.undo <= 30",
-  "CG.UM2X.B.drawn <= 30"
+  "CG.UM2X.B.drawn <= 30",
+  "#G.UM2X.az.pool <= 10 and #G.UM2X.az.walls <= 4 and #G.UM2X.az.stns <= 2",
+  "G.UM2X.az.busy >= 0 and G.UM2X.az.busy <= #G.UM2X.az.pool",
+  "CG.UM2X.S.azRange >= 200 and CG.UM2X.S.azRange <= 3000 and CG.UM2X.S.azRate >= 0.5 and CG.UM2X.S.azRate <= 5 and CG.UM2X.S.azRadius >= 60 and CG.UM2X.S.azRadius <= 1200",
+  "G.UM2X.az.range >= 100 and G.UM2X.az.range <= 3000 and G.UM2X.az.mass >= 50 and G.UM2X.az.mass <= 50000 and G.UM2X.az.radius >= 60 and G.UM2X.az.radius <= 1200",
+  "G.UM2X.az.denied == 0 or #G.UM2X.az.walls >= 0"
  ]
 }

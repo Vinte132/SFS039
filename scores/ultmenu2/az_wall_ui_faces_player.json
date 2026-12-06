@@ -1,0 +1,84 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    45,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1110,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    868,
+    708
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 3.0,
+   "lua": "UM2X.az.chk = (function() local w = UM2X.az.walls[1] local d = (owner():getPos() - w.pos):getNormalized() return math.abs(w.f:dot(d)) > 0.9 end)() return tostring(UM2X.az.chk)",
+   "realm": "server"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "G.UM2X.az.chk == true"
+  ]
+ }
+}

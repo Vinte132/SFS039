@@ -1,0 +1,84 @@
+{
+ "duration": 4,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "track": {
+  "nh": "#holos"
+ },
+ "track_every": 0.25,
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,-300,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,-200,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.1,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,-100,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.4,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,0,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.7,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,100,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 2.0,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,200,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#G.UM2X.az.walls == 4",
+   "maxv(track.nh) <= 20"
+  ]
+ }
+}

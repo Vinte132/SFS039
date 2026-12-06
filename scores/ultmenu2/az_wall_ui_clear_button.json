@@ -1,0 +1,90 @@
+{
+ "duration": 5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,0,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1110,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "lua": "return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 2.2,
+   "cursor": [
+    1052,
+    708
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.25,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "#G.UM2X.az.walls == 0",
+   "CG.UM2X.az.walls == 0"
+  ]
+ }
+}

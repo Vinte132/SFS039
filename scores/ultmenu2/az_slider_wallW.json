@@ -1,0 +1,62 @@
+{
+ "duration": 3.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1110,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.5,
+   "cursor": [
+    784,
+    623
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.55,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.8,
+   "cursor": [
+    960,
+    623
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "key": "MOUSE1",
+   "down": false
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "math.abs(CG.UM2X.S.azWallW - 530.0) < 56.4",
+   "math.abs(G.UM2X.az.wallW - CG.UM2X.S.azWallW) < 0.01"
+  ]
+ }
+}

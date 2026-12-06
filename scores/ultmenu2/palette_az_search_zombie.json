@@ -1,0 +1,23 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "/um2 antiz"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.palette == true",
+   "#CG.UM2X.pal.res >= 25"
+  ]
+ }
+}

@@ -1,0 +1,72 @@
+{
+ "duration": 2.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "azTurret": true,
+    "azCombine": true,
+    "azRange": 1500,
+    "azZone": true,
+    "azRadius": 400,
+    "azWallW": 500,
+    "silent": true,
+    "azRate": 2.5
+   },
+   "imported": true
+  }
+ },
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "G.UM2X.az.turret == true",
+   "G.UM2X.az.combine == true",
+   "G.UM2X.az.range == 1500",
+   "G.UM2X.az.zone == true",
+   "G.UM2X.az.radius == 400",
+   "G.UM2X.az.wallW == 500",
+   "G.UM2X.az.silent == true",
+   "CG.UM2X.S.azRate == 2.5",
+   "G.UM2X.az.rate == 2.5"
+  ]
+ }
+}

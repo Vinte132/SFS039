@@ -1,0 +1,68 @@
+{
+ "duration": 9,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    50,
+    25,
+    0
+   ],
+   "health": 60,
+   "owner": 1
+  }
+ ],
+ "track": {
+  "nh": "#holos",
+  "fl": "return (G.UM2X.az.walls[1] and (G.UM2X.az.walls[1].flashT or 0)) or 0",
+  "pb": "return (function() for _, h in ipairs(holos) do if h.valid and h.model and h.model:find('holograms/cube', 1, true) and h.scale.y > 5 then return h.pos.z - h.scale.z * 6 end end return 99 end)()"
+ },
+ "track_every": 0.1,
+ "world": {
+  "floor": 0,
+  "boxes": [
+   {
+    "min": [
+     150,
+     -400,
+     0
+    ],
+    "max": [
+     500,
+     400,
+     40
+    ]
+   }
+  ]
+ },
+ "events": [
+  {
+   "t": 1.0,
+   "lua": "net.start('um2_azwall') net.writeVector(Vector(150,0,0)) net.writeFloat(90) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 6.0,
+   "lua": "UM2X.run('az_wall_clr') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "maxv(track.nh) >= 1",
+   "maxv(track.nh) <= 5",
+   "last(track.nh) == 0",
+   "maxv(track.fl) > 0",
+   "return (function() local hi, lo = -99, 99 for i, v in ipairs(track.pb) do if v < 90 then hi = math.max(hi, v) lo = math.min(lo, v) end end return hi < 3 and lo > -3 end)()"
+  ]
+ }
+}

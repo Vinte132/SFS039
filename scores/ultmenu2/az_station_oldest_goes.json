@@ -1,0 +1,65 @@
+{
+ "duration": 6,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "world": {
+  "map": "gm_flatgrass"
+ },
+ "chip_pos": [
+  0,
+  0,
+  4
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,0,0)) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.8,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,200,0)) net.send() return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 1.1,
+   "lua": "net.start('um2_azstn') net.writeVector(Vector(300,-200,0)) net.send() return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "math.abs(G.UM2X.az.stns[1].L.y - 200) < 5",
+   "math.abs(G.UM2X.az.stns[2].L.y + 200) < 5"
+  ]
+ }
+}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every ultmenu2 scenario and prints PASS/FAIL per scenario. Exit 1 if any fails.
+# Runs every ultmenu2 scenario (stages 1-3) and prints PASS/FAIL per scenario. Exit 1 if any fails.
 # Scenarios that read the saved file (settings_*, profile_*) run on the fake-FS copy test_fs.txt.
 cd "$(dirname "$0")/../.." || exit 1
 SF=sfsim-iterate/scripts/sfsim.py

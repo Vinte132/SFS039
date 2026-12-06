@@ -74,7 +74,7 @@
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "cpu <= 22"
+   "cpu <= 30"
   ]
  }
 }

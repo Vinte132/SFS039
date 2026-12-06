@@ -1,0 +1,45 @@
+{
+ "duration": 6,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    957,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "cpu <= 60"
+  ]
+ }
+}

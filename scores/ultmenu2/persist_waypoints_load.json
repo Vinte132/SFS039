@@ -1,0 +1,41 @@
+{
+ "duration": 2,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {},
+   "imported": true,
+   "maps": {
+    "gm_flatgrass": [
+     {
+      "n": "A",
+      "x": 1,
+      "y": 2,
+      "z": 3
+     },
+     {
+      "n": "B",
+      "x": 4,
+      "y": 5,
+      "z": 6
+     }
+    ]
+   }
+  }
+ },
+ "events": [],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return (function() local n = 0 for _, l in pairs(CG.UM2X.D.maps) do n = n + #l end return n end)() == 2",
+   "CG.UM2X.D.maps.gm_flatgrass[2].n == 'B'"
+  ]
+ }
+}

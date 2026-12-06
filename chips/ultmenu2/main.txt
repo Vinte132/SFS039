@@ -2,7 +2,7 @@
 --@author v
 --@shared
 
--- UM2 "Slate": owner-only utility menu, rebuilt from scratch (stage 1 core shell, stage 2 info tabs + HUD overlays).
+-- UM2 "Slate": owner-only utility menu, rebuilt from scratch (stage 1 core shell, stage 2 info tabs + HUD overlays, stage 3 camera and travel).
 -- Layout: top command bar (tabs) over a card grid. A command palette lists every button.
 -- Test hooks: the global table UM2X (open, tab, palette, S, rect, acts, log) exists in both realms.
 
@@ -35,6 +35,41 @@ local CFG = {
     feedTime      = 8,          -- seconds an entry stays on the HUD
     labelMax      = 24,         -- ESP / chip tag labels drawn per frame
     radarSize     = 170,        -- design pixels
+    -- camera (stage 3)
+    specStream    = 0.1,        -- seconds between spectate position packets
+    pvsNative     = true,       -- false forces the view-entity hologram instead of setPVSPoint
+    pvsHolo       = true,       -- fall back to that hologram when setPVSPoint is missing
+    orbitDist     = 200, orbitMin = 50, orbitMax = 2000,
+    mouseSens     = 0.05,
+    zoomSpeed     = 200,        -- orbit zoom, units per second (W / S)
+    freeSpeed     = 200,        -- freecam speed, units per second (wheel scales it)
+    fov           = 100,
+    freecamKey    = "F",        -- toggles the standalone freecam
+    stopKey       = "X",        -- ends any camera mode
+    deployKey     = "SPACE",    -- deploys at the map marker / spawns at the freecam aim
+    freeMaxDist   = 16384,      -- freecam aim trace length
+    mapHeight     = 1500,       -- start view height of the deploy map
+    mapFreeMin    = 64,         -- closest zoom (units of view height)
+    mapCut        = 200,        -- roof cut above the target; PGUP / PGDN change it
+    mapCutStep    = 50,
+    mapGrid       = 512,        -- grid spacing in units (doubles while zooming out)
+    mapThreatR    = 600,        -- NPCs this close to the marker count as threats
+    maxWaypoints  = 24,
+    backHistory   = 8,          -- teleport-back positions the server keeps
+    tpOffset      = Vector(0, 0, -44),   -- seat origin relative to the destination floor point
+    -- drop pod
+    podFor        = { deploy = true, player = true, camera = false, waypoint = false, freecam = false },
+    podModel      = "models/props_combine/headcrabcannister01a.mdl",
+    podRock       = "models/perftest/rocksground01a.mdl",
+    podLight      = "models/effects/vol_light.mdl",
+    podSink       = 24, podHeight = 4000, podAngle = 22, podTime = 1.6, podV0 = 0.35,
+    podRocks      = 8, podRockRadius = { 40, 130 }, podRockScale = { 0.35, 0.8 },
+    podLightScale = 1.5, podLightOffset = Vector(0, 0, 8),
+    podLinger     = 12, podExitDist = 60, podPlayerOffset = 110,
+    podShake      = 6, podHold = 0.9, podCamDist = 340, podCamHeight = 140, podChase = 260,
+    podFx         = { "ThumperDust", "Explosion" },
+    podSnd        = { incoming = "weapons/mortar/mortar_shell_incomming1.wav", impact = "ambient/explosions/explode_4.wav",
+        debris = "physics/concrete/boulder_impact_hard4.wav" },
 }
 
 UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0 }
@@ -167,21 +202,107 @@ if SERVER then
         if ply == owner() then setMask(net.readUInt(4)) end
     end)
 
-    -- teleport trick: a hidden seat is moved to the target, the owner is seated by a simulated use, then ejected
-    local TP = { busy = false, id = 0 }
-    local function seatJump(dest)
+    -- ===== camera support: while the owner's camera is detached the server keeps the area around it networked
+    local VIEW = { target = nil, holo = nil, set = false, native = CFG.pvsNative, on = false }
+    UM2X.view = VIEW
+    local function clearView()
         local me = owner()
-        if TP.busy or not isValid(me) then return sendToast("Teleport busy, try again") end
-        if not prop.canSpawn() then return sendToast("Teleport: prop limit or cooldown") end
+        if not isValid(me) then return end
+        if VIEW.set then VIEW.set = false pcall(me.clearPVSPoints, me) end
+        if isValid(VIEW.holo) then
+            pcall(me.setViewEntity, me, me)
+            VIEW.holo:remove()
+        end
+        VIEW.holo = nil
+    end
+
+    -- setPVSPoint when the build has it; otherwise a see-through hologram becomes the owner's view entity
+    local function setPVS(p)
+        local me = owner()
+        if not isValid(me) then return end
+        if VIEW.native then
+            if pcall(me.setPVSPoint, me, 1, p) then VIEW.set = true return end
+            VIEW.native = false
+        end
+        if not CFG.pvsHolo then return end
+        if not isValid(VIEW.holo) then
+            if not hologram.canSpawn() then return end
+            local ok, h = pcall(hologram.create, p, Angle(), "models/hunter/blocks/cube025x025x025.mdl", Vector(0.1))
+            if not ok or not isValid(h) then return end
+            h:setColor(Color(255, 255, 255, 0))   -- alpha 0: setNoDraw on the server would stop it networking
+            VIEW.holo = h
+        end
+        VIEW.holo:setPos(p)
+        if me:getViewEntity() ~= VIEW.holo then pcall(me.setViewEntity, me, VIEW.holo) end
+        UM2X.pvsHolo = true
+    end
+
+    local function specTick()
+        local t = VIEW.target
+        if not isValid(t) then return end
+        net.start("um2_specpos") net.writeUInt(t:entIndex(), 16) net.writeVector(t:getPos()) net.send(owner(), true)
+    end
+
+    net.receive("um2_spec_t", function(_, ply)
+        if ply ~= owner() then return end
+        local e = net.readEntity()
+        VIEW.target = (isValid(e) and e:isPlayer()) and e or nil
+        if VIEW.target then timer.create("um2_specpos", CFG.specStream, 0, specTick) else timer.remove("um2_specpos") end
+    end)
+    net.receive("um2_spec_x", function(_, ply)
+        if ply ~= owner() then return end
+        VIEW.target, VIEW.on = nil, false
+        timer.remove("um2_specpos")
+        clearView()
+    end)
+    net.receive("um2_pvs", function(_, ply)
+        if ply ~= owner() then return end
+        VIEW.on = true
+        UM2X.pvsN = (UM2X.pvsN or 0) + 1
+        setPVS(net.readVector())
+    end)
+    net.receive("um2_sky", function(_, ply)
+        if ply ~= owner() then return end
+        local ok, l = pcall(find.byClass, "sky_camera")
+        local e = ok and l and l[1]
+        net.start("um2_skypos")
+        net.writeBool(isValid(e))
+        net.writeVector(isValid(e) and e:getPos() or Vector(0, 0, 0))
+        net.send(owner())
+    end)
+
+    -- ===== teleport: a hidden seat is moved to the target, the owner is seated by a simulated use, then ejected
+    local TP = { busy = false, id = 0, hist = {} }
+    local function sendHist()
+        net.start("um2_hist") net.writeUInt(#TP.hist, 8) net.send(owner())
+    end
+    local function pushHist(p)
+        local last = TP.hist[#TP.hist]
+        if last and last:getDistanceSqr(p) < 4096 then return end
+        TP.hist[#TP.hist + 1] = p
+        if #TP.hist > CFG.backHistory then table.remove(TP.hist, 1) end
+        sendHist()
+    end
+
+    local function seatJump(dest, cb, noHist)
+        local me = owner()
+        local function fail(msg)
+            if msg then sendToast(msg) end
+            if cb then cb(false) end
+        end
+        if TP.busy or not isValid(me) then return fail("Teleport busy, try again") end
+        if not prop.canSpawn() then return fail("Teleport: prop limit or cooldown") end
         local ok, seat = pcall(prop.createSeat, me:getPos(), Angle(), CFG.tpSeat, true)
-        if not ok or not isValid(seat) then return sendToast("Teleport failed: no seat") end
+        if not ok or not isValid(seat) then return fail("Teleport failed: no seat") end
         TP.busy, TP.id = true, TP.id + 1
         UM2X.tps = UM2X.tps + 1
+        if not noHist then pushHist(me:getPos()) end
         local id = TP.id
         local function finish(arrived)
             if isValid(seat) then seat:remove() end
             if TP.id == id then TP.busy = false end
             if arrived then UM2X.tpDone = UM2X.tpDone + 1 end
+            if cb then local c = cb cb = nil c(arrived) end
         end
         timer.simple(2, function() if TP.busy and TP.id == id then finish(false) end end)
         seat:setNoDraw(true)
@@ -200,11 +321,251 @@ if SERVER then
         end)
     end
 
+    local HULL_MIN, HULL_MAX = Vector(-16, -16, 0), Vector(16, 16, 72)
+    local function groundAt(p, up)
+        local tr = trace.line(p + Vector(0, 0, up or 64), p - Vector(0, 0, 4096), owner())
+        if tr and tr.Hit and not tr.StartSolid then return tr.HitPos end
+    end
+    -- the floor under a point, searched from far above; the point itself when nothing is below
+    local function floorUnder(p)
+        local tr = trace.line(p + Vector(0, 0, 16), p - Vector(0, 0, 32768), owner())
+        return (tr and tr.Hit) and tr.HitPos or p
+    end
+
+    -- ===== drop pod: holo pod falls in, rocks fly, a light flashes, the owner is seated out at the landing
+    local POD = { flight = nil, id = 0, debris = {}, fl = {}, silent = false }
+    UM2X.snds, UM2X.pods, UM2X.podLand, UM2X.rocks = 0, 0, 0, 0
+    local UPV = Vector(0, 0, 1)
+    local function rnd(a, b) return a + math.random() * (b - a) end
+    local function ease(k) return CFG.podV0 * k + (1 - CFG.podV0) * k * k end
+
+    local function snd(ent, path, lvl, pitch)
+        if POD.silent or not path or not isValid(ent) then return end
+        UM2X.snds = UM2X.snds + 1
+        pcall(ent.emitSound, ent, path, lvl or 100, pitch or 100, 1)
+    end
+    local function fx(name, pos, scale)
+        if not effect.canCreate() then return end
+        if POD.silent and name == "Explosion" then return end   -- that effect carries its own boom
+        pcall(effect.create, name, { origin = pos, normal = UPV, scale = scale, magnitude = scale, radius = 256 })
+    end
+    local function newHolo(group, pos, ang, model, scale)
+        if not hologram.canSpawn() then return end
+        local ok, h = pcall(hologram.create, pos, ang, model, Vector(scale))
+        if not ok or not isValid(h) then return end
+        group[#group + 1] = h
+        return h
+    end
+    local function dropGroup(g)
+        for _, h in ipairs(g) do if isValid(h) then h:remove() end end
+    end
+    -- make room for a new pod by dropping the oldest leftover rocks
+    local function freeDebris(need)
+        while #POD.debris > 0 and hologram.hologramsLeft() < need do dropGroup(table.remove(POD.debris, 1).holos) end
+    end
+
+    -- where the pod starts: up and back along a random tilt, shortened under a ceiling
+    local function podStart(L)
+        local H = CFG.podHeight
+        local function room(back)
+            local tr = trace.line(L + back * 16, L + back * H, owner())
+            if not tr or not tr.Hit then return H end
+            if tr.HitSky then return math.max(64, tr.Fraction * H) end
+            return tr.Fraction * H - 48
+        end
+        local yaw, tilt = math.random() * 6.2832, math.rad(CFG.podAngle)
+        local back = Vector(math.sin(tilt) * math.cos(yaw), math.sin(tilt) * math.sin(yaw), math.cos(tilt))
+        local len = room(back)
+        if len < H * 0.3 then
+            local l2 = room(UPV)
+            if l2 > len then back, len = UPV, l2 end
+        end
+        len = math.max(len, 120)
+        return L + back * len, len
+    end
+
+    -- a standing spot beside the landing, found by hull test, preferring away from the pod's approach
+    local function exitSpot(L, dir)
+        local flat = Vector(-dir.x, -dir.y, 0)
+        flat = flat:getLength() < 0.05 and Vector(1, 0, 0) or flat:getNormalized()
+        local side = Vector(-flat.y, flat.x, 0)
+        for _, d in ipairs({ flat, side, side * -1, flat * -1 }) do
+            local g = groundAt(L + d * CFG.podExitDist, 48)
+            if g then
+                local h = trace.hull(g + Vector(0, 0, 4), g + Vector(0, 0, 6), HULL_MIN, HULL_MAX, owner())
+                if h and not h.Hit and not h.StartSolid then return g end
+            end
+        end
+        return L
+    end
+
+    local function podDone(id, ok)
+        net.start("um2_pod_done") net.writeUInt(id, 16) net.writeBool(ok) net.send(owner())
+        if not VIEW.on then clearView() end
+    end
+
+    local function podTimer()
+        local t, f = timer.curtime(), POD.flight
+        if f then
+            if not isValid(f.pod) or not isValid(owner()) then
+                POD.flight = nil
+                dropGroup(f.group)
+                podDone(f.id, false)
+            else
+                if f.destFn and t >= f.nextDest then
+                    f.nextDest = t + 0.1
+                    local nl = f.destFn()
+                    if nl then
+                        f.L = nl
+                        net.start("um2_pod_dest") net.writeUInt(f.id, 16) net.writeVector(nl) net.send(owner(), true)
+                    end
+                end
+                local k = math.min(1, (t - f.t0) / f.dur)
+                local dir = (f.L - f.start):getNormalized()
+                local pos = f.start + (f.L - f.start) * ease(k)
+                f.pod:setPos(pos)
+                f.pod:setAngles(dir:getAngle())
+                if isValid(f.beacon) then
+                    f.beacon:setPos(f.L + CFG.podLightOffset)
+                    f.beacon:setColor(Color(255, 150, 60, 100 + 80 * math.sin(t * 14)))
+                end
+                setPVS(pos)
+                if k >= 1 then POD.land(f, dir) end
+            end
+        end
+        for i = #POD.fl, 1, -1 do
+            local a = POD.fl[i]
+            if not isValid(a.h) then
+                table.remove(POD.fl, i)
+            else
+                local k = math.min(1, (t - a.t0) / a.dur)
+                if a.kind == "rock" then
+                    a.h:setPos(a.from + (a.to - a.from) * k + UPV * (4 * a.up * k * (1 - k)))
+                    a.h:setAngles(Angle(a.a0.p + (a.a1.p - a.a0.p) * k, a.a0.y + (a.a1.y - a.a0.y) * k, a.a0.r + (a.a1.r - a.a0.r) * k))
+                else
+                    a.h:setScale(Vector(CFG.podLightScale * (1 + 1.8 * k)))
+                    a.h:setColor(Color(255, 170, 90, 230 * (1 - k)))
+                end
+                if k >= 1 then
+                    if a.kind == "flash" then a.h:remove() end
+                    table.remove(POD.fl, i)
+                end
+            end
+        end
+        for i = #POD.debris, 1, -1 do
+            local d = POD.debris[i]
+            if t >= d.fade then
+                local k = (t - d.fade) / 1.5
+                if k >= 1 then dropGroup(d.holos) table.remove(POD.debris, i)
+                else
+                    for _, h in ipairs(d.holos) do if isValid(h) then h:setColor(Color(255, 255, 255, 255 * (1 - k))) end end
+                end
+            end
+        end
+        if not POD.flight and #POD.fl == 0 and #POD.debris == 0 then timer.remove("um2_pod") end
+    end
+
+    function POD.land(f, dir)
+        POD.flight = nil
+        UM2X.podLand = UM2X.podLand + 1
+        local t, L, group = timer.curtime(), f.L, f.group
+        f.pod:setPos(L + dir * CFG.podSink)
+        f.pod:setAngles(dir:getAngle() + Angle(rnd(-4, 4), 0, rnd(-4, 4)))
+        snd(f.pod, CFG.podSnd.impact, 140, rnd(90, 105))
+        snd(f.pod, CFG.podSnd.debris, 110, rnd(85, 100))
+        for i, name in ipairs(CFG.podFx) do fx(name, L + UPV * 4, i == 1 and 2 or 1) end
+        if isValid(f.beacon) then POD.fl[#POD.fl + 1] = { kind = "flash", h = f.beacon, t0 = t, dur = 1.1 } end
+        for _ = 1, CFG.podRocks do
+            local a = math.random() * 6.2832
+            local r = rnd(CFG.podRockRadius[1], CFG.podRockRadius[2])
+            local g = groundAt(L + Vector(math.cos(a) * r, math.sin(a) * r, 0), 48)
+            if g then
+                local a0 = Angle(rnd(0, 360), rnd(0, 360), rnd(0, 360))
+                local h = newHolo(group, L + UPV * 10, a0, CFG.podRock, rnd(CFG.podRockScale[1], CFG.podRockScale[2]))
+                if h then
+                    UM2X.rocks = UM2X.rocks + 1
+                    POD.fl[#POD.fl + 1] = { kind = "rock", h = h, from = L + UPV * 10, to = g - UPV * 2, t0 = t,
+                        dur = rnd(0.3, 0.55), up = rnd(40, 120), a0 = a0, a1 = Angle(rnd(-12, 12), rnd(0, 360), rnd(-12, 12)) }
+                end
+            end
+        end
+        POD.debris[#POD.debris + 1] = { holos = group, fade = t + CFG.podLinger }
+        net.start("um2_pod_land") net.writeUInt(f.id, 16) net.writeVector(L) net.send(owner())
+        local id = f.id
+        seatJump(exitSpot(L, dir) + CFG.tpOffset, function(ok) podDone(id, ok) end, true)
+    end
+
+    -- destFn() gives the landing point (called again while the pod flies when homing is set)
+    local function podTP(destFn, homing, silent)
+        POD.silent = silent
+        if POD.flight or TP.busy then return podDone(0, false) end
+        local L = destFn()
+        if not L then return podDone(0, false) end
+        freeDebris(CFG.podRocks + 3)
+        local start, len = podStart(L)
+        local dir = (L - start):getNormalized()
+        local group = {}
+        local pod = newHolo(group, start, dir:getAngle(), CFG.podModel, 1)
+        if not pod then
+            sendToast("Drop pod: hologram limit, teleporting normally")
+            podDone(0, false)
+            return seatJump(exitSpot(L, dir) + CFG.tpOffset)
+        end
+        local beacon = newHolo(group, L + CFG.podLightOffset, Angle(), CFG.podLight, CFG.podLightScale)
+        if beacon then beacon:setColor(Color(255, 150, 60, 120)) end
+        pcall(pod.setTrails, pod, 56, 0, 1.4, "trails/smoke", Color(110, 100, 90, 220), nil, false)
+        snd(pod, CFG.podSnd.incoming, 120)
+        POD.id = POD.id % 65535 + 1
+        local t = timer.curtime()
+        POD.flight = { id = POD.id, start = start, L = L, destFn = homing and destFn or nil, nextDest = t + 0.1,
+            t0 = t, dur = CFG.podTime * math.max(0.35, math.min(1, len / CFG.podHeight)), pod = pod, beacon = beacon, group = group }
+        UM2X.pods = UM2X.pods + 1
+        net.start("um2_pod_start")
+        net.writeUInt(POD.id, 16) net.writeVector(start) net.writeVector(L) net.writeFloat(POD.flight.dur)
+        net.send(owner())
+        if not timer.exists("um2_pod") then timer.create("um2_pod", 0.03, 0, podTimer) end
+    end
+
     net.receive("um2_tp", function(_, ply)
         if ply ~= owner() then return end
-        local t = net.readEntity()
+        local t, pod, silent = net.readEntity(), net.readBool(), net.readBool()
         if not isValid(t) or not t:isPlayer() or t == owner() then return sendToast("Teleport: pick another player") end
-        seatJump(t:getPos() + Vector(0, 0, CFG.tpLift))
+        if pod then
+            local a = math.random() * 6.2832
+            local off = Vector(math.cos(a), math.sin(a), 0) * CFG.podPlayerOffset
+            podTP(function()
+                if not isValid(t) then return end
+                return groundAt(t:getPos() + off + Vector(0, 0, 32), 32) or t:getPos()
+            end, true, silent)
+        else
+            seatJump(t:getPos() + Vector(0, 0, CFG.tpLift))
+        end
+    end)
+
+    net.receive("um2_tpos", function(_, ply)
+        if ply ~= owner() then return end
+        local p, pod, silent = net.readVector(), net.readBool(), net.readBool()
+        local g = floorUnder(p)
+        if pod then podTP(function() return g end, false, silent) else seatJump(g + CFG.tpOffset) end
+    end)
+
+    net.receive("um2_back", function(_, ply)
+        if ply ~= owner() then return end
+        local p = TP.hist[#TP.hist]
+        if not p then return sendToast("No previous position yet") end
+        seatJump(p + CFG.tpOffset, function(ok)
+            if not ok then return end
+            table.remove(TP.hist)
+            sendHist()
+            sendToast(#TP.hist > 0 and ("Back (" .. #TP.hist .. " more in history)") or "Back (history empty)")
+        end, true)
+    end)
+
+    hook.add("removed", "um2_srv_cleanup", function()
+        clearView()
+        if POD.flight then dropGroup(POD.flight.group) end
+        for _, d in ipairs(POD.debris) do dropGroup(d.holos) end
+        UM2X.freeAfter = hologram.hologramsLeft()   -- test hook: holograms left once cleanup is done
     end)
 
     hook.add("playerdeath", "um2_death", function(ply, _, attacker)
@@ -238,8 +599,8 @@ end
 --====================================================================== CLIENT
 if player() ~= owner() then return end
 pcall(enableHud, owner(), true)
-pcall(setupPermissionRequest, { "input.enablecursor", "render.hud", "file.read", "file.write" },
-    "UM2 menu: cursor, HUD and saving settings", true)
+pcall(setupPermissionRequest, { "input.enablecursor", "render.hud", "file.read", "file.write", "input.lockcontrols" },
+    "UM2 menu: cursor, HUD, camera control and saving settings", true)
 
 local me = player()
 local now = timer.curtime
@@ -260,7 +621,8 @@ for i, a in ipairs(ACCENTS) do a.id, a.col = "accent_" .. i, { a[2], a[3], a[4] 
 local OV_KEYS = { "compass", "radar", "espPlayers", "espNPCs", "chipTags", "infoStrip", "feed", "crosshair", "measure" }
 local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true,
     compass = false, radar = false, espPlayers = false, espNPCs = false, chipTags = false, infoStrip = false,
-    feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000 }
+    feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000,
+    pod = true, silent = false, wpMarks = false }
 local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 },
     radarRange = { 500, 10000 }, espDist = { 500, 10000 } }
 local S = {}
@@ -272,7 +634,7 @@ UM2X.S, UM2X.D, UM2X.saves = S, D, 0
 local OVON = false
 local sync
 local function recalcOv()
-    OVON = false
+    OVON = S.wpMarks
     for _, k in ipairs(OV_KEYS) do
         if S[k] then OVON = true break end
     end
@@ -393,6 +755,17 @@ function CUR.claim(name, want)
     end
 end
 
+-- Controls are locked while the palette or a camera mode needs them.
+local LOCK = { claims = {}, on = false }
+function LOCK.claim(name, want)
+    LOCK.claims[name] = want or nil
+    local on = next(LOCK.claims) ~= nil
+    if on ~= LOCK.on then
+        LOCK.on = on
+        pcall(input.lockControls, on)
+    end
+end
+
 --============================================================ TOASTS
 local toasts = {}
 function toast(msg)
@@ -426,6 +799,13 @@ local PLAN = {
     walls = "Defensive wall: square, ring, arc, line",
     antiz = "Rod turret, slugs, repel zone, shield, heal station",
 }
+
+-- camera state (stage 3 code fills in the functions): mode is nil, "orbit", "freecam" or "map"
+local CAM = { mode = nil, tgt = nil, anchor = nil, base = nil, specPos = nil, pos = Vector(0, 0, 0), ang = Angle(0, 0, 0),
+    yaw = 0, pitch = -20, dist = CFG.orbitDist, speed = CFG.freeSpeed, h = CFG.mapHeight, hT = CFG.mapHeight,
+    pan = Vector(0, 0, 0), cut = CFG.mapCut, top = false, hist = 0, streamN = 0, frame = 0, mrect = {}, O = {},
+    pod = { on = false }, hooked = false, center = nil, hit = {} }
+UM2X.cam, UM2X.mrect = CAM, CAM.mrect
 
 local P = { q = "", sel = 1, res = {} }      -- palette state
 UM2X.pal = P
@@ -548,7 +928,7 @@ local function niceClass(cls)
 end
 
 local function scanNPCs()
-    local o = me:getPos()
+    local o = CAM.mode == "map" and CAM.center or me:getPos()
     local found = find.inSphere(o, CFG.npcRadius, function(e) return e:isNPC() end)
     local info, list = {}, {}
     for _, e in ipairs(found) do
@@ -755,8 +1135,9 @@ end
 
 sync = function()
     local open, tab = UM2X.open, UM2X.tab
-    timerSet("pl", (open and (tab == "players" or tab == "server")) or S.radar or S.espPlayers, 1, scanPlayersAndServer)
-    timerSet("npc", (open and tab == "npcs") or S.radar or S.espNPCs, 0.5, scanNPCs)
+    local map = CAM.mode == "map"
+    timerSet("pl", (open and (tab == "players" or tab == "server" or tab == "camera")) or S.radar or S.espPlayers or map, 1, scanPlayersAndServer)
+    timerSet("npc", (open and tab == "npcs") or S.radar or S.espNPCs or map, 0.5, scanNPCs)
     timerSet("aim", (open and tab == "inspect") or S.crosshair or S.measure, 0.1, scanAim)
     timerSet("perm", open and tab == "perms", 2, scanPerms)
     -- server stream: 1 menu open, 2 chip list, 4 prop counts, 8 death events
@@ -771,7 +1152,7 @@ local function setPalette(on)
     if on == UM2X.palette then return end
     UM2X.palette = on
     P.q, P.sel = "", 1
-    pcall(input.lockControls, on)   -- typing in the palette must not walk the player
+    LOCK.claim("palette", on)   -- typing in the palette must not walk the player
 end
 
 local function setOpen(on)
@@ -1522,6 +1903,7 @@ local function drawOverlays()
     if S.infoStrip then drawStrip(k) end
     if S.feed then drawFeed(k) end
     if S.crosshair then drawCrosshair(k) end
+    if S.wpMarks then CAM.drawMarks() end
 end
 
 local function drawPlaceholder(tab)
@@ -1716,11 +2098,6 @@ for i = 1, 4 do
 end
 
 -- stage 2 actions: players, chips, NPCs, inspector, permissions, overlays
-local SPEC = { start = function(p)   -- stage 3 replaces this with the real spectate camera
-    UM2X.specTarget = p
-    toast("Spectate arrives in stage 3")
-end }
-UM2X.spec = SPEC
 UM2X.go, UM2X.scr = setTab, SCR   -- test hooks: jump to a tab, read list scroll offsets
 
 local function needPlayer()
@@ -1744,12 +2121,14 @@ ACT.add("pl_tp", "Teleport to selected player", "Players", function()
     local p = needPlayer()
     if not p then return end
     if p == me then return toast("That is you") end
-    net.start("um2_tp") net.writeEntity(p) net.send()
-    toast("Teleporting to " .. (PL.info[p] and PL.info[p].name or "player"))
+    CAM.tpPlayer(p)
 end)
 ACT.add("pl_spec", "Spectate selected player", "Players", function()
     local p = needPlayer()
-    if p then SPEC.start(p) end
+    if not p then return end
+    if p == me then return toast("That is you") end
+    CAM.spectate(p, "orbit")
+    setOpen(false)
 end)
 ACT.add("pl_mark", "Mark selected player (ESP)", "Players", function()
     local p = needPlayer()
@@ -1834,6 +2213,933 @@ PICK.pickown = function(o)
     if isValid(e) and e:isPlayer() then selectPlayer(e) setTab("players") end
 end
 
+--============================================================ CAMERA, TRAVEL, DROP POD (stage 3)
+-- One camera state table (CAM). Modes: orbit (follow a player), freecam (fly, aim to spawn), map (satellite deploy view).
+-- The camera owns the screen: the menu pauses it while open, overlays that rely on the eye are hidden in map view.
+do
+local V, O = CAM, CAM.O
+local MH, MR, MHN = {}, CAM.mrect, 0
+local HMIN, HMAX = Vector(-16, -16, 0), Vector(16, 16, 72)
+local MAP_ANG = Angle(90, 90, 0)   -- straight down, screen-up = +Y, screen-right = +X
+local K_FREE, K_STOP, K_DEPLOY = KEY[CFG.freecamKey] or KEY.F, KEY[CFG.stopKey] or KEY.X, KEY[CFG.deployKey] or KEY.SPACE
+local frametime = timer.frametime
+local ceil, abs = math.ceil, math.abs
+V.keys = { free = K_FREE, stop = K_STOP, deploy = K_DEPLOY }
+UM2X.run, UM2X.lock = ACT.run, LOCK   -- test hooks: run any palette action by id, read the control-lock claims
+
+local function trLine(a, b, filt)
+    local ok, tr = pcall(trace.line, a, b, filt or me)
+    if ok then return tr end
+end
+
+-- follows a ray through sky and solid brushes (map rays start above the ceiling)
+local function traceThrough(a, b)
+    local dir = (b - a):getNormalized()
+    local tr
+    for _ = 1, 12 do
+        tr = trLine(a, b)
+        if not tr then return end
+        if tr.StartSolid then
+            local f = tr.FractionLeftSolid or 0
+            if tr.AllSolid or f <= 0 or f >= 1 then a = a + dir * 512 else a = a + (b - a) * f + dir * 2 end
+        elseif tr.Hit and tr.HitSky then
+            a = tr.HitPos + dir * 4
+        else
+            return tr
+        end
+        if (b - a):dot(dir) <= 0 then return tr end
+    end
+    return tr
+end
+
+-- a standable, roomy floor point where the ray a-b ends; otherwise nil and the reason
+local function checkSpot(a, b)
+    local tr = traceThrough(a, b)
+    if not tr or not tr.Hit or tr.HitSky or tr.StartSolid then return nil, "No ground" end
+    local p = tr.HitPos
+    if tr.HitNormal.z < 0.7 then return nil, "Too steep" end
+    local hh = try(trace.hull, nil, p + Vector(0, 0, 4), p + Vector(0, 0, 6), HMIN, HMAX, me)
+    if hh and (hh.Hit or hh.StartSolid) then return nil, "No room" end
+    return p
+end
+
+-- world bounds = the worldspawn box (the whole map)
+function V.bounds()
+    if V.wb then return V.wb end
+    local lo, hi = Vector(-16384, -16384, -16384), Vector(16384, 16384, 16384)
+    pcall(function()
+        local w = game.getWorld()
+        local a, b = w:obbMins(), w:obbMaxs()
+        if b.x - a.x > 256 and b.y - a.y > 256 then lo, hi = a, b end
+    end)
+    V.wb = { lo = lo, hi = hi }
+    return V.wb
+end
+
+local function smooth(a, b, x)
+    local t = clampv((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+end
+local function lerpAng(a, b, t)
+    local function f(x, y) return x + (((y - x + 180) % 360) - 180) * t end
+    return Angle(f(a.p, b.p), f(a.y, b.y), f(a.r, b.r))
+end
+local function inRect(x, y, r) return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h end
+
+-- hooks exist only while a camera, a pod flight or a pending pod needs them (zero idle cost otherwise)
+local function hooksFor()
+    local need = V.mode ~= nil or V.pod.on or V.pend ~= nil
+    if need == V.hooked then return end
+    V.hooked = need
+    if need then
+        hook.add("calcview", "um2_cam", V.view)
+        hook.add("mousemoved", "um2_look", V.look)
+        hook.add("hudshoulddraw", "um2_hs", V.hideHud)
+    else
+        hook.remove("calcview", "um2_cam")
+        hook.remove("mousemoved", "um2_look")
+        hook.remove("hudshoulddraw", "um2_hs")
+    end
+end
+
+function V.hideHud(n)
+    if ((V.mode and V.mode ~= "orbit") or V.pod.on) and (n == "CHudWeaponSelection" or n == "CHudCrosshair") then return false end
+end
+
+--------------------------------------------------------------- waypoints (per map, saved with the settings file)
+local WVEC, WD = {}, { t = -1 }
+local NOWP = {}
+local function wps() return D.maps[liveInfo.map] or NOWP end
+local function wpVec(w)
+    local v = WVEC[w]
+    if not v then v = Vector(w.x, w.y, w.z) WVEC[w] = v end
+    return v
+end
+function V.addWaypoint(pos, name)
+    if not pos then return toast("Nothing to save here") end
+    local l = D.maps[liveInfo.map]
+    if not l then l = {} D.maps[liveInfo.map] = l end
+    if #l >= CFG.maxWaypoints then return toast("Waypoint list is full") end
+    l[#l + 1] = { n = name or ("WP " .. (#l + 1)), x = floor(pos.x * 10) / 10, y = floor(pos.y * 10) / 10, z = floor(pos.z * 10) / 10 }
+    WD.t = -1
+    toast("Waypoint saved: " .. l[#l].n)
+    changed()
+end
+local function delWaypoint(w)
+    local l = wps()
+    for i, e in ipairs(l) do
+        if e == w then table.remove(l, i) WVEC[w] = nil WD.t = -1 toast("Waypoint deleted: " .. tostring(w.n)) changed() return end
+    end
+end
+
+--------------------------------------------------------------- state changes
+local function sendStop()
+    net.start("um2_spec_x") net.send()
+end
+
+function V.stop()
+    if V.mode == nil and V.tgt == nil and V.anchor == nil then return end
+    V.mode, V.tgt, V.anchor, V.base, V.specPos, V.fpos, V.fang, V.marker = nil, nil, nil, nil, nil, nil, nil, nil
+    V.center, V.mkPos, V.mkOk, V.aimOk, V.aimHit = nil, nil, false, false, nil
+    timer.remove("um2_camtick")
+    sendStop()
+    LOCK.claim("cam", false)
+    CUR.claim("map", false)
+    for id in pairs(MR) do MR[id] = nil end
+    hooksFor()
+    sync()
+end
+
+local tick
+local function setMode(m)
+    if m ~= "freecam" then V.fpos, V.fang = nil, nil end
+    if m == "map" then
+        V.pan, V.marker, V.focusZ, V.zoomA, V.needRoof, V.top = Vector(0, 0, 0), nil, nil, nil, true, false
+        if V.mode ~= "map" then V.h, V.hT = CFG.mapHeight, CFG.mapHeight end
+    end
+    local first = V.mode == nil
+    V.mode = m
+    LOCK.claim("cam", true)
+    CUR.claim("map", m == "map")
+    if not (m == "map") then for id in pairs(MR) do MR[id] = nil end end
+    if first then timer.create("um2_camtick", 0.066, 0, tick) end
+    hooksFor()
+    sync()
+end
+
+function V.spectate(p, mode)
+    if not isValid(p) or p == me then return end
+    if V.tgt ~= p then
+        V.tgt, V.anchor, V.specPos, V.base = p, nil, nil, nil
+        V.yaw, V.pitch, V.dist = me:getEyeAngles().y + 180, -20, CFG.orbitDist
+        net.start("um2_spec_t") net.writeEntity(p) net.send()
+    end
+    setMode(mode or "orbit")
+end
+
+-- park the camera on a fixed spot: deploy map on a position, or the standalone freecam
+local function anchorAt(pos, mode, name)
+    if isValid(V.tgt) then V.tgt, V.specPos = nil, nil sendStop() end
+    V.anchor, V.anchorName, V.base = pos, name, pos
+    setMode(mode)
+end
+
+function V.mapAt(pos, name)
+    if not pos then return end
+    anchorAt(pos, "map", name or "Position")
+    setOpen(false)
+end
+
+function V.toggleFreecam()
+    if V.mode == "freecam" then
+        if isValid(V.tgt) then setMode("orbit") else V.stop() end
+        return
+    end
+    if V.mode then
+        V.fpos, V.fang = V.pos, V.ang
+        setMode("freecam")
+    else
+        V.fpos, V.fang = me:getEyePos(), me:getEyeAngles()
+        anchorAt(me:getPos(), "freecam", "Freecam")
+    end
+    setOpen(false)
+end
+
+local function podFor(kind) return S.pod and CFG.podFor[kind] == true end
+-- remember the current view so the pod flight can blend in from it
+function V.podBegin()
+    V.pend = { t = now(), pos = V.mode and V.pos or me:getEyePos(), ang = V.mode and V.ang or me:getEyeAngles() }
+    hooksFor()
+end
+
+function V.tpPos(p, kind)
+    local pod = podFor(kind)
+    if pod then V.podBegin() end
+    net.start("um2_tpos") net.writeVector(p) net.writeBool(pod) net.writeBool(S.silent) net.send()
+    toast((pod and "Drop pod to " or "Teleport to ") .. fmtVec(p))
+end
+
+function V.tpPlayer(p)
+    local pod = podFor("player")
+    if pod then V.podBegin() end
+    net.start("um2_tp") net.writeEntity(p) net.writeBool(pod) net.writeBool(S.silent) net.send()
+    toast("Teleporting to " .. (PL.info[p] and PL.info[p].name or "player"))
+end
+
+function V.deploy()
+    if V.mode ~= "map" then return end
+    V.markerCheck()
+    if not (V.mkOk and V.mkPos) then return toast(V.marker and ("Cannot deploy: " .. tostring(V.mkWhy)) or "Click the map to place a marker first") end
+    V.tpPos(V.mkPos, "deploy")
+    V.stop()
+end
+
+function V.spawnAtAim()
+    if V.mode ~= "freecam" then return end
+    V.aimCheck()
+    if not (V.aimOk and V.aimHit) then return toast(V.aimWhy or "Aim at open ground") end
+    V.tpPos(V.aimHit, "freecam")
+    V.stop()
+end
+
+function V.tpCamera()
+    if V.mode ~= "freecam" or not V.fpos then return end
+    V.tpPos(V.fpos, "camera")
+    V.stop()
+end
+
+function V.cycle(dir)
+    local list = {}
+    for _, p in ipairs(PL.list) do if isValid(p) and p ~= me and p:getHealth() > 0 then list[#list + 1] = p end end
+    if #list == 0 then return end
+    local at = 0
+    for i, p in ipairs(list) do if p == V.tgt then at = i end end
+    at = at == 0 and (dir > 0 and 1 or #list) or ((at - 1 + dir) % #list + 1)
+    V.spectate(list[at], "map")
+end
+
+--------------------------------------------------------------- deploy map helpers
+function V.autoRoof(g, quiet)
+    if not g then return end
+    local tr = trLine(g + Vector(0, 0, 16), g + Vector(0, 0, 8000), function(e) return not e:isPlayer() end)
+    local d = (tr and tr.Hit) and (16 + tr.Fraction * 7984) or 8000
+    V.cut = clampv(floor(d - 12), 50, 4000)
+    if not quiet then toast("Roof cut " .. V.cut .. " u" .. ((tr and tr.Hit and not tr.HitSky) and " (under a ceiling)" or " (open sky)")) end
+end
+
+-- move the map view to world point p at zoom h
+function V.jump(p, h, top)
+    if not (V.base and p) then return end
+    V.pan, V.zoomA, V.focusZ = Vector(p.x - V.base.x, p.y - V.base.y, 0), nil, p.z
+    if h then V.hT = clampv(h, CFG.mapFreeMin, V.maxH()) end
+    if top ~= nil then V.top = top end
+end
+
+-- the zoom that shows the whole map
+function V.wholeH()
+    local b = V.bounds()
+    local sx, sy = b.hi.x - b.lo.x, b.hi.y - b.lo.y
+    return max(sy, sx / max(1, V.aspect or 1.78)) / 1.2 * 1.05
+end
+function V.maxH() return V.wholeH() * 1.3 end
+function V.whole()
+    local b = V.bounds()
+    V.jump((b.lo + b.hi) * 0.5, V.wholeH(), true)
+end
+function V.home()
+    V.pan, V.zoomA, V.focusZ, V.hT, V.top = Vector(0, 0, 0), nil, nil, CFG.mapHeight, false
+end
+
+net.receive("um2_skypos", function()
+    local found, p = net.readBool(), net.readVector()
+    if not found then return toast("This map has no 3D skybox") end
+    if V.mode ~= "map" then V.mapAt(me:getPos(), "Map") end
+    V.jump(p, 2500, true)
+    toast("3D skybox  |  BACKSPACE: back to the target")
+end)
+net.receive("um2_specpos", function()
+    local idx, p = net.readUInt(16), net.readVector()
+    if isValid(V.tgt) and V.tgt:entIndex() == idx then V.specPos = p V.streamN = V.streamN + 1 end
+end)
+net.receive("um2_hist", function() V.hist = net.readUInt(8) end)
+
+--------------------------------------------------------------- drop pod (client side: the camera that follows it)
+net.receive("um2_pod_start", function()
+    local id, st, d, dur = net.readUInt(16), net.readVector(), net.readVector(), net.readFloat()
+    local from = V.pend or { pos = me:getEyePos(), ang = me:getEyeAngles() }
+    V.pod = { on = true, id = id, start = st, dest = d, dur = max(0.1, dur), t0 = now(), from = from.pos, fromAng = from.ang }
+    V.pend = nil
+    setOpen(false)
+    hooksFor()
+end)
+net.receive("um2_pod_dest", function()
+    local id, d = net.readUInt(16), net.readVector()
+    if V.pod.id == id and not V.pod.landT then V.pod.dest = d end
+end)
+net.receive("um2_pod_land", function()
+    local id, d = net.readUInt(16), net.readVector()
+    if V.pod.id == id then V.pod.dest, V.pod.landT = d, now() end
+end)
+net.receive("um2_pod_done", function()
+    local id, ok = net.readUInt(16), net.readBool()
+    if id == 0 then V.pend = nil hooksFor() return end
+    local P = V.pod
+    if P.id == id then
+        if not ok and not P.landT then V.pod = { on = false } hooksFor() return end
+        P.doneT = now()
+    end
+end)
+
+local function podView(zfar)
+    local P, t = V.pod, now()
+    local function finish() V.pod = { on = false } hooksFor() end
+    if t - P.t0 > P.dur + CFG.podHold + 8 then return finish() end
+    if P.landT and not P.doneT and t - P.landT > 3 then P.doneT = t end
+    local k = P.landT and 1 or clampv((t - P.t0) / P.dur, 0, 1)
+    local pos = P.start + (P.dest - P.start) * (CFG.podV0 * k + (1 - CFG.podV0) * k * k)
+    P.pos = pos
+    local dir = (P.dest - P.start):getNormalized()
+    local flat = Vector(dir.x, dir.y, 0)
+    flat = flat:getLength() < 0.05 and Vector(1, 0, 0) or flat:getNormalized()
+    local focus = P.dest + Vector(0, 0, 48)
+    local landCam = P.dest - flat * CFG.podCamDist + Vector(0, 0, CFG.podCamHeight)
+    local tr = trLine(focus, landCam)
+    if tr and tr.Hit then landCam = tr.HitPos + tr.HitNormal * 8 end
+    local chase = pos - dir * CFG.podChase + Vector(0, 0, 40)
+    local c = smooth(0.5, 0.88, k)
+    local o = chase + (landCam - chase) * c
+    local a = ((P.landT and focus or pos) - o):getAngle()
+    local fov = CFG.fov + (P.landT and 0 or 12 * (1 - c))
+    local bi = smooth(0, 0.4, t - P.t0)
+    if bi < 1 and P.from then
+        o = P.from + (o - P.from) * bi
+        a = lerpAng(P.fromAng, a, bi)
+    end
+    P.shake = 0
+    if P.landT then
+        local sk = CFG.podShake * max(0, 1 - (t - P.landT) / 0.9)
+        P.shake = sk
+        V.shakeMax = max(V.shakeMax or 0, sk)
+        if sk > 0 then a = a + Angle((math.random() * 2 - 1) * sk, (math.random() * 2 - 1) * sk, (math.random() * 2 - 1) * sk * 0.5) end
+    end
+    local bo = 0
+    if P.doneT and t > P.doneT + CFG.podHold then
+        bo = smooth(0, 0.5, t - P.doneT - CFG.podHold)
+        o = o + (me:getEyePos() - o) * bo
+        a = lerpAng(a, me:getEyeAngles(), bo)
+        fov = fov + (CFG.fov - fov) * bo
+        if bo >= 1 then return finish() end
+    end
+    return { origin = o, angles = a, fov = fov, zfar = zfar, drawviewer = bo < 0.9 }
+end
+
+--------------------------------------------------------------- the camera itself
+local function basePos()
+    local t = V.tgt
+    if isValid(t) then
+        local ok, dormant = pcall(t.isDormant, t)
+        if ok and dormant == false then return t:getPos(), false end
+        return V.specPos or V.base or t:getPos(), true
+    end
+    return V.anchor, false
+end
+
+function V.view(_, _, _, znear, zfar)
+    if V.pod.on then
+        local v = podView(zfar)
+        if v then return v end
+    end
+    if V.pend then
+        if now() - V.pend.t > 1.5 then V.pend = nil hooksFor()
+        else return { origin = V.pend.pos, angles = V.pend.ang, fov = CFG.fov, drawviewer = true } end
+    end
+    if not V.mode then return end
+    local tp, streamed = basePos()
+    if not tp then return end
+    local dt = frametime()
+    local keys = not UM2X.open and not me:isTyping()
+    if streamed and V.base and V.base:getDistanceSqr(tp) <= 250000 then V.base = V.base + (tp - V.base) * min(1, dt * 20)
+    else V.base = tp end
+    local g = V.base
+    local fov, zn, pvs, ortho, camPos, camAng = CFG.fov, znear, nil, nil, nil, nil
+    if V.mode == "map" then
+        local rw, rh = L.sw or 1920, L.sh or 1080
+        V.aspect = rw / max(1, rh)
+        V.h = V.h + (V.hT - V.h) * min(1, dt * 12)
+        if keys then
+            local px, py = 0, 0
+            if input.isKeyDown(KEY.W) then py = py + 1 end
+            if input.isKeyDown(KEY.S) then py = py - 1 end
+            if input.isKeyDown(KEY.D) then px = px + 1 end
+            if input.isKeyDown(KEY.A) then px = px - 1 end
+            if px ~= 0 or py ~= 0 then
+                V.pan = V.pan + Vector(px, py, 0) * (V.h * (input.isKeyDown(KEY.LSHIFT) and 2.4 or 0.8) * dt)
+                V.zoomA = nil
+            end
+        end
+        local za = V.zoomA
+        if za and O.s then   -- zoom toward the cursor: the world point under it stays under it
+            local sc = (rh / 2) / (V.h * 0.6)
+            V.pan = Vector(za.wx - (za.sx - rw / 2) / sc - g.x, za.wy + (za.sy - rh / 2) / sc - g.y, 0)
+            if abs(V.h - V.hT) < V.hT * 0.003 then V.zoomA = nil end
+        end
+        local b = V.bounds()
+        local cx = clampv(g.x + V.pan.x, b.lo.x - 2000, b.hi.x + 2000)
+        local cy = clampv(g.y + V.pan.y, b.lo.y - 2000, b.hi.y + 2000)
+        V.pan = Vector(cx - g.x, cy - g.y, 0)
+        V.center = Vector(cx, cy, g.z)
+        local z = V.focusZ or g.z
+        local topZ = V.top and (b.hi.z + 64) or nil
+        if topZ then zfar = max(zfar or 0, topZ - b.lo.z + 4000) end
+        local hh = V.h * 0.6
+        O.x, O.y, O.hh = cx, cy, hh
+        camPos, camAng, zn = Vector(cx, cy, topZ or (z + V.cut)), MAP_ANG, 1
+        ortho = { left = -hh * V.aspect, right = hh * V.aspect, top = -hh, bottom = hh }
+        pvs = Vector(cx, cy, z + 64)
+    elseif V.mode == "freecam" then
+        local eye = g + Vector(0, 0, 40)
+        if not V.fpos then
+            V.fang = Angle(-clampv(V.pitch, -89, 89), V.yaw + 180, 0)
+            V.fpos = eye - V.fang:getForward() * V.dist
+        end
+        V.fang = V.fang or V.ang
+        if keys then
+            local sp = V.speed * dt
+            if input.isKeyDown(KEY.LSHIFT) then sp = sp * 5 end
+            if input.isKeyDown(KEY.LALT) then sp = sp / 5 end
+            local f, r = V.fang:getForward(), V.fang:getRight()
+            if input.isKeyDown(KEY.W) then V.fpos = V.fpos + f * sp end
+            if input.isKeyDown(KEY.S) then V.fpos = V.fpos - f * sp end
+            if input.isKeyDown(KEY.A) then V.fpos = V.fpos - r * sp end
+            if input.isKeyDown(KEY.D) then V.fpos = V.fpos + r * sp end
+        end
+        camPos, camAng = V.fpos, V.fang
+    else
+        local eye = g + Vector(0, 0, 40)
+        if keys then
+            if input.isKeyDown(KEY.W) then V.dist = V.dist - CFG.zoomSpeed * dt
+            elseif input.isKeyDown(KEY.S) then V.dist = V.dist + CFG.zoomSpeed * dt end
+        end
+        V.dist = clampv(V.dist, CFG.orbitMin, CFG.orbitMax)
+        local yr, pr = rad(V.yaw), rad(V.pitch)
+        local dir = Vector(cos(pr) * cos(yr), cos(pr) * sin(yr), -sin(pr))
+        local d = V.dist
+        local tr = trLine(eye, eye + dir * V.dist, isValid(V.tgt) and { V.tgt, me } or me)
+        if tr and tr.Hit and not tr.StartSolid then d = max(4, V.dist * tr.Fraction - 8) end
+        camPos = eye + dir * d
+        camAng = (eye - camPos):getAngle()
+    end
+    V.pos, V.ang, V.pvs = camPos, camAng, pvs or camPos
+    return { origin = camPos, angles = camAng, fov = fov, znear = zn, zfar = zfar, drawviewer = true, ortho = ortho }
+end
+
+function V.look(dx, dy)
+    if UM2X.open or not V.mode or V.mode == "map" or V.pod.on then return end
+    local sn = CFG.mouseSens
+    if V.mode == "freecam" then
+        local a = V.fang or V.ang
+        V.fang = Angle(clampv(a.p + dy * sn, -89, 89), a.y - dx * sn, 0)
+    else
+        V.yaw = V.yaw - dx * sn
+        V.pitch = clampv(V.pitch + dy * sn, -89, 89)
+    end
+end
+
+-- 15 Hz: the point the server keeps networked, the freecam aim spot, marker safety, map info lines
+local function mapInfo()
+    local rows = V.info
+    if not rows then rows = {} V.info = rows end
+    local n = 0
+    local function add(k, v, c) n = n + 1 rows[n] = rows[n] or {} rows[n][1], rows[n][2], rows[n][3] = k, v, c end
+    add("Target", isValid(V.tgt) and V.tgt:getName() or (V.anchorName or "Position"))
+    add("View height", floor(V.hT) .. " u")
+    add("Roof cut", V.top and "Top view" or (V.cut .. " u above target"))
+    if not V.marker then add("Marker", "click the map", C.dim)
+    else
+        add("Marker", V.mkOk and ((podFor("deploy") and "Drop pod" or "Deploy") .. " ready") or tostring(V.mkWhy or "checking"), V.mkOk and C.good or C.bad)
+        add("Threats near", numStr(V.mkThreat or 0), (V.mkThreat or 0) > 0 and C.bad or C.good)
+        add("Nearest player", V.mkNear and (V.mkNear .. "  " .. (V.mkNearD or 0) .. " u") or "-")
+    end
+    for i = #rows, n + 1, -1 do rows[i] = nil end
+end
+
+-- what the freecam crosshair points at: a standable spot, or the reason it is not
+function V.aimCheck()
+    local p, why = checkSpot(V.pos, V.pos + V.ang:getForward() * CFG.freeMaxDist)
+    V.aimOk, V.aimHit, V.aimWhy = p ~= nil, p, why
+    V.aimLabel = p and (floor(p:getDistance(V.pos)) .. " u") or why
+end
+
+-- marker safety (standable floor, room) plus threats and the nearest player; rerun at 2 Hz and on a change
+function V.markerCheck()
+    local mk = V.marker
+    if not mk or not V.pos then return end
+    V.mkDirty, V.mkT = false, now()
+    local b = V.bounds()
+    local p, why = checkSpot(Vector(mk.x, mk.y, V.pos.z), Vector(mk.x, mk.y, b.lo.z - 64))
+    V.mkPos, V.mkOk, V.mkWhy = p, p ~= nil, why
+    local thr, r2 = 0, CFG.mapThreatR * CFG.mapThreatR
+    for _, e in ipairs(NP.list) do
+        if isValid(e) then
+            local q = e:getPos()
+            local dx, dy = q.x - mk.x, q.y - mk.y
+            if dx * dx + dy * dy <= r2 then thr = thr + 1 end
+        end
+    end
+    local nb, nd = nil, math.huge
+    for _, pl in ipairs(PL.list) do
+        if isValid(pl) and pl ~= me and pl:getHealth() > 0 then
+            local q = pl:getPos()
+            local d = (q.x - mk.x) ^ 2 + (q.y - mk.y) ^ 2
+            if d < nd then nb, nd = pl, d end
+        end
+    end
+    V.mkThreat, V.mkNear, V.mkNearD = thr, nb and PL.info[nb] and PL.info[nb].name or nil, floor(sqrt(nd))
+end
+
+function tick()
+    if V.tgt ~= nil and not isValid(V.tgt) then
+        if V.mode == "freecam" and V.base then V.tgt, V.anchor, V.anchorName = nil, V.base, "Freecam"
+        else toast("Spectate target left") return V.stop() end
+    end
+    if V.pvs then net.start("um2_pvs") net.writeVector(V.pvs) net.send(nil, true) end
+    V.n = (V.n or 0) + 1
+    if V.mode == "freecam" and V.pos then
+        if V.n % 3 == 0 then V.aimCheck() end   -- the label can lag; the spawn itself re-checks
+    elseif V.mode == "map" and V.center then
+        if V.marker and (V.mkDirty or now() - (V.mkT or 0) > 0.5) then V.markerCheck() end
+        if now() - (V.infoT or 0) > 0.25 then V.infoT = now() mapInfo() end
+        if V.needRoof then V.needRoof = false V.autoRoof(V.base, true) end
+    end
+end
+
+--------------------------------------------------------------- input (menu closed)
+function V.mapClick()
+    local mx, my = input.getCursorPos()
+    if not mx then return end
+    for i = MHN, 1, -1 do
+        local h = MH[i]
+        if mx >= h.x and mx < h.x + h.w and my >= h.y and my < h.y + h.h then
+            if h.id then ACT.run(h.id) end
+            return
+        end
+    end
+    if V.hoverP then return V.spectate(V.hoverP, "map") end
+    if V.hoverW then V.marker, V.mkDirty = { x = V.hoverW.x, y = V.hoverW.y }, true return end
+    if O.s then V.marker, V.mkDirty = { x = O.x + (mx - O.cx) / O.s, y = O.y - (my - O.cy) / O.s }, true end
+end
+
+function V.key(k)
+    if V.pod.on or V.pend then return end
+    if k == K_FREE then return V.toggleFreecam() end
+    if not V.mode then return end
+    if k == K_STOP then return V.stop() end
+    if V.mode == "map" then
+        if k == K_DEPLOY then V.deploy()
+        elseif k == KEY.PAGEUP or k == KEY.PAGEDOWN then
+            V.cut = clampv(V.cut + (k == KEY.PAGEUP and 1 or -1) * CFG.mapCutStep * 4, 50, 40000)
+        elseif k == KEY.HOME then V.whole()
+        elseif k == KEY.K then net.start("um2_sky") net.send()
+        elseif k == KEY.BACKSPACE then V.home()
+        elseif k == KEY.T then V.top = not V.top
+        elseif k == KEY.LEFT or k == KEY.RIGHT then V.cycle(k == KEY.RIGHT and 1 or -1)
+        elseif k == MOUSE.LEFT then V.mapClick()
+        elseif k == MOUSE.RIGHT then V.marker, V.mkOk = nil, false end
+    elseif V.mode == "freecam" then
+        if k == K_DEPLOY or k == MOUSE.LEFT then V.spawnAtAim()
+        elseif k == MOUSE.RIGHT then V.tpCamera() end
+    end
+end
+
+function V.wheel(d)
+    if V.pod.on or not V.mode then return end
+    if V.mode == "map" then
+        local mx, my = input.getCursorPos()
+        if mx and O.s then V.zoomA = { wx = O.x + (mx - O.cx) / O.s, wy = O.y - (my - O.cy) / O.s, sx = mx, sy = my } end
+        V.hT = clampv(V.hT * (1 - d * 0.22), CFG.mapFreeMin, V.maxH())
+    elseif V.mode == "freecam" then
+        V.speed = clampv(V.speed * (1 + d * 0.15), 50, 5000)
+    else
+        V.dist = clampv(V.dist * (1 - d * 0.1), CFG.orbitMin, CFG.orbitMax)
+    end
+end
+
+--------------------------------------------------------------- map and camera HUD (screen space)
+local function mbtn(id, x, y, w, h, label, on)
+    MHN = MHN + 1
+    local e = MH[MHN]
+    if not e then e = {} MH[MHN] = e end
+    e.id, e.x, e.y, e.w, e.h = id, x, y, w, h
+    local r = MR[id]
+    if not r then r = {} MR[id] = r end
+    r.x, r.y, r.w, r.h, r.f = x, y, w, h, V.frame
+    local over = V.mx >= x and V.mx < x + w and V.my >= y and V.my < y + h
+    sbox(x, y, w, h, over and C.hover or C.btn)
+    if on then sbox(x, y + h - 2, w, 2, accent) end
+    stext(x + w / 2, y + h / 2, label, "n", C.text, AC, AC)
+end
+
+local function px(x, y) return O.cx + (x - O.x) * O.s, O.cy - (y - O.y) * O.s end
+
+local function drawGrid(hw, hh)
+    local gs = CFG.mapGrid
+    if not gs or gs <= 0 then return end
+    while (hw * 2) / gs > 14 do gs = gs * 2 end
+    local sw, sh = L.sw, L.sh
+    local x0, x1 = ceil((O.x - hw) / gs) * gs, floor((O.x + hw) / gs) * gs
+    local y0, y1 = ceil((O.y - hh) / gs) * gs, floor((O.y + hh) / gs) * gs
+    setCol(C.text, 18)
+    for gx = x0, x1, gs do
+        local sx = px(gx, 0)
+        render.drawLine(sx, 0, sx, sh)
+    end
+    for gy = y0, y1, gs do
+        local _, sy = px(0, gy)
+        render.drawLine(0, sy, sw, sy)
+    end
+    return gs
+end
+
+local function drawMap(k)
+    local rw, rh = L.sw, L.sh
+    V.frame = V.frame + 1
+    MHN = 0
+    local mx, my = input.getCursorPos()
+    if UM2X.open or not mx then mx, my = -1, -1 end   -- the menu is on top: the map does not react under it
+    V.mx, V.my = mx, my
+    if not O.hh then return end
+    O.cx, O.cy, O.s = rw / 2, rh / 2, (rh / 2) / O.hh
+    local hw, hh = O.hh * V.aspect, O.hh
+    V.gridStep = drawGrid(hw * 1.05, hh * 1.05)
+    local b = V.bounds()
+    local ax, ay = px(max(b.lo.x, -1e5), min(b.hi.y, 1e5))
+    local bx, by = px(min(b.hi.x, 1e5), max(b.lo.y, -1e5))
+    setCol(C.text, 60)
+    render.drawRectOutline(floor(ax), floor(ay), floor(max(2, bx - ax)), floor(max(2, by - ay)), 1)
+    for _, e in ipairs(NP.list) do
+        if isValid(e) then
+            local q = e:getPos()
+            local x, y = px(q.x, q.y)
+            sbox(x - 3, y - 3, 7, 7, C.bad, 230)
+        end
+    end
+    V.hoverP, V.hoverW = nil, nil
+    for _, w in ipairs(wps()) do
+        local x, y = px(w.x, w.y)
+        local hov = mx >= 0 and abs(mx - x) <= 9 and abs(my - y) <= 9
+        if hov then V.hoverW = w end
+        sbox(x - 4, y - 4, 8, 8, accent, hov and 255 or 215)
+        stext(x, y - 12, fit(tostring(w.n), "s", 120), "s", hov and C.text or accent, AC, AC)
+    end
+    for _, p in ipairs(PL.list) do
+        if isValid(p) and p:getHealth() > 0 then
+            local big = p == V.tgt
+            local q = big and V.base or p:getPos()
+            local x, y = px(q.x, q.y)
+            local inf = PL.info[p]
+            local col = inf and inf.col or C.text
+            local yaw = rad(p:getEyeAngles().y)
+            setCol(col)
+            render.drawLine(x, y, x + cos(yaw) * 16, y - sin(yaw) * 16)
+            local sz = big and 14 or 10
+            local hov = mx >= 0 and abs(mx - x) <= 10 and abs(my - y) <= 10
+            if hov then V.hoverP = p sbox(x - sz, y - sz, sz * 2, sz * 2, C.text, 40) end
+            sbox(x - sz / 2, y - sz / 2, sz, sz, big and C.text or col)
+            if big then sbox(x - 4, y - 4, 8, 8, col) end
+            stext(x, y - sz / 2 - 8, p == me and "YOU" or fit(inf and inf.name or p:getName(), "s", 140), "s", (big or hov) and C.text or C.dim, AC, AC)
+        end
+    end
+    local mk = V.marker
+    if mk then
+        local x, y = px(mk.x, mk.y)
+        local col = V.mkOk and (podFor("deploy") and C.warn or C.good) or C.bad
+        sbox(x - 12, y - 1, 24, 2, col)
+        sbox(x - 1, y - 12, 2, 24, col)
+        if V.mkOk and (V.mkThreat or 0) > 0 then
+            setCol(C.bad, 140)
+            render.drawCircle(x, y, CFG.mapThreatR * O.s)
+        end
+        stext(x, y + 22 * k, V.mkOk and ((podFor("deploy") and "DROP POD  " or "DEPLOY  ") .. CFG.deployKey) or tostring(V.mkWhy or ""), "n", col, AC, AC)
+    end
+    -- side panel
+    local pw, x0, y0 = floor(300 * k), floor(16 * k), floor(64 * k)
+    local rows = V.info or {}
+    local ph = floor((44 + 6 * 22 + 9 * 40 + 14) * k)   -- info rows reserve six lines: buttons never move
+    sbox(x0, y0, pw, ph, C.bar, 225)
+    sbox(x0, y0, pw, 2, accent)
+    MHN = MHN + 1
+    local pe = MH[MHN] if not pe then pe = {} MH[MHN] = pe end
+    pe.id, pe.x, pe.y, pe.w, pe.h = nil, x0, y0, pw, ph
+    stext(x0 + 12 * k, y0 + 22 * k, "DEPLOY MAP", "b", accent)
+    for i, r in ipairs(rows) do
+        local ry = y0 + (34 + (i - 1) * 22) * k
+        stext(x0 + 12 * k, ry + 10 * k, r[1], "s", C.dim)
+        stext(x0 + pw - 12 * k, ry + 10 * k, fit(r[2], "s", 170), "s", r[3] or C.text, AR)
+    end
+    local by0 = y0 + (44 + 6 * 22) * k
+    local bw, bh = pw - 24 * k, 34 * k
+    local list = { { "map_deploy", "Deploy  [SPACE]" }, { "map_sky", "Skybox  [K]" }, { "map_whole", "Whole map  [HOME]" },
+        { "map_home", "Back to target  [BKSP]" }, { "map_top", "Top view  [T]", V.top }, { "map_roof", "Auto roof cut" },
+        { "map_wp", "Save waypoint" }, { "pod_toggle", "Drop pod", S.pod }, { "cam_stop", "Close map  [" .. CFG.stopKey .. "]" } }
+    for i, e in ipairs(list) do mbtn(e[1], x0 + 12 * k, by0 + (i - 1) * 40 * k, bw, bh, e[2], e[3]) end
+    stext(floor(rw / 2), floor(30 * k), "LMB marker   RMB clear   WASD pan   wheel zoom   PGUP/PGDN roof   arrows target", "s", C.text, AC, AC)
+    for id, r in pairs(MR) do if r.f ~= V.frame then MR[id] = nil end end
+end
+
+function V.draw(k)
+    if V.pod.on then
+        local P = V.pod
+        if not P.landT then
+            stext(L.sw / 2, 60 * k, "DROP POD INBOUND", "t", C.warn, AC, AC)
+        end
+        return
+    end
+    local m = V.mode
+    if m == "map" then return drawMap(k) end
+    local cx, cy = floor(L.sw / 2), floor(L.sh / 2)
+    if m == "freecam" then
+        local col = V.aimOk and C.good or C.bad
+        sbox(cx - 1, cy - 1, 3, 3, col)
+        if V.aimLabel then
+            stext(cx, cy + 26 * k, (V.aimOk and ((podFor("freecam") and "DROP POD  " or "SPAWN  ") .. "[" .. CFG.deployKey .. " / LMB]  ") or "") .. V.aimLabel, "n", col, AC, AC)
+            stext(cx, cy + 46 * k, "RMB: spawn at the camera   wheel: speed   " .. CFG.stopKey .. ": stop", "s", C.dim, AC, AC)
+        end
+        stext(cx, floor(24 * k), "FREECAM  " .. floor(V.speed) .. " u/s", "b", accent, AC, AC)
+    elseif m == "orbit" then
+        stext(cx, floor(24 * k), "SPECTATING  " .. (isValid(V.tgt) and V.tgt:getName() or "?"), "b", accent, AC, AC)
+        stext(cx, floor(46 * k), "W/S or wheel zoom   " .. CFG.freecamKey .. " freecam   " .. CFG.stopKey .. " stop   " .. CFG.menuKey .. " menu", "s", C.dim, AC, AC)
+    end
+end
+
+-- waypoint markers in the 3D view (overlay setting wpMarks)
+function V.drawMarks()
+    local o, t, n = me:getEyePos(), now(), 0
+    if t - WD.t > 0.5 then
+        WD.t = t
+        for _, w in ipairs(wps()) do WD[w] = floor(wpVec(w):getDistance(o)) .. " u" end
+    end
+    for _, w in ipairs(wps()) do
+        if n >= CFG.labelMax then break end
+        local sp = (wpVec(w) + Vector(0, 0, 24)):toScreen()
+        if sp.visible then
+            n = n + 1
+            V.marksN = (V.marksN or 0) + 1
+            sbox(sp.x - 3, sp.y - 3, 6, 6, accent)
+            stext(sp.x, sp.y - 12, tostring(w.n), "s", accent, AC, AC)
+            stext(sp.x, sp.y + 10, WD[w] or "", "s", C.dim, AC, AC)
+        end
+    end
+end
+
+--------------------------------------------------------------- tabs
+function DRAW.camera()
+    local x, y, w, h = cell(5, 2, 1, 1, 2, 2)
+    local cx, cy, cw, ch = card(x, y, w, h, PL.title)
+    local n = #PL.list
+    if n == 0 then text(cx, cy + 12, "Scanning...", "n", C.dim) end
+    local first, last = listBegin("camlist", cx, cy, cw, ch, ROWH, n)
+    for i = first, last do
+        local p = PL.list[i]
+        local inf = PL.info[p]
+        if inf and isValid(p) then
+            local ry = cy + (i - first) * ROWH
+            local over = hit(rid("cam_row_", i), cx, ry, cw - 14, ROWH - 2, "pickpl", p)
+            rowBack(cx, ry, cw - 14, ROWH - 2, p == PL.sel, over)
+            box(cx + 10, ry + 9, 8, 8, inf.col)
+            text(cx + 26, ry + ROWH / 2 - 1, fit(inf.name, "n", cw - 90), "n", inf.alive and C.text or C.dim)
+            if p == V.tgt then text(cx + cw - 22, ry + ROWH / 2 - 1, "VIEW", "s", accent, AR) end
+        end
+    end
+
+    x, y, w, h = cell(5, 2, 3, 1, 3, 1)
+    cx, cy, cw, ch = card(x, y, w, h, "Camera")
+    row(cx, cy, cw, "Mode", V.mode or "off", V.mode and accent or C.dim)
+    row(cx, cy + 26, cw, "Target", isValid(V.tgt) and V.tgt:getName() or (V.anchorName or "-"))
+    row(cx, cy + 52, cw, "Selected", isValid(PL.sel) and PL.info[PL.sel] and PL.info[PL.sel].name or "-")
+    local bw = (cw - 20) / 3
+    button("cam_orbit", cx, cy + 86, bw, 34, "Orbit")
+    button("cam_free", cx + bw + 10, cy + 86, bw, 34, "Freecam")
+    button("cam_map", cx + (bw + 10) * 2, cy + 86, bw, 34, "Map view")
+    button("cam_fc", cx, cy + 128, bw, 34, "Freecam here")
+    button("cam_maphere", cx + bw + 10, cy + 128, bw, 34, "Deploy map here")
+    button("cam_stop", cx + (bw + 10) * 2, cy + 128, bw, 34, "Stop camera")
+
+    x, y, w, h = cell(5, 2, 3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Keys")
+    local lines = {
+        CFG.freecamKey .. "  freecam anywhere      " .. CFG.stopKey .. "  stop      " .. CFG.menuKey .. "  menu",
+        "Freecam: WASD fly, SHIFT fast, ALT slow, wheel speed",
+        "Freecam: " .. CFG.deployKey .. " or LMB spawn at aim, RMB spawn at camera",
+        "Map: LMB marker, RMB clear, " .. CFG.deployKey .. " deploy, wheel zoom to cursor",
+        "Map: PGUP / PGDN roof, HOME whole map, K skybox, T top view",
+        "Map: BACKSPACE back to target, arrows next player",
+    }
+    for i, s in ipairs(lines) do text(cx, cy + 9 + (i - 1) * 24, fit(s, "n", cw), "n", i == 1 and C.text or C.dim) end
+end
+
+function DRAW.travel()
+    local l = wps()
+    local x, y, w, h = cell(3, 1, 1, 1, 2, 1)
+    local cx, cy, cw, ch = card(x, y, w, h, "Waypoints  " .. liveInfo.map .. "   " .. #l .. " / " .. CFG.maxWaypoints)
+    if now() - WD.t > 0.5 then
+        WD.t = now()
+        local o = me:getPos()
+        for _, e in ipairs(l) do WD[e] = floor(wpVec(e):getDistance(o)) .. " u" end
+    end
+    if #l == 0 then text(cx, cy + 12, "No waypoints on this map yet.", "n", C.dim) end
+    local first, last = listBegin("wps", cx, cy, cw, ch - 44, ROWH, #l)
+    for i = first, last do
+        local e = l[i]
+        local ry = cy + (i - first) * ROWH
+        local over = hit(rid("wp_row_", i), cx, ry, cw - 60, ROWH - 2, "pickwp", e)
+        rowBack(cx, ry, cw - 14, ROWH - 2, false, over)
+        text(cx + 8, ry + ROWH / 2 - 1, fit(tostring(e.n), "n", cw * 0.5), "n", C.text)
+        text(cx + cw - 82, ry + ROWH / 2 - 1, WD[e] or "", "s", C.dim, AR)
+        local dov = hit(rid("wp_del_", i), cx + cw - 56, ry, 40, ROWH - 2, "delwp", e)
+        box(cx + cw - 56, ry + 2, 40, ROWH - 6, dov and C.bad or C.btn)
+        text(cx + cw - 36, ry + ROWH / 2 - 1, "Del", "s", C.text, AC)
+    end
+    local bw = (cw - 24) / 2
+    button("wp_here", cx, cy + ch - 36, bw, 34, "Add here")
+    button("wp_aim", cx + bw + 10, cy + ch - 36, bw, 34, "Add at crosshair")
+
+    x, y, w, h = cell(3, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "Teleport")
+    row(cx, cy, cw, "Back history", numStr(V.hist) .. " / " .. CFG.backHistory)
+    local bw2 = (cw - 10) / 2
+    button("tp_back", cx, cy + 34, bw2, 34, "Back")
+    button("tp_aim", cx + bw2 + 10, cy + 34, bw2, 34, "To crosshair")
+    toggleRow("pod_toggle", cx, cy + 78, cw, "Drop pod for deploy / player", S.pod)
+    toggleRow("silent_toggle", cx, cy + 106, cw, "Silent mode (no sounds)", S.silent)
+
+    x, y, w, h = cell(3, 2, 3, 2)
+    cx, cy, cw = card(x, y, w, h, "Overlay and map")
+    toggleRow("wp_marks", cx, cy, cw, "Waypoint markers in view", S.wpMarks)
+    button("cam_maphere", cx, cy + 40, cw, 34, "Deploy map here")
+    button("cam_mapaim", cx, cy + 82, cw, 34, "Deploy map at crosshair")
+end
+
+--------------------------------------------------------------- actions (every one is in the palette)
+local function needMap() if V.mode == "map" then return true end toast("Open the deploy map first") end
+local function sel() local p = PL.sel if isValid(p) and p ~= me then return p end toast("Select another player first") end
+local function eyeSpot()
+    local tr = me:getEyeTrace()
+    return (tr and tr.Hit) and tr.HitPos or nil
+end
+
+ACT.add("cam_orbit", "Spectate selected player: orbit", "Camera", function()
+    local p = sel() if p then V.spectate(p, "orbit") setOpen(false) end
+end)
+ACT.add("cam_free", "Spectate selected player: freecam", "Camera", function()
+    local p = sel() if p then V.spectate(p, "freecam") setOpen(false) end
+end)
+ACT.add("cam_map", "Spectate selected player: map view", "Camera", function()
+    local p = sel() if p then V.spectate(p, "map") setOpen(false) end
+end)
+ACT.add("cam_stop", "Stop the camera", "Camera", function() V.stop() end)
+ACT.add("cam_fc", "Freecam here", "Camera", function() if V.mode == "freecam" then setOpen(false) else V.toggleFreecam() end end)
+ACT.add("cam_maphere", "Deploy map here", "Camera", function() V.mapAt(me:getPos(), "Map") end)
+ACT.add("cam_mapaim", "Deploy map at crosshair", "Camera", function()
+    local p = eyeSpot()
+    if p then V.mapAt(p, "Crosshair") else toast("Aim at something first") end
+end)
+ACT.add("map_deploy", "Map: deploy at the marker", "Camera", function() if needMap() then V.deploy() end end)
+ACT.add("map_sky", "Map: jump to the 3D skybox", "Camera", function() if needMap() then net.start("um2_sky") net.send() end end)
+ACT.add("map_whole", "Map: show the whole map", "Camera", function() if needMap() then V.whole() end end)
+ACT.add("map_home", "Map: back to the target", "Camera", function() if needMap() then V.home() end end)
+ACT.add("map_top", "Map: toggle top view", "Camera", function() if needMap() then V.top = not V.top end end)
+ACT.add("map_roof", "Map: auto roof cut", "Camera", function() if needMap() then V.autoRoof(V.base) end end)
+ACT.add("map_wp", "Map: save a waypoint at the marker", "Camera", function()
+    if not needMap() then return end
+    if V.mkOk then V.addWaypoint(V.mkPos) else toast("Place a valid marker first") end
+end)
+ACT.add("tp_back", "Teleport back", "Travel", function() net.start("um2_back") net.send() end)
+ACT.add("tp_aim", "Teleport to the crosshair", "Travel", function()
+    local p = eyeSpot()
+    if p then V.tpPos(p, "camera") else toast("Aim at something first") end
+end)
+ACT.add("wp_here", "Add a waypoint here", "Travel", function() V.addWaypoint(me:getPos()) end)
+ACT.add("wp_aim", "Add a waypoint at the crosshair", "Travel", function()
+    local p = eyeSpot()
+    if p then V.addWaypoint(p) else toast("Aim at something first") end
+end)
+ACT.add("wp_near", "Teleport to the nearest waypoint", "Travel", function()
+    local best, bd = nil, math.huge
+    local o = me:getPos()
+    for _, w in ipairs(wps()) do
+        local d = wpVec(w):getDistanceSqr(o)
+        if d < bd then best, bd = w, d end
+    end
+    if best then V.tpPos(wpVec(best), "waypoint") else toast("No waypoints on this map") end
+end)
+ACT.add("wp_delnear", "Delete the nearest waypoint", "Travel", function()
+    local best, bd = nil, math.huge
+    local o = me:getPos()
+    for _, w in ipairs(wps()) do
+        local d = wpVec(w):getDistanceSqr(o)
+        if d < bd then best, bd = w, d end
+    end
+    if best then delWaypoint(best) else toast("No waypoints on this map") end
+end)
+ACT.add("pod_toggle", "Drop pod on / off", "Travel", function()
+    S.pod = not S.pod
+    toast("Drop pod: " .. (S.pod and "on" or "off"))
+    changed()
+end)
+ACT.add("silent_toggle", "Silent mode on / off", "Travel", function()
+    S.silent = not S.silent
+    toast("Silent mode: " .. (S.silent and "on" or "off"))
+    changed()
+end)
+ACT.add("wp_marks", "Waypoint markers on / off", "Travel", function()
+    S.wpMarks = not S.wpMarks
+    toast("Waypoint markers: " .. (S.wpMarks and "on" or "off"))
+    changed()
+end)
+PICK.pickwp = function(w) V.tpPos(wpVec(w), "waypoint") end
+PICK.delwp = delWaypoint
+end
+
 --============================================================ INPUT
 local TYPED = { [KEY.SPACE] = " " }
 for i = 0, 25 do
@@ -1885,7 +3191,7 @@ end
 hook.add("inputpressed", "um2_input", function(k)
     if me:isTyping() then return end   -- never fight the chat box
     if k == K_MENU then return setOpen(not UM2X.open) end
-    if not UM2X.open then return end
+    if not UM2X.open then return CAM.key(k) end
     if k == MOUSE.LEFT then return click() end
     if UM2X.palette then return paletteKey(k) end
     if k == K_PAL then return setPalette(true) end
@@ -1893,7 +3199,8 @@ hook.add("inputpressed", "um2_input", function(k)
 end)
 
 hook.add("mousewheeled", "um2_wheel", function(d)
-    if not UM2X.open or UM2X.palette then return end
+    if not UM2X.open then return CAM.wheel(d) end
+    if UM2X.palette then return end
     local mx, my = input.getCursorPos()
     if not mx then return end
     for id, l in pairs(LISTS) do
@@ -1931,10 +3238,11 @@ local function dragUpdate()
 end
 
 hook.add("drawhud", "um2_draw", function()
-    if not UM2X.open and #toasts == 0 and not OVON then return end   -- idle cost: this check only
+    if not UM2X.open and #toasts == 0 and not OVON and not CAM.mode and not CAM.pod.on then return end   -- idle cost: this check only
     relayout()
     cur.r, cur.font = -1, nil   -- the engine may have changed colour/font since last frame
-    if OVON then drawOverlays() end
+    if OVON and CAM.mode ~= "map" then drawOverlays() end   -- the map has its own screen
+    if CAM.mode or CAM.pod.on then CAM.draw(min(L.sw / 1920, L.sh / 1080)) end
     if UM2X.open then
         HITN = 0
         UM2X.frame = UM2X.frame + 1

@@ -1,0 +1,64 @@
+{
+ "duration": 2.5,
+ "players": 3,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "key": "F"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.cam.mode == 'freecam'",
+   "CG.UM2X.cam.anchorName == 'Freecam'",
+   "CG.UM2X.cam.hooked == true",
+   "CG.UM2X.lock.on == true",
+   "CG.UM2X.cursor == false",
+   "G.UM2X.pvsN >= 3",
+   "CG.UM2X.open == false"
+  ]
+ }
+}

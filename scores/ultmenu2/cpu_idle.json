@@ -17,7 +17,7 @@
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "cpu <= 0.4",
+   "cpu <= 0.6",
    "CG.UM2X.open == false",
    "G.UM2X.streaming == false",
    "G.UM2X.sent == 0"

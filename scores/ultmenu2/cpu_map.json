@@ -1,0 +1,33 @@
+{
+ "duration": 6,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "events": [
+  {
+   "t": 0.6,
+   "lua": "UM2X.run('cam_maphere') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "cpu <= 60"
+  ]
+ }
+}

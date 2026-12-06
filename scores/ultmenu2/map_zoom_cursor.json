@@ -1,5 +1,5 @@
 {
- "duration": 3.5,
+ "duration": 4,
  "players": 3,
  "resolution": [
   1920,
@@ -117,55 +117,37 @@
  },
  "events": [
   {
-   "t": 0.5,
-   "key": "INSERT"
+   "t": 0.6,
+   "lua": "UM2X.run('cam_maphere') return 1",
+   "realm": "owner"
   },
   {
-   "t": 1.0,
+   "t": 1.5,
    "cursor": [
-    554,
-    214
+    1500,
+    540
    ],
    "surface": "hud"
-  },
-  {
-   "t": 1.05,
-   "key": "MOUSE1",
-   "dur": 0.1
   },
   {
    "t": 2.0,
-   "cursor": [
-    603,
-    299
-   ],
-   "surface": "hud"
+   "wheel": 1
   },
   {
-   "t": 2.05,
-   "key": "MOUSE1",
-   "dur": 0.1
+   "t": 2.1,
+   "wheel": 1
   },
   {
-   "t": 2.4,
-   "cursor": [
-    1363,
-    742
-   ],
-   "surface": "hud"
-  },
-  {
-   "t": 2.45,
-   "key": "MOUSE1",
-   "dur": 0.1
+   "t": 2.2,
+   "wheel": 1
   }
  ],
  "expect": {
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "CG.UM2X.specTarget == CG.UM2X.pl.sel",
-   "CG.UM2X.log[#CG.UM2X.log]:find('stage 3', 1, true) ~= nil"
+   "CG.UM2X.cam.pan.x > 200",
+   "math.abs(CG.UM2X.cam.pan.y) < 60"
   ]
  }
 }

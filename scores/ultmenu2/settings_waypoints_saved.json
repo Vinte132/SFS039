@@ -1,0 +1,64 @@
+{
+ "duration": 4.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    957,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    573,
+    831
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    573,
+    831
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return (function() local n = 0 for _, l in pairs(CG.UM2X.D.maps) do n = n + #l end return n end)() == 2",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"WP 1\"', 1, true)",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"WP 2\"', 1, true)",
+   "CG.UM2X.saves == 1"
+  ]
+ }
+}

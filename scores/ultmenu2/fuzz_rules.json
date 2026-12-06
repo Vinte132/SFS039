@@ -1,6 +1,9 @@
 {
  "asserts": [
   "(function() for id, r in pairs(CG.UM2X.rect) do if r.x < -0.5 or r.y < -0.5 or r.x + r.w > 1920.5 or r.y + r.h > 1080.5 then return false end end return true end)()",
-  "#CG.UM2X.log <= 20"
+  "#CG.UM2X.log <= 20",
+  "CG.UM2X.lock.on == (CG.UM2X.cam.mode ~= nil or CG.UM2X.palette == true)",
+  "CG.UM2X.cursor == (CG.UM2X.open == true or CG.UM2X.cam.mode == 'map')",
+  "CG.UM2X.cam.hooked == (CG.UM2X.cam.mode ~= nil or CG.UM2X.cam.pod.on == true or CG.UM2X.cam.pend ~= nil)"
  ]
 }

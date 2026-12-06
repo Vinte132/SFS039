@@ -1,0 +1,79 @@
+{
+ "duration": 4.5,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    957,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    1349,
+    377
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.65,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    1349,
+    405
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    1349,
+    608
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.45,
+   "key": "MOUSE1",
+   "dur": 0.1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.S.pod == false",
+   "CG.UM2X.S.silent == true",
+   "CG.UM2X.S.wpMarks == true",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"pod\":false', 1, true)",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"silent\":true', 1, true)",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"wpMarks\":true', 1, true)"
+  ]
+ }
+}

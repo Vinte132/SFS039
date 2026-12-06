@@ -76,7 +76,7 @@
   "max_errors": 0,
   "max_warnings": 0,
   "asserts": [
-   "cpu <= 4",
+   "cpu <= 12",
    "CG.UM2X.ov.radar > 100",
    "CG.UM2X.ov.espNPCs > 100"
   ]

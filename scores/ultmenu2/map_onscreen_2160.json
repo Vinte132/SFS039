@@ -1,0 +1,132 @@
+{
+ "duration": 2.5,
+ "players": 3,
+ "resolution": [
+  3840,
+  2160
+ ],
+ "capture": false,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "pos": [
+    450,
+    40,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    600,
+    -80,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_headcrab",
+   "pos": [
+    200,
+    500,
+    0
+   ],
+   "health": 10
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    0,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    100,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    -100,
+    0
+   ],
+   "owner": 2
+  }
+ ],
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -16,
+    -16,
+    0
+   ],
+   "maxs": [
+    16,
+    16,
+    80
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.6,
+   "lua": "UM2X.run('cam_maphere') return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "return (function() local rw, rh = 3840, 2160 for id, r in pairs(CG.UM2X.mrect) do if r.x < 0 or r.y < 0 or r.x + r.w > rw or r.y + r.h > rh then return false end end return CG.UM2X.mrect.map_deploy ~= nil and CG.UM2X.mrect.cam_stop ~= nil end)()"
+  ]
+ }
+}

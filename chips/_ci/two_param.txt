@@ -1,0 +1,12 @@
+--@name CI Two Param
+--@server
+-- Test chip for the sim farm: two CFG values, one known best answer (speed 60, lift 30).
+local CFG = { speed = 90, lift = 0 }
+local CI_X = { yaw = 0, z = 0 }
+local h = hologram.create(chip():getPos(), Angle(), "models/hunter/blocks/cube025x025x025.mdl")
+hook.add("think", "ci", function()
+    CI_X.yaw = CI_X.yaw + CFG.speed * timer.frametime()
+    CI_X.z = CFG.lift
+    h:setPos(chip():getPos() + Vector(0, 0, CI_X.z))
+    h:setAngles(Angle(0, CI_X.yaw % 360, 0))
+end)

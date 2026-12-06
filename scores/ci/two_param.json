@@ -1,0 +1,1 @@
+{"duration": 2, "players": 1, "score": "-(math.abs(L.CI_X.yaw - 120) + math.abs(L.CI_X.z - 30))", "probes": {"yaw": "L.CI_X.yaw", "z": "L.CI_X.z"}}

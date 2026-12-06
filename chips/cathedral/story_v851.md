@@ -6,7 +6,7 @@
 
 ## 1. Request
 <!-- Phase 0 (initial state) + Phase 1 (anomaly detection). -->
-**User's words:** Hook 'playerchat' errored with: SF:data_cathedral_-_arcade_under_v8_(scene_builder).txt:5462: Regex is too complex! 4 ext search length too long (70 max) ... Vericry: !floor2
+**User's words:** Hook 'playerchat' errored with: SF:data_cathedral_-_arcade_under_v8_(scene_builder).txt:5462: Regex is too complex! 4 ext search length too long (70 max) ... Player: !floor2
 
 The user pasted an in-game error and nothing else. The owner typed `!floor2` and the `playerchat` hook died at line 5462 with "Regex is too complex! 4 ext search length too long (70 max)". Line 5462 was mine, from v8.5: `string.match(text, "^%s*!floor2%s*(.-)%s*$")`. All sixteen sfsim scenarios had passed, including one that typed `!floor2 <path>`. So the sim and the game disagreed about the same call, and the game was right.
 
@@ -180,6 +180,6 @@ Terminal insight: a pass in a simulator only covers the rules it encodes. When t
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 286862 bytes · sha256 9d7890e8f2f2c32d
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 19 · last result: PASS
 - closed: 2026-11-14 07:38

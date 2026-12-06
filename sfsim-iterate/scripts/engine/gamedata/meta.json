@@ -87,6 +87,6 @@
   "tick_interval": 0.014999999664723873,
   "wire": true
  },
- "source": "/home/vericry/gmodds/garrysmod/data/sfsim_dump",
+ "source": "~/gmodds/garrysmod/data/sfsim_dump",
  "tick_interval": 0.014999999664723873
 }

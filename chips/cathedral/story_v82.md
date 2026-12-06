@@ -225,6 +225,6 @@ Terminal insight: when a client both sends config and receives the server's echo
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 270356 bytes · sha256 c4888f3555685ffa
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 23 · last result: PASS
 - closed: 2026-11-14 06:58

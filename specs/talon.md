@@ -1,7 +1,7 @@
 # Chip: talon — flying mech with a luxury lounge inside
 
 New chip `chips/talon/talon.txt`. In-game copy: `garrysmod/data/starfall/talon_mech_v1.txt` (`--@name Talon Mech v1`).
-Original design **inspired by** the user's reference image (`/home/vericry/Pictures/Screenshots/Screenshot_20261115_203251.png`
+Original design **inspired by** the user's reference image (`~/Pictures/Screenshots/Screenshot_20261115_203251.png`
 — look at it): do not copy any named game/film asset.
 
 ## User's words / answers

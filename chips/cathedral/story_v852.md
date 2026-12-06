@@ -169,6 +169,6 @@ Terminal insight: a chip that only ever draws with its own $nocull materials hid
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 287224 bytes · sha256 7805eb32ea245d92
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 18 · last result: PASS
 - closed: 2026-11-14 07:45

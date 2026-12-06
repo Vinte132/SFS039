@@ -38,7 +38,7 @@
   "signature": "error|Permission player.enterVehicle: You're not the owner of this prop|battlesim.txt:242",
   "fuzz_seed": 477613427,
   "child": 232,
-  "seed_scenario": "/home/vericry/Downloads/sfsim-iterate/scores/battlesim/ai_fight.json",
+  "seed_scenario": "~/Downloads/sfsim-iterate/scores/battlesim/ai_fight.json",
   "flaky": false,
   "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
  }

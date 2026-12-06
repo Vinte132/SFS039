@@ -1,5 +1,5 @@
 --@name CPU Governor test worker
---@author vericry
+--@author SFS039
 --@server
 
 -- Test load: tries to burn CFG.demand of its quota every tick (2.0 = 200%, which alone would kill it).

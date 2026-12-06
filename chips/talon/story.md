@@ -143,9 +143,9 @@ happened, what it changed. -->
 ### Run 15 · fuzz · 20:52:31
 `sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/leave.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
 - 1733 runs in 64s (27 runs/s, guided) · coverage 94.5% seeds -> 97.4% · 3 unique fails
-- fail cpu - CPU usage exceeded! (1271us, 105%) (5 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
-- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
-- fail error - scenario:1: attempt to index a nil value (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail cpu - CPU usage exceeded! (1271us, 105%) (5 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail error - scenario:1: attempt to index a nil value (2 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
 ### Run 16 · run · 20:53:01
 `sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
@@ -208,7 +208,7 @@ happened, what it changed. -->
 - CPU client:P2: peak 23.1% of quota
 - not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
 ### Run 24 · run · 20:54:22
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/spawn.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/spawn.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 36.3% of quota
 - CPU client:Owner: peak 11.5% of quota
@@ -216,7 +216,7 @@ happened, what it changed. -->
 - probes: hoverH=159.7, holos=68
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
 ### Run 25 · run · 20:54:24
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/fly.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/fly.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 24.8% of quota
 - CPU client:Owner: peak 5.8% of quota
@@ -224,7 +224,7 @@ happened, what it changed. -->
 - probes: solid=0, dx=2684.04, maxsp=899.398, dz=1141.96, piloted=[67.0396, -12234.3, 878.255], dy=1059.66
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
 ### Run 26 · run · 20:54:26
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/enter_exit.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/enter_exit.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 36.3% of quota
 - CPU client:Owner: peak 7.8% of quota
@@ -232,7 +232,7 @@ happened, what it changed. -->
 - probes: chk1=truetrue, chk2=2 154 true
 - not simulated: render.renderView, mesh.createFromTable (mesh not rasterized), Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), Mesh:draw (3D, not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
 ### Run 27 · run · 20:54:28
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/pilot_inside.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/pilot_inside.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 21.4% of quota
 - CPU client:Owner: peak 5.8% of quota
@@ -240,14 +240,14 @@ happened, what it changed. -->
 - probes: moved=5490.65, chk=true
 - not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
 ### Run 28 · run · 20:54:29
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/leave.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/leave.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 15.7% of quota
 - CPU client:Owner: peak 5.8% of quota
 - CPU client:P2: peak 14.2% of quota
 - not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), mesh.createFromTable (mesh not rasterized), render.renderView, Mesh:draw (3D, not rasterized), Entity:setNocollideAll (value stored only)
 ### Run 29 · run · 20:54:31
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/remove.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/remove.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
 - expect fail: `assert failed: (players[2].pos - chip.pos):getLength() < 800`
 - expect fail: `assert failed: (players[3].pos - chip.pos):getLength() < 800`
@@ -257,14 +257,14 @@ happened, what it changed. -->
 - probes: d2=5627.58, d3=5627.58
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
 ### Run 30 · run · 20:54:33
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/cpu.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/cpu.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 44% of quota
 - CPU client:Owner: peak 8.3% of quota
 - CPU client:P2: peak 18.7% of quota
 - not simulated: Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized
 ### Run 31 · run · 20:54:56
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/spawn.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/spawn.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 33.8% of quota
 - CPU client:Owner: peak 11.3% of quota
@@ -272,7 +272,7 @@ happened, what it changed. -->
 - probes: holos=68, hoverH=159.7
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
 ### Run 32 · run · 20:54:58
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/fly.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/fly.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
 - expect fail: `assert failed: last(track.x)-track.x[1] > 500`
 - CPU server: peak 16.3% of quota
@@ -281,7 +281,7 @@ happened, what it changed. -->
 - probes: dx=0, dy=0, dz=159.7, piloted=[-2617, -13294, -104], maxsp=0, solid=0
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only)
 ### Run 33 · run · 20:54:59
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/enter_exit.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/enter_exit.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 33.8% of quota
 - CPU client:Owner: peak 6.8% of quota
@@ -289,7 +289,7 @@ happened, what it changed. -->
 - probes: chk1=truetrue, chk2=2 154 true
 - not simulated: mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Mesh:draw (3D, not rasterized), render.renderView, Entity:setNocollideAll (value stored only)
 ### Run 34 · run · 20:55:01
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/pilot_inside.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/pilot_inside.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
 - expect fail: `assert failed: maxv(track.d) > 2000`
 - expect fail: `assert failed: G.TALON.chk == true`
@@ -299,14 +299,14 @@ happened, what it changed. -->
 - probes: moved=159.7, chk=false
 - not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only), Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized)
 ### Run 35 · run · 20:55:03
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/leave.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/leave.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 31.1% of quota
 - CPU client:Owner: peak 10.6% of quota
 - CPU client:P2: peak 25.1% of quota
 - not simulated: Entity:setDrawShadow (value stored only), mesh.createFromTable (mesh not rasterized), render.renderView, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Mesh:draw (3D, not rasterized), Entity:setNocollideAll (value stored only)
 ### Run 36 · run · 20:55:04
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/remove.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/remove.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
 - expect fail: `assert failed: (players[2].pos - chip.pos):getLength() < 800`
 - expect fail: `assert failed: (players[3].pos - chip.pos):getLength() < 800`
@@ -316,7 +316,7 @@ happened, what it changed. -->
 - probes: d2=5627.58, d3=5627.58
 - not simulated: Entity:setNocollideAll (value stored only), mesh.createFromTable (mesh not rasterized), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, Entity:setDrawShadow (value stored only)
 ### Run 37 · run · 20:55:06
-`sfsim.py run talon.txt -s /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/cpu.json --no-frames --story story.md`
+`sfsim.py run talon.txt -s /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/talon_pp/cpu.json --no-frames --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 27.5% of quota
 - CPU client:Owner: peak 5.4% of quota
@@ -401,11 +401,11 @@ happened, what it changed. -->
 ### Run 48 · fuzz · 20:57:57
 `sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/park.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
 - 2090 runs in 64s (33 runs/s, guided) · coverage 94.5% seeds -> 97.8% · 5 unique fails
-- fail error - scenario:1: attempt to index a nil value (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
-- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
-- fail cpu - CPU usage exceeded! (1206us, 100%) (5 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
-- fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
-- fail cpu talon.txt:569 CPU usage exceeded! (1207us, 100%) (12 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_95809956.json
+- fail error - scenario:1: attempt to index a nil value (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail cpu - CPU usage exceeded! (1206us, 100%) (5 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
+- fail cpu talon.txt:569 CPU usage exceeded! (1207us, 100%) (12 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_95809956.json
 ### Run 49 · run · 21:03:06
 `sfsim.py run chips/talon/talon.txt -s scores/talon/regen.json --no-frames --story chips/talon/story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
@@ -529,11 +529,11 @@ happened, what it changed. -->
 ### Run 64 · fuzz · 21:04:49
 `sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/park.json -s scores/talon/regen.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
 - 2190 runs in 64s (34 runs/s, guided) · coverage 94.7% seeds -> 97.5% · 5 unique fails
-- fail error - scenario:1: attempt to index a nil value (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
-- fail cpu - CPU usage exceeded! (1207us, 100%) (7 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
-- fail error - Object no longer valid (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
-- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
-- fail error - scenario:1: attempt to index field 'chair' (a nil value) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
+- fail error - scenario:1: attempt to index a nil value (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail cpu - CPU usage exceeded! (1207us, 100%) (7 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - Object no longer valid (2 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail error - scenario:1: attempt to index field 'chair' (a nil value) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
 ### Run 65 · run · 21:06:00
 `sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
@@ -629,13 +629,13 @@ happened, what it changed. -->
 ### Run 77 · fuzz · 21:07:24
 `sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/park.json -s scores/talon/regen.json -s scores/talon/fly_up.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md`
 - 2045 runs in 64s (32 runs/s, guided) · coverage 95.1% seeds -> 97.9% · 7 unique fails
-- fail error - Object no longer valid (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
-- fail cpu - CPU usage exceeded! (1203us, 100%) (13 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
-- fail error - scenario:1: attempt to index a nil value (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
-- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
-- fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
-- fail error - scenario:1: attempt to index field 'chair' (a nil value) (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
-- fail error - scenario:1: attempt to index field 'base' (a nil value) (2 events) -> /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_9e3332dc.json
+- fail error - Object no longer valid (2 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_1d847f79.json
+- fail cpu - CPU usage exceeded! (1203us, 100%) (13 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json
+- fail error - scenario:1: attempt to index a nil value (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json
+- fail error - scenario:1: bad argument #1 to '?' (Entity expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json
+- fail error - scenario:1: bad argument #1 to '+' (Vector expected, got nil) (1 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_254e57b4.json
+- fail error - scenario:1: attempt to index field 'chair' (a nil value) (2 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_8167ad10.json
+- fail error - scenario:1: attempt to index field 'base' (a nil value) (2 events) -> ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_9e3332dc.json
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

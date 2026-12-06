@@ -181,6 +181,6 @@ Terminal insight: a helper that yields is safe only inside a coroutine. Before c
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 286146 bytes · sha256 76c8bf08ee297bdc
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 19 · last result: PASS
 - closed: 2026-11-14 07:33

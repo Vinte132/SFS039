@@ -153,6 +153,6 @@ Terminal insight: a clean report can mean the code never ran. Before trusting a 
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 274834 bytes · sha256 37ac5e07cbf58428
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 15 · last result: PASS
 - closed: 2026-11-14 07:06

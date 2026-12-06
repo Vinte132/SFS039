@@ -1,5 +1,5 @@
 --@name SF Debug Recorder
---@author vericry
+--@author SFS039
 --@shared
 
 -- Records live metrics and level-design data as JSON files the owner's game writes to disk:

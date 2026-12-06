@@ -1,5 +1,5 @@
 --@name SF Debug Recorder
---@author vericry
+--@author SFS039
 --@shared
 
 --@include libs/optimizer.txt

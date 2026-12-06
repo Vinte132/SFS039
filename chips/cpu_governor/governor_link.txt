@@ -1,5 +1,5 @@
 --@name CPU Governor link (snippet)
---@author vericry
+--@author SFS039
 --@shared
 
 -- Paste this block near the top of any chip you want the CPU Governor to control, then make the

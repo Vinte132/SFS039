@@ -191,6 +191,6 @@ Terminal insight: download the asset before reasoning about its mapping. One loo
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 288700 bytes · sha256 0945ceeedba7e5b7
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 21 · last result: PASS
 - closed: 2026-11-14 07:55

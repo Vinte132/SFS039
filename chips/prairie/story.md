@@ -108,6 +108,6 @@ Terminal insight: when the simulator cannot draw the thing that matters, port th
 
 **Product facts (written by sfsim):**
 - `amber_prairie.txt` · 239293 bytes · sha256 328094213cc40ccb
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/amber_prairie.txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/amber_prairie.txt`
 - runs logged: 9 · last result: PASS
 - closed: 2026-11-14 08:28

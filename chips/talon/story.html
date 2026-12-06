@@ -164,9 +164,9 @@
 <p><code>sfsim.py fuzz chips/talon/talon.txt -s scores/talon/fly.json -s scores/talon/enter_exit.json -s scores/talon/leave.json --time 60 --out scores/talon/fuzz_out --keep-going --rules scores/talon/rules.json --story chips/talon/story.md</code></p>
 <ul>
 <li>1733 runs in 64s (27 runs/s, guided) · coverage 94.5% seeds -&gt; 97.4% · 3 unique fails</li>
-<li>fail cpu - CPU usage exceeded! (1271us, 105%) (5 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json</li>
-<li>fail error - scenario:1: bad argument #1 to &#x27;?&#x27; (Entity expected, got nil) (1 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json</li>
-<li>fail error - scenario:1: attempt to index a nil value (2 events) -&gt; /home/vericry/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json</li>
+<li>fail cpu - CPU usage exceeded! (1271us, 105%) (5 events) -&gt; ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_bfd99f6a.json</li>
+<li>fail error - scenario:1: bad argument #1 to &#x27;?&#x27; (Entity expected, got nil) (1 events) -&gt; ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_18b19887.json</li>
+<li>fail error - scenario:1: attempt to index a nil value (2 events) -&gt; ~/Downloads/sfsim-iterate/scores/talon/fuzz_out/fuzz_686eca64.json</li>
 </ul>
 <h3>Run 16 · run · 20:53:01</h3>
 <p><code>sfsim.py run chips/talon/talon.txt -s scores/talon/spawn.json --no-frames --story chips/talon/story.md</code></p>

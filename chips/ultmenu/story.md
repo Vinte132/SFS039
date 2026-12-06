@@ -771,7 +771,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: game.getWindSpeed, Player:getDeaths, Player:getFrags, Player:isAlive, Player:getMaxArmor, team.getName
 ### Run 93 · run · 19:05:00
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 1.3% of quota
@@ -786,7 +786,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: game.getWindSpeed, Player:getDeaths, team.getName, Player:getMaxArmor, Player:isAlive, Player:getFrags
 ### Run 95 · run · 19:05:01
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 1.4% of quota
@@ -801,7 +801,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: Player:getFrags, Player:getDeaths, Player:isAlive, team.getName, Player:getMaxArmor, game.getWindSpeed
 ### Run 97 · run · 19:05:02
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 1.4% of quota
@@ -816,7 +816,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: Player:getMaxArmor, game.getWindSpeed, team.getName, Player:getDeaths, Player:getFrags, Player:isAlive
 ### Run 99 · run · 19:05:03
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 1.2% of quota
@@ -831,7 +831,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: Player:isAlive, Player:getFrags, game.getWindSpeed, team.getName, Player:getMaxArmor, Player:getDeaths
 ### Run 101 · run · 19:05:04
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 0.7% of quota
@@ -846,7 +846,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: game.getWindSpeed, Player:getMaxArmor, team.getName, Player:isAlive, Player:getFrags, Player:getDeaths
 ### Run 103 · run · 19:05:05
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 0.7% of quota
@@ -861,7 +861,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: game.getWindSpeed, Player:getFrags, Player:getMaxArmor, Player:isAlive, Player:getDeaths, team.getName
 ### Run 105 · run · 19:05:05
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 1.2% of quota
@@ -876,7 +876,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 - CPU client:Player2: peak 0% of quota
 - not simulated: Player:getDeaths, team.getName, game.getWindSpeed, Player:isAlive, Player:getFrags, Player:getMaxArmor
 ### Run 107 · run · 19:05:06
-`sfsim.py run /tmp/claude-1000/-home-vericry-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
+`sfsim.py run /tmp/claude-1000/-home-user-Downloads-sfsim-iterate/ac52c258-6310-4de6-9a14-c00672a77120/scratchpad/old.txt -s ../../scores/ultmenu/tabs_idle_cpu.json --no-frames --story story.md`
 - RESULT **FAIL** · errors 0 · warnings 1 · expect FAIL
 - expect fail: `warnings 1 > 0`
 - CPU server: peak 0.7% of quota
@@ -893,7 +893,7 @@ Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed
 ### Run 109 · fuzz · 19:50:02
 `sfsim.py fuzz Ult_menu01.txt -s scen_tabs.json -s ../../scores/ultmenu/tabs_detach.json -s ../../scores/ultmenu/wall_fly.json --time 180 --seed 11 --keep-going --story story.md`
 - 5856 runs in 182s (32 runs/s, guided) · coverage 46.9% seeds -> 71.7% · 1 unique fails
-- fail growth - chip entities at the end: 25 > limit 20 (5 events) -> /home/vericry/Downloads/sfsim-iterate/chips/ultmenu/fuzz_out/fuzz_aca20402.json
+- fail growth - chip entities at the end: 25 > limit 20 (5 events) -> ~/Downloads/sfsim-iterate/chips/ultmenu/fuzz_out/fuzz_aca20402.json
 ### Run 110 · fuzz · 19:53:46
 `sfsim.py fuzz Ult_menu01.txt -s scen_tabs.json -s ../../scores/ultmenu/tabs_detach.json -s ../../scores/ultmenu/wall_fly.json --time 180 --seed 11 --keep-going --story story.md`
 - 6282 runs in 181s (35 runs/s, guided) · coverage 46.9% seeds -> 72.0% · 0 unique fails

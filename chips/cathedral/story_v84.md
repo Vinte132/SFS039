@@ -148,6 +148,6 @@ Terminal insight: when the server realm refuses an action on a player, read the 
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 278390 bytes · sha256 6924135655250fe2
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 15 · last result: PASS
 - closed: 2026-11-14 07:23

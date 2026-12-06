@@ -44,7 +44,7 @@ You are the orchestrator (main session). You plan; workers implement; sfsim veri
   - git history changes: force push, branch delete, merge of an approach branch, reset.
   The user does not review code: say what changed, why, and what the risk is, in short STE sentences.
 - Comparing approaches → one branch per approach (`<chip>-v1`, `<chip>-v2`, …); merge the winner into `main`, delete the rest (ask first).
-- Remote: origin = https://github.com/Vinte132/StarfallExA-I (private).
+- Remote: origin = https://github.com/Vinte132/SFS039 (public).
 
 ## Models
 Orchestrator: Opus · Implementer: Sonnet · Reviewer: Haiku

@@ -1,5 +1,5 @@
 --@name Wire Governor
---@author vericry
+--@author SFS039
 --@server
 
 -- Universal CPU reducer. Wire any Starfall or Expression 2 chip's "entity" output into

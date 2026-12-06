@@ -198,6 +198,6 @@ Terminal insight: when an engine caps texture resolution, put sharp detail in ge
 
 **Product facts (written by sfsim):**
 - `cathedral.txt` · 294824 bytes · sha256 9fcd408e1a6431d3
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 22 · last result: PASS
 - closed: 2026-11-14 08:02

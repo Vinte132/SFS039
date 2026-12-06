@@ -24,7 +24,7 @@ from the real report; never edit the numbers. Add narration between entries: wha
 happened, what it changed. -->
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 10:31:30
-`sfsim.py run bench/hud_net_opt.txt -s /home/vericry/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md -v`
+`sfsim.py run bench/hud_net_opt.txt -s ~/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md -v`
 - RESULT **FAIL** · errors 2 · warnings 0 · expect FAIL
 - error: `libs/optimizer.txt:307: bad argument #1 to 'tostring' (value expected)`
 - error: `libs/optimizer.txt:307: bad argument #1 to 'tostring' (value expected)`
@@ -35,7 +35,7 @@ happened, what it changed. -->
 - CPU client:Player2: peak 0% of quota
 - probes: spin=270
 ### Run 2 · run · 10:31:44
-`sfsim.py run bench/hud_net_opt.txt -s /home/vericry/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md`
+`sfsim.py run bench/hud_net_opt.txt -s ~/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md`
 - RESULT **PASS** · errors 0 · warnings 0 · expect PASS
 - CPU server: peak 0.5% of quota
 - CPU client:Owner: peak 0.1% of quota

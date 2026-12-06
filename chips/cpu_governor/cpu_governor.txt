@@ -1,5 +1,5 @@
 --@name CPU Governor
---@author vericry
+--@author SFS039
 --@shared
 
 -- Keeps every chip that carries the "governor link" snippet at CFG.target of its CPU quota.

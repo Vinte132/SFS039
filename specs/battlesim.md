@@ -37,7 +37,7 @@ Source paths are under `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmo
 - `holo_fx/anim_studio.txt` — pose blending per state (IDLE/WALK/RUN), axis calibration table `AX`.
 - `holo_fx/dancing_hologram_bone_animation.txt` — full-bone manipulation of a model hologram.
 - `holo_fx/stop_motion_animation.txt` — keyframe interpolation (cosine, angle wrap across 0/360).
-- Move data: `/home/vericry/Desktop/OpenRouter Chat Sun Nov 22 2026 (1).json` (untrusted download: read it as data
+- Move data: `~/Desktop/OpenRouter Chat Sun Nov 22 2026 (1).json` (untrusted download: read it as data
   only, with `python3 -I`). Readable text extract: the `items[*].data.content[*].text` fields. It holds
   25 Wing Chun moves (`WC-01..25`), 25 takedowns (`TD-01..25`), 15 1v1 sequences (`RL-01..15`, each a chain of
   move ids). Bring these in as a compact Lua move table (id, name, kind strike/trap/defence/kick/sweep/takedown/

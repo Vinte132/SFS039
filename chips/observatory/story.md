@@ -79,6 +79,6 @@ I delivered v8 as a new file next to v7, with the scenario and a preview. The si
 
 **Product facts (written by sfsim):**
 - `chip.txt` · 279490 bytes · sha256 9aa102623d58969b
-- install path: `/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_v8_observatory.txt`
+- install path: `~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_v8_observatory.txt`
 - runs logged: 6 · last result: PASS
 - closed: 2026-11-13 13:05

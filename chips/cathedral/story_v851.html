@@ -4,7 +4,7 @@
 <blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
-<p><b>User&#x27;s words:</b> Hook &#x27;playerchat&#x27; errored with: SF:data_cathedral_-_arcade_under_v8_(scene_builder).txt:5462: Regex is too complex! 4 ext search length too long (70 max) ... Vericry: !floor2</p>
+<p><b>User&#x27;s words:</b> Hook &#x27;playerchat&#x27; errored with: SF:data_cathedral_-_arcade_under_v8_(scene_builder).txt:5462: Regex is too complex! 4 ext search length too long (70 max) ... Player: !floor2</p>
 <p>The user pasted an in-game error and nothing else. The owner typed <code>!floor2</code> and the <code>playerchat</code> hook died at line 5462 with &quot;Regex is too complex! 4 ext search length too long (70 max)&quot;. Line 5462 was mine, from v8.5: <code>string.match(text, &quot;^%s*!floor2%s*(.-)%s*$&quot;)</code>. All sixteen sfsim scenarios had passed, including one that typed <code>!floor2 &lt;path&gt;</code>. So the sim and the game disagreed about the same call, and the game was right.</p>
 <h2>2. Plan</h2>
 <p>I read <code>checkregex</code> in StarfallEx&#x27;s sflib.lua. It strips escapes, sets and captures, counts the <code>+ - *</code> extenders, and throws when the data length times the pattern size passes a limit: 15,000 for one extender, 70 for four. My pattern had four extenders and a size of 13, so any chat line over 5 characters threw, not just <code>!floor2</code>. sfsim had no such check. Goals: 1) teach sfsim the rule, and prove it by reproducing the user&#x27;s exact error on the old line; 2) rewrite the parser with plain <code>string.sub</code> cuts and <code>string.trim</code>, whose default <code>%s*</code> pattern allows 15,000 characters; 3) scan every literal pattern in the chip with the same formula. First experiment: the old chip under the patched sfsim must fail at line 5462 with the user&#x27;s message.</p>
@@ -206,7 +206,7 @@
 <p><b>Product facts (written by sfsim):</b></p>
 <ul>
 <li><code>cathedral.txt</code> · 286862 bytes · sha256 9d7890e8f2f2c32d</li>
-<li>install path: <code>/home/vericry/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt</code></li>
+<li>install path: <code>~/.local/share/Steam/steamapps/common/GarrysMod/garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt</code></li>
 <li>runs logged: 19 · last result: PASS</li>
 <li>closed: 2026-11-14 07:38</li>
 </ul>

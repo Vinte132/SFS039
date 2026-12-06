@@ -346,7 +346,12 @@ function S.call(inst, label, fn, ...)
   S.cur = inst
   inst.depth = inst.depth + 1
   local t0
+  local gcKB
   if outer then
+    -- GC work is not chip CPU: in game it depends on the whole server heap, here on sim memory (chip size, data
+    -- files), which made identical code read 2-3x apart. Pause the collector while chip code runs and pay the
+    -- debt this call created right after, outside the timed window. cfg.gc_in_cpu = true restores the old way.
+    if not R.cfg.gc_in_cpu then gcKB = collectgarbage("count"); collectgarbage("stop") end
     t0 = clock(); inst.callStart = t0; inst.charge = 0
     if R.covHook then
       if not covKe then covCalibrate() end
@@ -365,6 +370,11 @@ function S.call(inst, label, fn, ...)
       if prev and prev.depth > 0 then debug.sethook(covHook, "l", R.cfg.cpu_hook_count or 20000) end
     elseif R.cfg.cpu_hook ~= false then debug.sethook() end
     local dt = (clock() - t0) * R.cpuScale + (inst.charge or 0)
+    if gcKB then
+      collectgarbage("restart")
+      local grew = collectgarbage("count") - gcKB
+      if grew > 0 then collectgarbage("step", math.ceil(grew)) end
+    end
     inst.charge = 0
     inst.cpuTick = inst.cpuTick + dt
     inst.callStart = nil

@@ -154,7 +154,7 @@ scen("map_marker_clear", mapat() + [cur(1.5, 400, 900), key(1.6, "MOUSE1"), key(
 scen("map_marker_void", mapat() + [cur(1.5, 400, 900), key(1.6, "MOUSE1")], [CAMA + "marker ~= nil", CAMA + "mkOk == false", CAMA + "mkWhy == 'No ground'"], 3, **w2(**VOID))
 scen("map_threats", mapat() + [cur(1.5, 1230, 516), key(1.6, "MOUSE1")], [CAMA + "mkThreat >= 2", CAMA + "mkNear == 'Alice'", CAMA + "mkNearD < 400"], 3, **w2())
 scen("map_threats_none", mapat() + [cur(1.5, 400, 900), key(1.6, "MOUSE1")], [CAMA + "mkThreat == 0", CAMA + "mkOk == true"], 3, **w2())
-scen("map_deploy_pod", POD_DEPLOY, ["G.UM2X.pods == 1", "G.UM2X.podLand == 1", "G.UM2X.tpDone == 1", CAMA + "mode == nil", "CG.UM2X.cursor == false",
+scen("map_deploy_pod", [lua(0.2, "UM2X.run('silent_toggle') return 1")] + POD_DEPLOY, ["G.UM2X.pods == 1", "G.UM2X.podLand == 1", "G.UM2X.tpDone == 1", CAMA + "mode == nil", "CG.UM2X.cursor == false",
      CAMA + "pod.on == false", "G.UM2X.snds >= 2", "G.UM2X.rocks >= 1", "CG.UM2X.cam.shakeMax > 0", "CG.UM2X.lock.on == false", CAMA + "hooked == false"], 9, **w2())
 scen("map_deploy_nopod", [lua(0.5, "UM2X.S.pod = false return 1")] + mapat() + [cur(1.5, 400, 900), key(1.6, "MOUSE1"), key(2.3, "SPACE")],
      ["G.UM2X.pods == 0", "G.UM2X.tps == 1", "G.UM2X.tpDone == 1", CAMA + "mode == nil", CAMA + "pod.on == false"], 5, **w2())
@@ -228,7 +228,7 @@ ev = tab_ev("travel")
 click(ev, 1.6, R["travel"], "pod_toggle")
 click(ev, 2.0, R["travel"], "silent_toggle")
 click(ev, 2.4, R["travel"], "wp_marks")
-scen("settings_travel_saved", ev, ["CG.UM2X.S.pod == false", "CG.UM2X.S.silent == true", "CG.UM2X.S.wpMarks == true", FS % '"pod":false', FS % '"silent":true', FS % '"wpMarks":true'], 4.5)
+scen("settings_travel_saved", ev, ["CG.UM2X.S.pod == false", "CG.UM2X.S.silent == false", "CG.UM2X.S.wpMarks == true", FS % '"pod":false', FS % '"silent":false', FS % '"wpMarks":true'], 4.5)
 scen("persist_waypoints_load", [], [WPN + " == 2", "CG.UM2X.D.maps.gm_flatgrass[2].n == 'B'"], 2,
      data_files={"ultimate_menu2.json": {"v": 1, "s": {}, "imported": True, "maps": {"gm_flatgrass": [{"n": "A", "x": 1, "y": 2, "z": 3}, {"n": "B", "x": 4, "y": 5, "z": 6}]}}})
 
@@ -254,9 +254,9 @@ scen("travel_tp_aim_nothing", [run(0.6, "tp_aim")], ["G.UM2X.tps == 0", LOGHAS %
 # ---------------------------------------------------------------- Drop pod
 scen("pod_flight", POD_DEPLOY + [lua(2.9, "UM2X.midPod = UM2X.cam.pod.on UM2X.midHooked = UM2X.cam.hooked return 1")],
      ["CG.UM2X.midPod == true", "CG.UM2X.midHooked == true", "G.UM2X.pods == 1", "G.UM2X.podLand == 1", CAMA + "pod.on == false", "G.UM2X.tpDone == 1"], 9, **w2())
-scen("pod_rocks_sounds", POD_DEPLOY, ["G.UM2X.rocks >= 4", "G.UM2X.snds >= 2"], 9, cfg={"podRocks": 6}, **w2())
+scen("pod_rocks_sounds", [lua(0.2, "UM2X.run('silent_toggle') return 1")] + POD_DEPLOY, ["G.UM2X.rocks >= 4", "G.UM2X.snds >= 2"], 9, cfg={"podRocks": 6}, **w2())
 scen("pod_silent", [lua(0.4, "UM2X.S.silent = true return 1")] + POD_DEPLOY, ["G.UM2X.pods == 1", "G.UM2X.podLand == 1", "G.UM2X.snds == 0", "G.UM2X.tpDone == 1"], 9, **w2())
-ev = tab_ev("travel")
+ev = [lua(0.2, "UM2X.run('silent_toggle') return 1")] + tab_ev("travel")   # silent is on by default: the first toggle turns it off, the click turns it on
 click(ev, 1.6, R["travel"], "silent_toggle")
 scen("pod_silent_button", ev, ["CG.UM2X.S.silent == true"], 2.5, **w2())
 scen("pod_shake", POD_DEPLOY, ["CG.UM2X.cam.shakeMax > 3", "CG.UM2X.cam.shakeMax <= 6.01"], 9, **w2())

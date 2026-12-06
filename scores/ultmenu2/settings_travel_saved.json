@@ -69,10 +69,10 @@
   "max_warnings": 0,
   "asserts": [
    "CG.UM2X.S.pod == false",
-   "CG.UM2X.S.silent == true",
+   "CG.UM2X.S.silent == false",
    "CG.UM2X.S.wpMarks == true",
    "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"pod\":false', 1, true)",
-   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"silent\":true', 1, true)",
+   "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"silent\":false', 1, true)",
    "string.find(CG.FAKEFS['ultimate_menu2.json'] or '', '\"wpMarks\":true', 1, true)"
   ]
  }

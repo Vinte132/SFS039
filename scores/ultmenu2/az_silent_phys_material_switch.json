@@ -61,6 +61,11 @@
  ],
  "events": [
   {
+   "t": 0.2,
+   "lua": "UM2X.run('silent_toggle') return 1",
+   "realm": "owner"
+  },
+  {
    "t": 3.0,
    "lua": "UM2X.run('silent_toggle') return 1",
    "realm": "owner"

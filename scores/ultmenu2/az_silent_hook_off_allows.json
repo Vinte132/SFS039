@@ -61,6 +61,11 @@
  ],
  "events": [
   {
+   "t": 0.2,
+   "lua": "UM2X.run('silent_toggle') return 1",
+   "realm": "owner"
+  },
+  {
    "t": 3.0,
    "lua": "UM2X.az.chk = (function() local e = UM2X.az.pool[1].e return hook.run('EntityEmitSound', { Entity = e }) == nil end)() return tostring(UM2X.az.chk)",
    "realm": "server"

@@ -1,0 +1,188 @@
+{
+ "duration": 8,
+ "players": 3,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "pos": [
+    450,
+    40,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    600,
+    -80,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_headcrab",
+   "pos": [
+    200,
+    500,
+    0
+   ],
+   "health": 10
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    0,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    100,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    -100,
+    0
+   ],
+   "owner": 2
+  }
+ ],
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -16,
+    -16,
+    0
+   ],
+   "maxs": [
+    16,
+    16,
+    80
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.5,
+   "lua": "UM2X.t0 = (timer.exists('um2_pl') and 1 or 0) + (timer.exists('um2_npc') and 2 or 0) + (timer.exists('um2_aim') and 4 or 0) + (timer.exists('um2_perm') and 8 or 0) + (timer.exists('um2_info') and 16 or 0) return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 2.0,
+   "lua": "UM2X.run('pop_players') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 2.1,
+   "lua": "UM2X.run('pop_perms') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 2.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 3.5,
+   "lua": "UM2X.t1 = (timer.exists('um2_pl') and 1 or 0) + (timer.exists('um2_npc') and 2 or 0) + (timer.exists('um2_aim') and 4 or 0) + (timer.exists('um2_perm') and 8 or 0) + (timer.exists('um2_info') and 16 or 0) return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 4.0,
+   "lua": "for _, k in ipairs({'players', 'perms'}) do local w = UM2X.win.byKey[k] if w then w.fcol() end end return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 5.0,
+   "lua": "UM2X.t2 = (timer.exists('um2_pl') and 1 or 0) + (timer.exists('um2_npc') and 2 or 0) + (timer.exists('um2_aim') and 4 or 0) + (timer.exists('um2_perm') and 8 or 0) + (timer.exists('um2_info') and 16 or 0) return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 5.2,
+   "lua": "local w = UM2X.win.byKey.players if w then w.fcol() end return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 6.0,
+   "lua": "UM2X.t3 = (timer.exists('um2_pl') and 1 or 0) + (timer.exists('um2_npc') and 2 or 0) + (timer.exists('um2_aim') and 4 or 0) + (timer.exists('um2_perm') and 8 or 0) + (timer.exists('um2_info') and 16 or 0) return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 6.2,
+   "key": "INSERT"
+  },
+  {
+   "t": 7.0,
+   "lua": "UM2X.t4 = (timer.exists('um2_pl') and 1 or 0) + (timer.exists('um2_npc') and 2 or 0) + (timer.exists('um2_aim') and 4 or 0) + (timer.exists('um2_perm') and 8 or 0) + (timer.exists('um2_info') and 16 or 0) return 1",
+   "realm": "owner"
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.t0 == 16",
+   "CG.UM2X.t1 == 1 + 8",
+   "CG.UM2X.t2 == 0",
+   "CG.UM2X.t3 == 1",
+   "CG.UM2X.t4 == 1 + 16"
+  ]
+ }
+}

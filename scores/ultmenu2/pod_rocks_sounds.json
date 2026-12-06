@@ -120,6 +120,11 @@
  },
  "events": [
   {
+   "t": 0.2,
+   "lua": "UM2X.run('silent_toggle') return 1",
+   "realm": "owner"
+  },
+  {
    "t": 0.6,
    "lua": "UM2X.run('cam_maphere') return 1",
    "realm": "owner"

@@ -59,7 +59,13 @@
    ]
   }
  ],
- "events": [],
+ "events": [
+  {
+   "t": 0.2,
+   "lua": "UM2X.run('silent_toggle') return 1",
+   "realm": "owner"
+  }
+ ],
  "expect": {
   "max_errors": 0,
   "max_warnings": 0,

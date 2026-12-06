@@ -39,6 +39,11 @@
  ],
  "events": [
   {
+   "t": 0.2,
+   "lua": "UM2X.run('silent_toggle') return 1",
+   "realm": "owner"
+  },
+  {
    "t": 0.8,
    "lua": "net.start('um2_azwall') net.writeVector(Vector(150,0,0)) net.writeFloat(90) net.send() return 1",
    "realm": "owner"

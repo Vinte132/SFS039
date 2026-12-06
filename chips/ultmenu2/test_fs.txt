@@ -28,6 +28,12 @@ local CFG = {
     pad           = 12,
     cardHead      = 28,
     footH         = 22,
+    -- windows (stage 6): tabs popped out as floating windows
+    maxDetached   = 4,          -- most windows at once (1-6)
+    pinAlpha      = 0.75,       -- opacity of pinned windows while the menu is closed and the cursor is off (0.3-1)
+    pinCursorKey  = "LALT",     -- hold this KEY name to get the cursor on pinned windows while the menu is closed
+    winScale      = 0.75,       -- window size relative to the menu
+    winTitle      = 34,         -- title bar height in design pixels
     maxChips      = 40,         -- chips per server packet (heaviest first)
     propScanCap   = 4000,       -- above this many props the per-owner prop count is skipped
     npcRadius     = 4000,       -- NPC list / ESP search radius
@@ -106,6 +112,7 @@ local CFG = {
     az = {
         range = 900, rate = 1.5, speed = 3000, mass = 2300,   -- turret range (u), seconds between drops, slug speed (u/s), rod mass (kg)
         radius = 220, wallW = 300, wallH = 160,               -- repel zone radius, shield wall size
+        silent = true,        -- Silent mode default (public servers): no sounds from rods, pods and the station
         rodHeight = 1400,     -- the main rod starts this far above the group (lower under a ceiling)
         rodSplitAlt = 240,    -- it splits this far above the targets
         rodSpeed = 4200,      -- main rod fall speed (u/s)
@@ -951,7 +958,7 @@ if SERVER then
     local function azServer()
     local A, SP = CFG.az, CFG.az.station
     local AZ = { turret = false, combine = false, range = A.range, rate = A.rate, speed = A.speed, mass = A.mass,
-        zone = false, ring = true, zslug = true, radius = A.radius, wallW = A.wallW, wallH = A.wallH, silent = false,
+        zone = false, ring = true, zslug = true, radius = A.radius, wallW = A.wallW, wallH = A.wallH, silent = A.silent,
         pool = {}, byEnt = {}, mine = {}, nSmall = 0, nMain = 0, busy = 0, marked = {}, zhit = {}, volleys = {},
         walls = {}, stns = {}, kills = 0, target = nil, on = false, denied = 0, snds = 0, fired = 0, splits = 0, cfgN = 0, pushes = 0,
         nextRod = 0, nextZone = 0, nextWall = 0, armAt = 0, fillAt = 0, ringH = nil }
@@ -1596,6 +1603,7 @@ if SERVER then
             if isValid(sl.e) then try(sl.e, "setPhysMaterial", on and "gmod_silent" or "metal") end
         end
     end
+    if AZ.silent then setSilent(true) end   -- silent is the default: the sound hook exists from the start
     -- stats packet, sent with every stream tick while the menu is open
     function UM2X.azPush()
         AZ.pstat = (AZ.pstat or 0) + 1
@@ -1681,7 +1689,7 @@ local OV_KEYS = { "compass", "radar", "espPlayers", "espNPCs", "chipTags", "info
 local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true,
     compass = false, radar = false, espPlayers = false, espNPCs = false, chipTags = false, infoStrip = false,
     feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000,
-    pod = true, silent = false, wpMarks = false,
+    pod = true, silent = CFG.az.silent, wpMarks = false, pinShow = true, wins = "",
     azTurret = false, azCombine = false, azRange = CFG.az.range, azRate = CFG.az.rate, azSpeed = CFG.az.speed, azMass = CFG.az.mass,
     azZone = false, azRing = true, azZSlug = true, azRadius = CFG.az.radius, azWallW = CFG.az.wallW, azWallH = CFG.az.wallH,
     buildGrid = CFG.buildGrid, buildAng = CFG.buildAngSnap, buildSnap = true, buildOwn = CFG.buildOwnOnly,
@@ -1699,6 +1707,9 @@ UM2X.S, UM2X.D, UM2X.saves = S, D, 0
 -- overlays are drawn only while at least one is on; sync() starts/stops data timers and the server stream
 local OVON = false
 local sync
+local WIN = { vis = {}, byKey = {}, z = {}, n = 0, shown = 0, pinOn = false, pa = 1, menuE = { menu = true } }   -- stage 6 state (functions are added in the windows section)
+WIN.z[1] = WIN.menuE
+UM2X.win = WIN
 local function recalcOv()
     OVON = S.wpMarks
     for _, k in ipairs(OV_KEYS) do
@@ -1762,6 +1773,7 @@ local function adoptSettings(src)
     if not known then S.wallShape = S_DEF.wallShape end
     applyAccent()
     recalcOv()
+    WIN.apply()
 end
 
 local toast   -- defined with the toast code below
@@ -1855,7 +1867,10 @@ local TABS = {   -- key, label, stage that fills it in
     { "camera", "Camera", 3 }, { "travel", "Travel", 3 }, { "build", "Build", 4 },
     { "walls", "Walls", 4 }, { "antiz", "AntiZ", 5 }, { "settings", "Settings", 1 },
 }
-for _, t in ipairs(TABS) do t.id = "tab_" .. t[1] end
+for _, t in ipairs(TABS) do
+    t.id, t.popId = "tab_" .. t[1], "tpop_" .. t[1]
+    t.popFn = function() WIN.toggle(t[1]) end
+end
 local PLAN = {
     players = "Player list, teleport to, bring to seat, spectate",
     server = "Server details and uptime",
@@ -2088,7 +2103,7 @@ local function scanAim()
     end
     if AIM.lock and not isValid(AIM.lock) then AIM.lock = nil end
     AIM.tag = AIM.hit and (floor(AIM.dist) .. " u") or ""
-    if UM2X.open and UM2X.tab == "inspect" then buildAim() end
+    if WIN.vis.inspect then buildAim() end
 end
 
 -- permission profiler
@@ -2177,7 +2192,7 @@ local function refreshServer()
 end
 
 -- one place decides which timers run and what the server streams
-local TIM = { pl = false, npc = false, aim = false, perm = false }
+local TIM = { pl = false, npc = false, aim = false, perm = false, info = false }
 local function timerSet(key, on, every, fn)
     on = on and true or false
     if TIM[key] == on then return end
@@ -2198,21 +2213,23 @@ end
 
 local function scanPlayersAndServer()
     scanPlayers()
-    if UM2X.open and UM2X.tab == "server" then refreshServer() end
+    if WIN.vis.server then refreshServer() end
 end
 
 sync = function()
-    local open, tab = UM2X.open, UM2X.tab
+    WIN.calc()   -- which tabs are visible: the open menu's tab and every shown window
+    local V = WIN.vis
     local map = CAM.mode == "map"
-    timerSet("pl", (open and (tab == "players" or tab == "server" or tab == "camera")) or S.radar or S.espPlayers or map, 1, scanPlayersAndServer)
-    timerSet("npc", (open and tab == "npcs") or S.radar or S.espNPCs or map, 0.5, scanNPCs)
-    timerSet("aim", (open and tab == "inspect") or S.crosshair or S.measure, 0.1, scanAim)
-    timerSet("perm", open and tab == "perms", 2, scanPerms)
-    -- server stream: 1 menu open, 2 chip list, 4 prop counts, 8 death events
-    local m = open and 1 or 0
-    if (open and tab == "chips") or S.chipTags then m = m + 2 end
-    if open and tab == "server" then m = m + 4 end
-    if S.feed or (open and tab == "server") then m = m + 8 end
+    timerSet("pl", V.players or V.server or V.camera or S.radar or S.espPlayers or map, 1, scanPlayersAndServer)
+    timerSet("npc", V.npcs or S.radar or S.espNPCs or map, 0.5, scanNPCs)
+    timerSet("aim", V.inspect or S.crosshair or S.measure, 0.1, scanAim)
+    timerSet("perm", V.perms, 2, scanPerms)
+    timerSet("info", V.menu or V.overview, 1, refreshInfo)
+    -- server stream: 1 something is on screen, 2 chip list, 4 prop counts, 8 death events
+    local m = (V.menu or WIN.shown > 0) and 1 or 0
+    if V.chips or S.chipTags then m = m + 2 end
+    if V.server then m = m + 4 end
+    if S.feed or V.server then m = m + 8 end
     setWant(m)
     if UM2X.azSync then UM2X.azSync() end   -- anti-zombie settings go to the server when they changed
 end
@@ -2221,6 +2238,7 @@ local function setPalette(on)
     if on == UM2X.palette then return end
     UM2X.palette = on
     P.q, P.sel = "", 1
+    if on then WIN.raise(WIN.menuE) end   -- the palette belongs to the menu: it must not sit under a window
     LOCK.claim("palette", on)   -- typing in the palette must not walk the player
 end
 
@@ -2228,11 +2246,7 @@ local function setOpen(on)
     if on == UM2X.open then return end
     UM2X.open = on
     CUR.claim("menu", on)
-    if on then
-        refreshInfo()
-        timer.create("um2_info", 1, 0, refreshInfo)
-    else
-        timer.remove("um2_info")
+    if not on then
         setPalette(false)
         for id in pairs(UM2X.rect) do UM2X.rect[id] = nil end
         persist()
@@ -2241,6 +2255,12 @@ local function setOpen(on)
 end
 
 local function setTab(key)
+    local e = WIN.byKey[key]
+    if e and WIN.canShow() then   -- the tab lives in a window: bring that to the front
+        e.col = false
+        WIN.raise(e)
+        return changed()
+    end
     UM2X.tab = key
     sync()
 end
@@ -2263,24 +2283,26 @@ local function relayout()
 end
 
 local FONTS = { s = { 12, 500 }, n = { 14, 500 }, b = { 15, 700 }, t = { 22, 700 } }
-local fontCache, fontNow, fontFs = {}, {}, 0
+local fontCache, fontSets = {}, {}
 local function font(key)
-    if fontFs ~= L.fs then fontNow, fontFs = {}, L.fs end
-    local f = fontNow[key]
+    local set = fontSets[L.fs]
+    if not set then set = {} fontSets[L.fs] = set end
+    local f = set[key]
     if f then return f end
     local d = FONTS[key]
     local px = max(8, floor(d[1] * L.fs + 0.5))
     local id = key .. px
     f = fontCache[id]
     if not f then f = render.createFont("Roboto", px, d[2], true) fontCache[id] = f end
-    fontNow[key] = f
+    set[key] = f
     return f
 end
 
 -- draw state is remembered so repeated colours and fonts cost no API call
-local cur = { r = -1, g = -1, b = -1, a = -1, font = nil }
+local cur = { r = -1, g = -1, b = -1, a = -1, font = nil, ga = 1 }   -- ga: window opacity factor
 local function setCol(c, a)
     a = a or 255
+    if cur.ga ~= 1 then a = floor(a * cur.ga) end
     if c[1] ~= cur.r or c[2] ~= cur.g or c[3] ~= cur.b or a ~= cur.a then
         cur.r, cur.g, cur.b, cur.a = c[1], c[2], c[3], a
         render.setRGBA(c[1], c[2], c[3], a)
@@ -2335,7 +2357,7 @@ local function hit(id, x, y, w, h, kind, arg)
     HITN = HITN + 1
     local e = HIT[HITN]
     if not e then e = {} HIT[HITN] = e end
-    e.id, e.x, e.y, e.w, e.h, e.kind, e.arg, e.modal = id, sx, sy, sw, sh, kind or "act", arg, inModal
+    e.id, e.x, e.y, e.w, e.h, e.kind, e.arg, e.modal, e.layer = id, sx, sy, sw, sh, kind or "act", arg, inModal, WIN.cur
     return pointer.x >= sx and pointer.x < sx + sw and pointer.y >= sy and pointer.y < sy + sh
 end
 
@@ -2373,6 +2395,7 @@ local function card(x, y, w, h, title)
     box(x + 1, y + 1, w - 2, CFG.cardHead - 1, C.head)
     box(x + 1, y + CFG.cardHead - 1, w - 2, 1, accent, 150)
     text(x + 10, y + CFG.cardHead / 2, title, "s", C.text)
+    if WIN.cardBtn then WIN.cardBtn = false WIN.popBtn("pop_card", x + w - 26, y + 5, 18, 18, WIN.cardFn, false) end   -- first card of the menu body
     return x + 10, y + CFG.cardHead + 8, w - 20, h - CFG.cardHead - 14
 end
 
@@ -2435,7 +2458,7 @@ local function listBegin(id, x, y, w, h, rowH, count)
     local l = LISTS[id]
     if not l then l = {} LISTS[id] = l end
     local k = L.k
-    l.x, l.y, l.w, l.h, l.max, l.f = L.x + x * k, L.y + y * k, w * k, h * k, over, UM2X.frame
+    l.x, l.y, l.w, l.h, l.max, l.f, l.layer = L.x + x * k, L.y + y * k, w * k, h * k, over, UM2X.frame, WIN.cur
     if over > 0 then
         local th = max(16, h * rows / count)
         box(x + w - 4, y, 4, h, C.btn)
@@ -2546,6 +2569,7 @@ function DRAW.settings()
     toggleRow("set_toasts", cx, cy, cw, "Show toast messages", S.toasts)
     toggleRow("set_clock24", cx, cy + 30, cw, "24 hour clock", S.clock24)
     toggleRow("set_autosave", cx, cy + 60, cw, "Autosave after a change", S.autosave)
+    toggleRow("set_pinShow", cx, cy + 90, cw, "Show pinned windows", S.pinShow)
 
     x, y, w, h = cell(3, 3, 3, 1)
     cx, cy, cw = card(x, y, w, h, "Storage")
@@ -3014,7 +3038,9 @@ local function drawBar()
         if over and not on then box(r.x, 0, r.w, CFG.barH - 1, C.head) end
         text(r.x + r.w / 2, CFG.barH / 2, t[2], "n", on and C.text or (t[3] > 1 and C.dim or C.text), AC, AC)
         if on then box(r.x + 2, CFG.barH - 4, r.w - 4, 3, accent) end
-        if t[1] == "antiz" and (S.azTurret or S.azZone) then text(r.x + r.w - 3, 9, "ON", "s", C.good, AR, AC) end   -- badge
+        if t[1] == "antiz" and (S.azTurret or S.azZone) then text(r.x + 3, 9, "ON", "s", C.good, AL, AC) end   -- badge
+        local out = WIN.byKey[t[1]]
+        if over or on or out then WIN.popBtn(t.popId, r.x + r.w - 17, 3, 14, 14, t.popFn, out ~= nil) end
     end
     text(CFG.w - 14, CFG.barH / 2, liveInfo.clockLine, "n", C.text, AR)
 end
@@ -3130,6 +3156,7 @@ local function toggle(id, label, key)
 end
 toggle("set_toasts", "Toast messages", "toasts")
 toggle("set_clock24", "24 hour clock", "clock24")
+toggle("set_pinShow", "Show pinned windows", "pinShow")
 ACT.add("set_autosave", "Autosave", "Settings", function()
     S.autosave = not S.autosave
     toast("Autosave: " .. (S.autosave and "on" or "off"))
@@ -4999,7 +5026,7 @@ local K_MENU, K_PAL = KEY[CFG.menuKey] or KEY.INSERT, KEY[CFG.paletteKey] or KEY
 local function activate(h)
     local kind = h.kind
     if kind == "act" then ACT.run(h.id)
-    elseif kind == "slider" then drag = { id = h.id, key = h.arg }
+    elseif kind == "slider" then drag = { id = h.id, key = h.arg, layer = h.layer }
     elseif kind == "palrow" then runPalette(h.arg)
     elseif kind == "palout" then setPalette(false)
     elseif PICK[kind] then PICK[kind](h.arg)
@@ -5009,17 +5036,23 @@ local function activate(h)
     end
 end
 
--- topmost clickable under the cursor; while the palette is open only its own areas count
+-- topmost layer (menu or window) under the cursor takes the click; inside it the topmost clickable wins.
+-- While the palette is open only its own areas count. Returns true when a layer consumed the click.
 local function click()
     local mx, my = input.getCursorPos()
-    if not mx then return end
+    if not mx then return false end
+    local top = UM2X.palette and WIN.menuE or WIN.pick(mx, my)
+    if not top then return false end
     for i = HITN, 1, -1 do
         local h = HIT[i]
-        if (h.modal or not UM2X.palette) and mx >= h.x and mx < h.x + h.w and my >= h.y and my < h.y + h.h then
+        if (h.modal or not UM2X.palette) and h.layer == top and mx >= h.x and mx < h.x + h.w and my >= h.y and my < h.y + h.h then
+            if top ~= WIN.z[#WIN.z] then WIN.raise(top) end
             activate(h)
-            return
+            return true
         end
     end
+    WIN.raise(top)   -- a click on empty window chrome still brings it to the front
+    return true
 end
 
 local function paletteKey(k)
@@ -5035,7 +5068,10 @@ end
 hook.add("inputpressed", "um2_input", function(k)
     if me:isTyping() then return end   -- never fight the chat box
     if k == K_MENU then return setOpen(not UM2X.open) end
-    if not UM2X.open then return CAM.key(k) end
+    if not UM2X.open then
+        if k == MOUSE.LEFT and WIN.pinOn and click() then return end   -- pinned windows with the pin key held
+        return CAM.key(k)
+    end
     if k == MOUSE.LEFT then return click() end
     if UM2X.palette then return paletteKey(k) end
     if k == K_PAL then return setPalette(true) end
@@ -5043,12 +5079,13 @@ hook.add("inputpressed", "um2_input", function(k)
 end)
 
 hook.add("mousewheeled", "um2_wheel", function(d)
-    if not UM2X.open then return CAM.wheel(d) end
+    if not UM2X.open and not WIN.pinOn then return CAM.wheel(d) end
     if UM2X.palette then return end
     local mx, my = input.getCursorPos()
     if not mx then return end
+    local top = WIN.pick(mx, my)
     for id, l in pairs(LISTS) do
-        if l.f == UM2X.frame and mx >= l.x and mx < l.x + l.w and my >= l.y and my < l.y + l.h then
+        if l.f == UM2X.frame and l.layer == top and mx >= l.x and mx < l.x + l.w and my >= l.y and my < l.y + l.h then
             SCR[id] = clampv((SCR[id] or 0) - d * 2, 0, l.max)
             return
         end
@@ -5084,36 +5121,310 @@ local function dragUpdate()
     if v ~= S[drag.key] then S[drag.key] = v changed() end
 end
 
+--============================================================ WINDOWS (stage 6)
+-- Any tab can be popped out into a floating window. The menu and the windows form one z-order stack (WIN.z, last = on
+-- top); only the topmost layer under the cursor gets clicks, hover and drags. Windows stay on the HUD while the menu is
+-- closed; hold CFG.pinCursorKey for the cursor. A tab does work only while it is visible (see WIN.calc).
+do
+local K_PIN = KEY[CFG.pinCursorKey] or KEY.LALT
+local TAB_BY = {}
+for _, t in ipairs(TABS) do TAB_BY[t[1]] = t end
+local BODY_H = CFG.h - CFG.footH - CFG.barH   -- design height of a tab body (cards only)
+local maxWins = function() return clampv(floor(CFG.maxDetached), 1, 6) end
+
+function WIN.hidden() return CAM.pod.on or CAM.mode == "map" or CAM.mode == "freecam" end
+function WIN.canShow() return S.pinShow and not WIN.hidden() end
+
+-- S.wins = "key,x,y,collapsed;..." in z-order (saved with settings, profiles, autosave)
+function WIN.pack()
+    local t = {}
+    for _, e in ipairs(WIN.z) do
+        if e.key then t[#t + 1] = e.key .. "," .. floor(e.x) .. "," .. floor(e.y) .. "," .. (e.col and 1 or 0) end
+    end
+    S.wins = table.concat(t, ";")
+end
+
+-- keeps the 0.2 s watcher (camera modes hide windows without any other event) alive only while windows exist
+local function watch()
+    if WIN.n > 0 then
+        if not timer.exists("um2_vis") then timer.create("um2_vis", 0.2, 0, sync) end
+    else
+        timer.remove("um2_vis")
+        CUR.claim("pin", false)
+        WIN.pinOn = false
+    end
+end
+
+local function add(key, x, y, col)
+    local e = { key = key, x = x, y = y, col = col, w = 0, h = 0, idT = "wt_" .. key, idD = "dock_" .. key, idX = "wx_" .. key, idC = "wc_" .. key }
+    e.fclose = function() WIN.close(key) end
+    e.fcol = function() e.col = not e.col WIN.pack() changed() end
+    e.fdock = function() WIN.dock(key) end
+    e.fraise = function() e.col = false WIN.raise(e) changed() end
+    WIN.byKey[key] = e
+    WIN.z[#WIN.z + 1] = e
+    WIN.n = WIN.n + 1
+    return e
+end
+
+-- rebuild the windows from S.wins (settings load, profile load, defaults)
+function WIN.apply()
+    WIN.byKey, WIN.z, WIN.n, WIN.drag = {}, { WIN.menuE }, 0, nil
+    for _, part in ipairs(string.explode(";", S.wins or "")) do
+        local f = string.explode(",", part)
+        local key, x, y = f[1], tonumber(f[2]), tonumber(f[3])
+        if TAB_BY[key] and x and y and not WIN.byKey[key] and WIN.n < maxWins() then add(key, x, y, f[4] == "1") end
+    end
+    watch()
+end
+
+function WIN.raise(e)
+    local z = WIN.z
+    if z[#z] == e then return end
+    for i = #z, 1, -1 do
+        if z[i] == e then
+            table.remove(z, i)
+            z[#z + 1] = e
+            WIN.pack()
+            changed()
+            return
+        end
+    end
+end
+
+function WIN.popOut(key)
+    local e = WIN.byKey[key]
+    if e then e.col = false return WIN.raise(e) end
+    if WIN.n >= maxWins() then return toast("Max " .. maxWins() .. " windows") end
+    add(key, 40 + WIN.n * 36, 90 + WIN.n * 36, false)
+    WIN.pack()
+    watch()
+    changed()
+end
+
+-- dock = back into the menu body (opens the menu); close = the window goes away, the tab stays where it was
+function WIN.remove(key, dock)
+    local e = WIN.byKey[key]
+    if not e then return end
+    WIN.byKey[key] = nil
+    WIN.n = WIN.n - 1
+    for i = #WIN.z, 1, -1 do
+        if WIN.z[i] == e then table.remove(WIN.z, i) break end
+    end
+    if WIN.drag and WIN.drag.e == e then WIN.drag = nil end
+    if drag and drag.layer == e then drag = nil end
+    WIN.pack()
+    watch()
+    if dock then
+        UM2X.tab = key
+        if not UM2X.open then setOpen(true) end
+    end
+    changed()
+end
+function WIN.close(key) WIN.remove(key, false) end
+function WIN.dock(key) WIN.remove(key, true) end
+function WIN.toggle(key)
+    if WIN.byKey[key] then WIN.dock(key) else WIN.popOut(key) end
+end
+
+-- vis: the tabs on screen right now. Tab work (timers, stream bits) follows it; a tab that just turned visible refreshes once.
+local SHOWN = { server = refreshServer, inspect = buildAim }
+local prev = {}
+function WIN.calc()
+    local v, wins = WIN.vis, WIN.canShow()
+    for k in pairs(prev) do prev[k] = nil end
+    for k in pairs(v) do prev[k] = true v[k] = nil end
+    if UM2X.open then
+        v.menu = true
+        if not (wins and WIN.byKey[UM2X.tab]) then v[UM2X.tab] = true end
+    end
+    local n = 0
+    if wins then
+        for k, e in pairs(WIN.byKey) do
+            if not e.col then v[k] = true n = n + 1 end
+        end
+    end
+    WIN.shown = n   -- expanded windows on screen
+    for k in pairs(v) do
+        if not prev[k] and SHOWN[k] then SHOWN[k]() end
+    end
+end
+
+function WIN.pick(mx, my)
+    local z = WIN.z
+    local wins = WIN.canShow()
+    for i = #z, 1, -1 do
+        local e = z[i]
+        if e.menu then
+            if UM2X.open and mx >= L.x and mx < L.x + L.w and my >= L.y and my < L.y + L.h then return e end
+        elseif wins and mx >= e.x and mx < e.x + e.w and my >= e.y and my < e.y + e.h then
+            return e
+        end
+    end
+end
+
+PICK.wdrag = function(e)
+    local mx, my = input.getCursorPos()
+    if mx then WIN.drag = { e = e, dx = mx - e.x, dy = my - e.y } end
+end
+PICK.wbtn = function(f) f() end
+
+-- small pop-out / pop-in glyph button (tab strip, first card header); f runs on click
+function WIN.popBtn(id, x, y, w, h, f, on)
+    local over = hit(id, x, y, w, h, "wbtn", f)
+    if over then box(x, y, w, h, C.hover) end
+    local c = on and accent or (over and C.text or C.dim)
+    outline(x + 2, y + 4, w - 6, h - 6, c)
+    box(x + w - 7, y + 2, 5, 5, c)
+end
+WIN.cardFn = function() WIN.toggle(UM2X.tab) end
+
+-- text button that runs a closure
+local function wbutton(id, x, y, w, h, label, f)
+    local over = hit(id, x, y, w, h, "wbtn", f)
+    box(x, y, w, h, over and C.hover or C.btn)
+    text(x + w / 2, y + h / 2, label, "n", C.text, AC, AC)
+end
+
+-- menu body when its tab lives in a window: never draw one tab twice in a frame
+local function placeholder(t, e)
+    local x, y, w, h = cell(3, 2, 1, 1, 3, 1)
+    local cx, cy = card(x, y, w, h, t[2])
+    text(cx, cy + 10, "Open in its own window", "b", C.text)
+    text(cx, cy + 36, "This tab is popped out. Dock it to bring it back here.", "n", C.dim)
+    wbutton("ph_dock", cx, cy + 62, 120, 34, "Dock", e.fdock)
+    wbutton("ph_raise", cx + 130, cy + 62, 150, 34, "Show window", e.fraise)
+end
+
+local function drawMenu()
+    box(0, 0, CFG.w, CFG.h, C.panel, S.alpha)
+    outline(0, 0, CFG.w, CFG.h, C.edge)
+    box(0, 0, CFG.w, 1, accent)
+    local wr = RECT.window or {}
+    RECT.window = wr
+    wr.x, wr.y, wr.w, wr.h, wr.f = L.x, L.y, L.w, L.h, UM2X.frame
+    WIN.cardBtn = true
+    drawBar()
+    if UM2X.palette then
+        WIN.cardBtn = false
+        drawPalette()   -- the palette is modal: the body behind it is not drawn at all
+    else
+        local key = UM2X.tab
+        local e = WIN.byKey[key]
+        for _, t in ipairs(TABS) do
+            if t[1] == key then
+                if e and WIN.canShow() then
+                    WIN.cardBtn = false
+                    placeholder(t, e)
+                elseif DRAW[key] then DRAW[key]() else drawPlaceholder(t) end
+            end
+        end
+        WIN.cardBtn = false
+        drawFooter()
+    end
+end
+
+-- one window: chrome in design pixels at the window scale, then the tab's normal draw function
+local function drawWin(e, sw, sh, inter)
+    local k0, fs0, x0, y0 = L.k, L.fs, L.x, L.y
+    local k = k0 * CFG.winScale
+    local tt = CFG.winTitle
+    local hd = e.col and tt or tt + BODY_H
+    e.w, e.h = floor(CFG.w * k), floor(hd * k)
+    e.x = clampv(e.x, 0, max(0, sw - e.w))
+    e.y = clampv(e.y, 0, max(0, sh - e.h))
+    L.k, L.fs, L.x, L.y = k, max(0.5, floor(k * 4 + 0.5) / 4), e.x, e.y + (tt - CFG.barH) * k
+    local ty = CFG.barH - tt
+    box(0, ty, CFG.w, hd, C.panel, S.alpha)
+    box(0, ty, CFG.w, tt, C.bar)
+    box(0, ty, CFG.w, 1, accent)
+    box(12, ty + tt / 2 - 4, 8, 8, accent)
+    text(30, ty + tt / 2, TAB_BY[e.key][2], "b", C.text)
+    if inter then   -- buttons and edges only while the window can be used (menu open or pin key held)
+        outline(0, ty, CFG.w, hd, C.edge)
+        box(0, ty + tt - 1, CFG.w, 1, accent, 150)
+        hit(e.idT, 0, ty, CFG.w, tt, "wdrag", e)
+        wbutton(e.idX, CFG.w - 36, ty + 5, 28, tt - 10, "X", e.fclose)
+        wbutton(e.idC, CFG.w - 70, ty + 5, 28, tt - 10, "_", e.fcol)
+        wbutton(e.idD, CFG.w - 140, ty + 5, 64, tt - 10, "Dock", e.fdock)
+    end
+    if not e.col then
+        local f = DRAW[e.key]
+        if f then f() else drawPlaceholder(TAB_BY[e.key]) end
+    end
+    L.k, L.fs, L.x, L.y = k0, fs0, x0, y0
+end
+
+-- one frame of the UI: the menu and the shown windows, bottom to top
+local lastT = 0
+function WIN.frame()
+    local wins = WIN.n > 0 and WIN.canShow()
+    local pin = wins and not UM2X.open and not me:isTyping() and input.isKeyDown(K_PIN)
+    if pin ~= WIN.pinOn then WIN.pinOn = pin CUR.claim("pin", pin) end
+    if not UM2X.open and not wins then
+        if next(RECT) then for id in pairs(RECT) do RECT[id] = nil end end
+        return
+    end
+    HITN = 0
+    UM2X.frame = UM2X.frame + 1
+    local mx, my = -1, -1
+    if UM2X.open or pin then
+        local cx, cy = input.getCursorPos()
+        if cx then mx, my = cx, cy end
+    end
+    pointer.x, pointer.y = mx, my
+    dragUpdate()
+    local wd = WIN.drag
+    if wd then
+        if input.isMouseDown(MOUSE.LEFT) then
+            wd.e.x, wd.e.y = mx - wd.dx, my - wd.dy
+        else
+            WIN.drag = nil
+            WIN.pack()
+            changed()
+        end
+    end
+    local top = WIN.pick(mx, my)
+    if drag and drag.layer then top = drag.layer elseif WIN.drag then top = WIN.drag.e end   -- a drag keeps its layer
+    if UM2X.palette then top = WIN.menuE end
+    local t = now()
+    local want = (UM2X.open or pin) and 1 or clampv(CFG.pinAlpha, 0.3, 1)
+    WIN.pa = WIN.pa + (want - WIN.pa) * min(1, (t - lastT) * 10)
+    lastT = t
+    for _, e in ipairs(WIN.z) do
+        WIN.cur = e
+        if e.menu then
+            if UM2X.open then
+                pointer.x, pointer.y = top == e and mx or -1, top == e and my or -1
+                drawMenu()
+            end
+        elseif wins then
+            pointer.x, pointer.y = top == e and mx or -1, top == e and my or -1
+            cur.ga = WIN.pa
+            drawWin(e, L.sw, L.sh, UM2X.open or pin)
+            cur.ga = 1
+        end
+    end
+    WIN.cur = nil
+    for id, r in pairs(RECT) do if r.f ~= UM2X.frame then RECT[id] = nil end end   -- only last frame's areas stay
+end
+
+-- palette actions: pop out / dock every tab
+for _, t in ipairs(TABS) do
+    ACT.add("pop_" .. t[1], "Pop out " .. t[2], "Windows", function() WIN.popOut(t[1]) end)
+    ACT.add("dock_" .. t[1], "Dock " .. t[2], "Windows", function()
+        if WIN.byKey[t[1]] then WIN.dock(t[1]) else toast(t[2] .. " is not popped out") end
+    end)
+end
+end
+
 hook.add("drawhud", "um2_draw", function()
-    if not UM2X.open and #toasts == 0 and not OVON and not CAM.mode and not CAM.pod.on then return end   -- idle cost: this check only
+    if not UM2X.open and #toasts == 0 and not OVON and not CAM.mode and not CAM.pod.on and WIN.n == 0 then return end   -- idle cost: this check only
     relayout()
     cur.r, cur.font = -1, nil   -- the engine may have changed colour/font since last frame
     if OVON and CAM.mode ~= "map" then drawOverlays() end   -- the map has its own screen
     if CAM.mode or CAM.pod.on then CAM.draw(min(L.sw / 1920, L.sh / 1080)) end
-    if UM2X.open then
-        HITN = 0
-        UM2X.frame = UM2X.frame + 1
-        local mx, my = input.getCursorPos()
-        pointer.x, pointer.y = mx or -1, my or -1
-        dragUpdate()
-        box(0, 0, CFG.w, CFG.h, C.panel, S.alpha)
-        outline(0, 0, CFG.w, CFG.h, C.edge)
-        box(0, 0, CFG.w, 1, accent)
-        local wr = RECT.window or {}
-        RECT.window = wr
-        wr.x, wr.y, wr.w, wr.h, wr.f = L.x, L.y, L.w, L.h, UM2X.frame
-        drawBar()
-        if UM2X.palette then
-            drawPalette()   -- the palette is modal: the body behind it is not drawn at all
-        else
-            local key = UM2X.tab
-            if DRAW[key] then DRAW[key]() else
-                for _, t in ipairs(TABS) do if t[1] == key then drawPlaceholder(t) end end
-            end
-            drawFooter()
-        end
-        for id, r in pairs(RECT) do if r.f ~= UM2X.frame then RECT[id] = nil end end   -- only last frame's areas stay
-    end
+    WIN.frame()
     drawToasts()
 end)
 

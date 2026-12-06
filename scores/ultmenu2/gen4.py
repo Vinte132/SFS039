@@ -249,7 +249,7 @@ scen("wall_flatgrass", wall_events("ring", 300), [BARR + " >= 8", "return (funct
      world={"map": "gm_flatgrass"}, chip_pos=[0, 0, 4], **WK)
 
 # wall tab and palette
-ev = tab_ev("walls")
+ev = [lua(0.2, "UM2X.run('silent_toggle') return 1")] + tab_ev("walls")   # silent is on by default: the first toggle turns it off, the click turns it on
 click(ev, 1.5, R["walls"], "wall_arc")
 click(ev, 1.9, R["walls"], "wall_model")
 click(ev, 2.3, R["walls"], "wall_lean")

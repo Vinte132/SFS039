@@ -1,0 +1,198 @@
+{
+ "duration": 11,
+ "players": 2,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "track": {
+  "cur": "CG.UM2X and (CG.UM2X.cursor and 1 or 0) or 0",
+  "vis": "CG.UM2X and (CG.UM2X.win.vis.walls and 1 or 0) or 0",
+  "pa": "CG.UM2X and (CG.UM2X.win.pa) or 1",
+  "menu": "CG.UM2X and (CG.UM2X.open and 1 or 0) or 0",
+  "wx": "CG.UM2X and (CG.UM2X.win.byKey.walls and CG.UM2X.win.byKey.walls.x or -1) or -2",
+  "wy": "CG.UM2X and (CG.UM2X.win.byKey.walls and CG.UM2X.win.byKey.walls.y or -1) or -2"
+ },
+ "track_every": 0.1,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.open == true",
+   "CG.UM2X.win.byKey.walls == nil",
+   "CG.UM2X.win.vis.walls == true",
+   "return (function() local ok=false for i=1,#track.vis do if track.vis[i]==1 and track.menu[i]==0 and track.cur[i]==0 and track.wx[i]==240 then ok=true end end return ok end)()",
+   "return (function() local ok=false for i=1,#track.vis do if track.vis[i]==1 and track.menu[i]==0 and track.cur[i]==1 then ok=true end end return ok end)()",
+   "return (function() local ok=false for i=1,#track.vis do if track.menu[i]==0 and track.cur[i]==0 and track.pa[i] < 0.8 and track.wx[i]==240 then ok=true end end return ok end)()",
+   "maxv(track.wx) == 240 and maxv(track.wy) == 290",
+   "return #((function() local P={} for _,e in ipairs(ents) do if e.class=='prop_physics' and string.find(e.model,'props_combine/combine_barricade',1,true) then P[#P+1]=e end end return P end)()) >= 8"
+  ],
+  "no_layout": true,
+  "drawn_contains": [
+   "Wall shape"
+  ]
+ },
+ "cfg": {
+  "wallCleanOnRemove": false
+ },
+ "models": {
+  "models/props_combine/combine_barricade_med01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    77.3
+   ]
+  },
+  "models/props_combine/combine_barricade_tall01a.mdl": {
+   "mins": [
+    -47.1,
+    -32.5,
+    -30.3
+   ],
+   "maxs": [
+    49.4,
+    32.5,
+    140.9
+   ]
+  },
+  "models/props_combine/combine_barricade_short01a.mdl": {
+   "mins": [
+    -9.1,
+    -32.6,
+    -30.3
+   ],
+   "maxs": [
+    9.3,
+    32.6,
+    18.0
+   ]
+  }
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "events": [
+  {
+   "t": 0.2,
+   "lua": "UM2X.S.wallFly = false return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    1074,
+    200
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.15,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "cursor": [
+    300,
+    100
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.7,
+   "key": "MOUSE1",
+   "hold": true
+  },
+  {
+   "t": 1.9,
+   "cursor": [
+    400,
+    200
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.1,
+   "cursor": [
+    500,
+    300
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.2,
+   "key": "MOUSE1",
+   "down": false
+  },
+  {
+   "t": 2.4,
+   "cursor": [
+    1820,
+    1000
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.6,
+   "key": "INSERT"
+  },
+  {
+   "t": 3.2,
+   "key": "LALT",
+   "hold": true
+  },
+  {
+   "t": 3.4,
+   "cursor": [
+    339,
+    596
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 3.55,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 4.6,
+   "cursor": [
+    1044,
+    303
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 4.75,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 5.4,
+   "key": "LALT",
+   "down": false
+  }
+ ]
+}

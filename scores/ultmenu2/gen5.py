@@ -59,7 +59,7 @@ for rid, key_, srv in [("az_turret", "azTurret", "turret"), ("az_combine", "azCo
 for rid, key_, srv in [("az_zslug", "azZSlug", "zslug"), ("az_ring", "azRing", "ring")]:   # default on: the click turns it off
     scen("az_ui_" + srv + "_off", aclick(azui(), 1.6, rid), ["CG.UM2X.S.%s == false" % key_, AZG + "%s == false" % srv], 3.5)
 scen("az_ui_toggle_twice", aclick(aclick(azui(), 1.6, "az_turret"), 2.2, "az_turret"), ["CG.UM2X.S.azTurret == false", AZG + "turret == false", AZG + "cfgN == 2"], 3.5)
-scen("az_ui_silent", aclick(azui(), 1.6, "silent_toggle"), ["CG.UM2X.S.silent == true", AZG + "silent == true"], 3.5)
+scen("az_ui_silent", [lua(0.2, "UM2X.run('silent_toggle') return 1")] + aclick(azui(), 1.6, "silent_toggle"), ["CG.UM2X.S.silent == true", AZG + "silent == true"], 3.5)
 scen("az_ui_no_change_no_send", azui(), [AZC + "sent == 0", AZG + "cfgN == 0"], 2.5)
 # sliders: value on the client and on the server agree (server clamps like the client)
 for rid, key_, srv, lo, hi in [("az_range", "azRange", "range", 200, 3000), ("az_rate", "azRate", "rate", 0.5, 5), ("az_mass", "azMass", "mass", 100, 10000),
@@ -270,22 +270,23 @@ azs("az_station_lamp_blinks", [STN(0.8)], ["maxv(track.c) ~= minv(track.c)"], 7,
 azs("az_station_pvs_cleared", [STN(0.8)], ["G.UM2X.view.on == false", "G.UM2X.view.set == false"], 6)
 
 # ---------------------------------------------------------------- silent mode (mirrors scen_silent_on / scen_silent_off)
+azs("az_silent_default_on", [], [AZC.replace("az.", "S.") + "silent == true", AZG + "silent == true", AZC + "sig ~= nil"], 3)   # no file, no events: silent mode is on by default
 azs("az_silent_on", [], ["maxv(track.vol) >= 1", AZG + "snds == 0", AZG + "silent == true"], 10, entities=HP60, track=TRK, track_every=0.25, data_files=flags(azTurret=True, silent=True))
-azs("az_silent_off", [], ["maxv(track.vol) >= 1", AZG + "snds >= 2", AZG + "silent == false"], 10, entities=HP60, track=TRK, track_every=0.25, data_files=ON)
-azs("az_silent_ui", azui() + aclick([], 1.5, "silent_toggle") + aclick([], 1.9, "az_turret"), ["maxv(track.vol) >= 1", AZG + "snds == 0"], 10, entities=HP60, track=TRK, track_every=0.25)
-azs("az_silent_toggle_live", [lua(3.5, "UM2X.run('silent_toggle') return 1")], [AZG + "snds >= 1", AZG + "silent == true", "last(track.snd) == track.snd[#track.snd - 2]"], 9, entities=HP60, track={"snd": AZG + "snds"}, track_every=0.25, data_files=flags(azTurret=True, azRate=0.5))
+azs("az_silent_off", [lua(0.2, "UM2X.run('silent_toggle') return 1")], ["maxv(track.vol) >= 1", AZG + "snds >= 2", AZG + "silent == false"], 10, entities=HP60, track=TRK, track_every=0.25, data_files=ON)
+azs("az_silent_ui", [lua(0.2, "UM2X.run('silent_toggle') return 1")] + azui() + aclick([], 1.5, "silent_toggle") + aclick([], 1.9, "az_turret"), ["maxv(track.vol) >= 1", AZG + "snds == 0"], 10, entities=HP60, track=TRK, track_every=0.25)
+azs("az_silent_toggle_live", [lua(0.2, "UM2X.run('silent_toggle') return 1"), lua(3.5, "UM2X.run('silent_toggle') return 1")], [AZG + "snds >= 1", AZG + "silent == true", "last(track.snd) == track.snd[#track.snd - 2]"], 9, entities=HP60, track={"snd": AZG + "snds"}, track_every=0.25, data_files=flags(azTurret=True, azRate=0.5))
 azs("az_silent_phys_material", [], ["G.UM2X.az.pool[1].e:getPhysMaterial() == 'gmod_silent'"], 4, entities=[npc("npc_zombie", 300, 0)], data_files=flags(azTurret=True, silent=True))
-azs("az_silent_phys_material_off", [], ["G.UM2X.az.pool[1].e:getPhysMaterial() == 'metal'"], 4, entities=[npc("npc_zombie", 300, 0)], data_files=ON)
-azs("az_silent_phys_material_switch", [lua(3.0, "UM2X.run('silent_toggle') return 1")], ["G.UM2X.az.pool[1].e:getPhysMaterial() == 'gmod_silent'"], 5, entities=[npc("npc_zombie", 300, 0)], data_files=ON)
+azs("az_silent_phys_material_off", [lua(0.2, "UM2X.run('silent_toggle') return 1")], ["G.UM2X.az.pool[1].e:getPhysMaterial() == 'metal'"], 4, entities=[npc("npc_zombie", 300, 0)], data_files=ON)
+azs("az_silent_phys_material_switch", [lua(0.2, "UM2X.run('silent_toggle') return 1"), lua(3.0, "UM2X.run('silent_toggle') return 1")], ["G.UM2X.az.pool[1].e:getPhysMaterial() == 'gmod_silent'"], 5, entities=[npc("npc_zombie", 300, 0)], data_files=ON)
 azs("az_silent_hook_blocks_own", [CHK(3.0, "local e = UM2X.az.pool[1].e return hook.run('EntityEmitSound', { Entity = e }) == false and UM2X.az.mine[e] == true")], [AZG + "chk == true"], 4,
     entities=[npc("npc_zombie", 300, 0)], data_files=flags(azTurret=True, silent=True))
 azs("az_silent_hook_allows_others", [CHK(3.0, "return hook.run('EntityEmitSound', { Entity = chip() }) == nil")], [AZG + "chk == true"], 4, data_files=flags(azTurret=True, silent=True))
-azs("az_silent_hook_off_allows", [CHK(3.0, "local e = UM2X.az.pool[1].e return hook.run('EntityEmitSound', { Entity = e }) == nil")], [AZG + "chk == true"], 4,
+azs("az_silent_hook_off_allows", [lua(0.2, "UM2X.run('silent_toggle') return 1"), CHK(3.0, "local e = UM2X.az.pool[1].e return hook.run('EntityEmitSound', { Entity = e }) == nil")], [AZG + "chk == true"], 4,
     entities=[npc("npc_zombie", 300, 0)], data_files=ON)
 azs("az_silent_station_on", [STN(0.8), CHGE], [AZG + "snds == 0", CHG + " == 2", "G.UM2X.az.mine[G.UM2X.az.stns[1].ents[1]] == true"], 9, data_files=flags(silent=True))
-azs("az_silent_station_off", [STN(0.8)], [AZG + "snds >= 3"], 7)
+azs("az_silent_station_off", [lua(0.2, "UM2X.run('silent_toggle') return 1"), STN(0.8)], [AZG + "snds >= 3"], 7)
 azs("az_silent_wall_on", [WALLN(0.8)], [AZG + "snds == 0"], 2.5, data_files=flags(silent=True))
-azs("az_silent_wall_off", [WALLN(0.8)], [AZG + "snds >= 1"], 2.5)
+azs("az_silent_wall_off", [lua(0.2, "UM2X.run('silent_toggle') return 1"), WALLN(0.8)], [AZG + "snds >= 1"], 2.5)
 azs("az_silent_no_explosion_fx", [STN(0.8)], ["G.UM2X.snds == 0"], 7, data_files=flags(silent=True))
 
 # ---------------------------------------------------------------- stats stream (mirrors tabs_az_stats)

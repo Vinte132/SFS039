@@ -3,7 +3,7 @@
   "(function() for id, r in pairs(CG.UM2X.rect) do if r.x < -0.5 or r.y < -0.5 or r.x + r.w > 1920.5 or r.y + r.h > 1080.5 then return false end end return true end)()",
   "#CG.UM2X.log <= 20",
   "CG.UM2X.lock.on == (CG.UM2X.cam.mode ~= nil or CG.UM2X.palette == true)",
-  "CG.UM2X.cursor == (CG.UM2X.open == true or CG.UM2X.cam.mode == 'map' or (CG.UM2X.B.on == true and CG.UM2X.B.look == false))",
+  "CG.UM2X.cursor == (CG.UM2X.open == true or CG.UM2X.cam.mode == 'map' or (CG.UM2X.B.on == true and CG.UM2X.B.look == false) or CG.UM2X.win.pinOn == true)",
   "CG.UM2X.cam.hooked == (CG.UM2X.cam.mode ~= nil or CG.UM2X.cam.pod.on == true or CG.UM2X.cam.pend ~= nil)",
   "CG.UM2X.B.on == false or CG.UM2X.cam.mode == 'freecam'",
   "#CG.UM2X.B.undo <= 30",
@@ -12,6 +12,8 @@
   "G.UM2X.az.busy >= 0 and G.UM2X.az.busy <= #G.UM2X.az.pool",
   "CG.UM2X.S.azRange >= 200 and CG.UM2X.S.azRange <= 3000 and CG.UM2X.S.azRate >= 0.5 and CG.UM2X.S.azRate <= 5 and CG.UM2X.S.azRadius >= 60 and CG.UM2X.S.azRadius <= 1200",
   "G.UM2X.az.range >= 100 and G.UM2X.az.range <= 3000 and G.UM2X.az.mass >= 50 and G.UM2X.az.mass <= 50000 and G.UM2X.az.radius >= 60 and G.UM2X.az.radius <= 1200",
-  "G.UM2X.az.denied == 0 or #G.UM2X.az.walls >= 0"
+  "G.UM2X.az.denied == 0 or #G.UM2X.az.walls >= 0",
+  "(function() local W = CG.UM2X.win if W.n > 4 or #W.z ~= W.n + 1 then return false end for _, e in ipairs(W.z) do if e.key and e.w > 0 and (e.x < 0 or e.y < 0 or e.x + e.w > 1920 or e.y + e.h > 1080) then return false end end return true end)()",
+  "CG.UM2X.win.pinOn == false or (CG.UM2X.open == false and CG.UM2X.win.n > 0)"
  ]
 }

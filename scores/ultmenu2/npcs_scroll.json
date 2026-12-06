@@ -1,0 +1,464 @@
+{
+ "duration": 4,
+ "players": 3,
+ "resolution": [
+  1920,
+  1080
+ ],
+ "capture": false,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "pos": [
+    200,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    210,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    220,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    230,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    240,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    250,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    260,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    270,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    280,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    290,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    310,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    320,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    330,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    340,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    350,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    360,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    370,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    380,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    390,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    400,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    410,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    420,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    430,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    440,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    450,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    460,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    470,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    480,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    490,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    500,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    510,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    520,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    530,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    540,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    550,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    560,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    570,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    580,
+    0,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    590,
+    0,
+    0
+   ],
+   "health": 50
+  }
+ ],
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -16,
+    -16,
+    0
+   ],
+   "maxs": [
+    16,
+    16,
+    80
+   ]
+  }
+ },
+ "events": [
+  {
+   "t": 0.5,
+   "key": "INSERT"
+  },
+  {
+   "t": 1.0,
+   "cursor": [
+    720,
+    214
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 1.05,
+   "key": "MOUSE1",
+   "dur": 0.1
+  },
+  {
+   "t": 2.0,
+   "cursor": [
+    432,
+    326
+   ],
+   "surface": "hud"
+  },
+  {
+   "t": 2.2,
+   "wheel": -1
+  },
+  {
+   "t": 2.4,
+   "wheel": -1
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "CG.UM2X.scr.npcs == 4",
+   "#CG.UM2X.npc.list == 40"
+  ]
+ }
+}

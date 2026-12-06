@@ -1,0 +1,84 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 10,
+ "players": 2,
+ "capture": false,
+ "events": [],
+ "data_files": {
+  "ultimate_menu2.json": {
+   "v": 1,
+   "s": {
+    "compass": true,
+    "radar": true,
+    "espPlayers": true,
+    "espNPCs": true
+   },
+   "imported": true
+  }
+ },
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "pos": [
+    -2317,
+    -13294,
+    -263.7
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    -2277,
+    -13294,
+    -263.7
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    -2237,
+    -13294,
+    -263.7
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    -2197,
+    -13294,
+    -263.7
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    -2157,
+    -13294,
+    -263.7
+   ],
+   "health": 50
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "asserts": [
+   "cpu <= 4",
+   "CG.UM2X.ov.radar > 100",
+   "CG.UM2X.ov.espNPCs > 100"
+  ]
+ }
+}

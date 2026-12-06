@@ -1,14 +1,123 @@
 {
- "duration": 5.499999999999998,
- "players": 2,
+ "duration": 6.800000000000001,
+ "players": 3,
  "resolution": [
   1280,
   720
  ],
  "capture": {
   "times": [
-   5.199999999999998
+   6.500000000000001
   ]
+ },
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Alice",
+   "pos": [
+    300,
+    120,
+    0
+   ]
+  },
+  {
+   "name": "Bob",
+   "pos": [
+    0,
+    -500,
+    0
+   ]
+  }
+ ],
+ "chip_pos": [
+  300,
+  150,
+  40
+ ],
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "pos": [
+    450,
+    40,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_zombie",
+   "pos": [
+    600,
+    -80,
+    0
+   ],
+   "health": 50
+  },
+  {
+   "class": "npc_headcrab",
+   "pos": [
+    200,
+    500,
+    0
+   ],
+   "health": 10
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    0,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    100,
+    0
+   ],
+   "owner": 1
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    150,
+    -100,
+    0
+   ],
+   "owner": 2
+  }
+ ],
+ "models": {
+  "models/props_junk/wood_crate001a.mdl": {
+   "mins": [
+    -16,
+    -16,
+    0
+   ],
+   "maxs": [
+    16,
+    16,
+    80
+   ]
+  }
  },
  "events": [
   {
@@ -17,142 +126,142 @@
   },
   {
    "t": 1.0,
-   "lua": "UM2X.tab='overview' return 1",
-   "realm": "client"
+   "lua": "UM2X.go('overview') return 1",
+   "realm": "owner"
   },
   {
-   "t": 1.15,
+   "t": 1.25,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 1.3,
-   "lua": "UM2X.tab='players' return 1",
-   "realm": "client"
+   "t": 1.4,
+   "lua": "UM2X.go('players') return 1",
+   "realm": "owner"
   },
   {
-   "t": 1.45,
+   "t": 1.65,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 1.6,
-   "lua": "UM2X.tab='server' return 1",
-   "realm": "client"
+   "t": 1.7999999999999998,
+   "lua": "UM2X.go('server') return 1",
+   "realm": "owner"
   },
   {
-   "t": 1.75,
+   "t": 2.05,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 1.9000000000000001,
-   "lua": "UM2X.tab='chips' return 1",
-   "realm": "client"
+   "t": 2.1999999999999997,
+   "lua": "UM2X.go('chips') return 1",
+   "realm": "owner"
   },
   {
-   "t": 2.0500000000000003,
+   "t": 2.4499999999999997,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 2.2,
-   "lua": "UM2X.tab='npcs' return 1",
-   "realm": "client"
+   "t": 2.5999999999999996,
+   "lua": "UM2X.go('npcs') return 1",
+   "realm": "owner"
   },
   {
-   "t": 2.35,
+   "t": 2.8499999999999996,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 2.5,
-   "lua": "UM2X.tab='inspect' return 1",
-   "realm": "client"
-  },
-  {
-   "t": 2.65,
-   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
-  },
-  {
-   "t": 2.8,
-   "lua": "UM2X.tab='perms' return 1",
-   "realm": "client"
-  },
-  {
-   "t": 2.9499999999999997,
-   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
-  },
-  {
-   "t": 3.0999999999999996,
-   "lua": "UM2X.tab='camera' return 1",
-   "realm": "client"
+   "t": 2.9999999999999996,
+   "lua": "UM2X.go('inspect') return 1",
+   "realm": "owner"
   },
   {
    "t": 3.2499999999999996,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
    "t": 3.3999999999999995,
-   "lua": "UM2X.tab='travel' return 1",
-   "realm": "client"
+   "lua": "UM2X.go('perms') return 1",
+   "realm": "owner"
   },
   {
-   "t": 3.5499999999999994,
+   "t": 3.6499999999999995,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 3.6999999999999993,
-   "lua": "UM2X.tab='build' return 1",
-   "realm": "client"
+   "t": 3.7999999999999994,
+   "lua": "UM2X.go('camera') return 1",
+   "realm": "owner"
   },
   {
-   "t": 3.849999999999999,
+   "t": 4.049999999999999,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 3.999999999999999,
-   "lua": "UM2X.tab='walls' return 1",
-   "realm": "client"
-  },
-  {
-   "t": 4.1499999999999995,
-   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
-  },
-  {
-   "t": 4.299999999999999,
-   "lua": "UM2X.tab='antiz' return 1",
-   "realm": "client"
+   "t": 4.199999999999999,
+   "lua": "UM2X.go('travel') return 1",
+   "realm": "owner"
   },
   {
    "t": 4.449999999999999,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 4.599999999999999,
-   "lua": "UM2X.tab='settings' return 1",
-   "realm": "client"
+   "t": 4.6,
+   "lua": "UM2X.go('build') return 1",
+   "realm": "owner"
   },
   {
-   "t": 4.749999999999999,
+   "t": 4.85,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   },
   {
-   "t": 4.899999999999999,
+   "t": 5.0,
+   "lua": "UM2X.go('walls') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 5.25,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "owner"
+  },
+  {
+   "t": 5.4,
+   "lua": "UM2X.go('antiz') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 5.65,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "owner"
+  },
+  {
+   "t": 5.800000000000001,
+   "lua": "UM2X.go('settings') return 1",
+   "realm": "owner"
+  },
+  {
+   "t": 6.050000000000001,
+   "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
+   "realm": "owner"
+  },
+  {
+   "t": 6.200000000000001,
    "key": "TAB"
   },
   {
-   "t": 5.049999999999999,
+   "t": 6.350000000000001,
    "lua": "local n=0 for id,r in pairs(UM2X.rect) do UM2X.seen=(UM2X.seen or 0)+1 if r.x < -0.5 or r.y < -0.5 or r.x+r.w > 1280+0.5 or r.y+r.h > 720+0.5 then n=n+1 UM2X.badId=id end end UM2X.bad=(UM2X.bad or 0)+n return n",
-   "realm": "client"
+   "realm": "owner"
   }
  ],
  "expect": {
@@ -160,7 +269,7 @@
   "max_warnings": 0,
   "asserts": [
    "CG.UM2X.bad == 0",
-   "CG.UM2X.seen > 150",
+   "CG.UM2X.seen > 180",
    "CG.UM2X.rect.window.w > 0",
    "CG.UM2X.rect.window.x >= 0 and CG.UM2X.rect.window.y >= 0",
    "math.abs(CG.UM2X.rect.window.w - 1180*1280/1920) < 2"

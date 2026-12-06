@@ -6,7 +6,7 @@ if CLIENT then
     file = { read = function(n) return FAKEFS[n] end, write = function(n, d) FAKEFS[n] = d end }
 end
 
--- UM2 "Slate": owner-only utility menu, rebuilt from scratch (stage 1: core shell).
+-- UM2 "Slate": owner-only utility menu, rebuilt from scratch (stage 1 core shell, stage 2 info tabs + HUD overlays).
 -- Layout: top command bar (tabs) over a card grid. A command palette lists every button.
 -- Test hooks: the global table UM2X (open, tab, palette, S, rect, acts, log) exists in both realms.
 
@@ -28,9 +28,20 @@ local CFG = {
     pad           = 12,
     cardHead      = 28,
     footH         = 22,
+    maxChips      = 40,         -- chips per server packet (heaviest first)
+    propScanCap   = 4000,       -- above this many props the per-owner prop count is skipped
+    npcRadius     = 4000,       -- NPC list / ESP search radius
+    npcMax        = 60,
+    tpSeat        = "models/nova/airboat_seat.mdl",   -- seat used for the teleport trick
+    tpDelay       = 0.15,       -- seconds the owner sits before the seat is emptied
+    tpLift        = 8,          -- arrival height above the target
+    feedMax       = 40,         -- join / leave / death log length
+    feedTime      = 8,          -- seconds an entry stays on the HUD
+    labelMax      = 24,         -- ESP / chip tag labels drawn per frame
+    radarSize     = 170,        -- design pixels
 }
 
-UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = false }
+UM2X = { frame = 0, cursor = false, open = false, tab = "overview", palette = false, rect = {}, acts = {}, log = {}, want = 0 }
 
 local ACCENTS = {
     { "Cyan", 0, 200, 220 }, { "Amber", 255, 176, 0 }, { "Lime", 140, 220, 60 },
@@ -39,37 +50,173 @@ local ACCENTS = {
 
 --====================================================================== SERVER
 if SERVER then
-    UM2X.streaming, UM2X.sent = false, 0
+    UM2X.streaming, UM2X.sent, UM2X.mask, UM2X.tps, UM2X.tpDone = false, 0, 0, 0, 0
+    local band = bit.band
+    local function sendToast(msg)
+        net.start("um2_toast") net.writeString(msg) net.send(owner())
+    end
 
-    -- one small packet: player count and this chip's server CPU (microseconds)
+    -- owner entity index of a chip or prop (0 = none); a pcall keeps one odd entity from stopping a scan
+    local function ownerOf(e)
+        local ok, o = pcall(e.getOwner, e)
+        return (ok and isValid(o)) and o:entIndex() or 0
+    end
+
+    -- chips: heaviest first, at most CFG.maxChips per packet
+    local CHIP_CLASSES = { "starfall_processor", "gmod_wire_expression2" }
+    local function sendChips()
+        local list = {}
+        for ci, cls in ipairs(CHIP_CLASSES) do
+            for _, e in ipairs(find.byClass(cls)) do
+                if isValid(e) then
+                    local okc, cpu = pcall(e.getQuotaAverage, e)
+                    local okn, nm = pcall(e.getChipName, e)
+                    list[#list + 1] = { e = e, sf = ci == 1, cpu = okc and cpu * 1e6 or 0, name = okn and nm or "" }
+                end
+            end
+        end
+        table.sort(list, function(a, b) return a.cpu > b.cpu end)
+        local n = math.min(#list, CFG.maxChips, 255)
+        net.start("um2_chips")
+        net.writeUInt(math.min(#list, 65535), 16)
+        net.writeUInt(n, 8)
+        for i = 1, n do
+            local c = list[i]
+            net.writeUInt(c.e:entIndex(), 16)
+            net.writeBool(c.sf)
+            net.writeString(string.sub(c.name ~= "" and c.name or "(unnamed)", 1, 28))
+            net.writeUInt(ownerOf(c.e), 16)
+            net.writeFloat(c.cpu)
+        end
+        net.send(owner())
+    end
+
+    -- props per owner: counted in slices over several timer ticks, skipped above the cap
+    local PROP = { counts = {}, total = 0, capped = false, job = nil, next = 0, on = false }
+    local function propStep()
+        local j = PROP.job
+        if not j then
+            if timer.curtime() < PROP.next then return end
+            local list = find.byClass("prop_physics")
+            PROP.total, PROP.capped = #list, #list > CFG.propScanCap
+            if PROP.capped then PROP.counts, PROP.next = {}, timer.curtime() + 6 return end
+            j = { list = list, i = 1, c = {} }
+            PROP.job = j
+        end
+        local budget, last = cpuMax() * 0.3, math.min(#j.list, j.i + 299)
+        while j.i <= last and cpuUsed() < budget do
+            local k = ownerOf(j.list[j.i])
+            if k > 0 then j.c[k] = (j.c[k] or 0) + 1 end
+            j.i = j.i + 1
+        end
+        if j.i > #j.list then PROP.counts, PROP.job, PROP.next = j.c, nil, timer.curtime() + 6 end
+    end
+
+    local function sendProps()
+        local pl = find.allPlayers()
+        local n = math.min(#pl, 64)
+        net.start("um2_props")
+        net.writeUInt(math.min(PROP.total, 65535), 16)
+        net.writeBool(PROP.capped)
+        net.writeUInt(n, 8)
+        for i = 1, n do
+            local k = pl[i]:entIndex()
+            net.writeUInt(k, 16)
+            net.writeUInt(math.min(PROP.counts[k] or 0, 65535), 16)
+        end
+        net.send(owner())
+    end
+
+    -- one packet: player count and this chip's server CPU (microseconds); chips/props only when asked for
     local function push()
+        if not isValid(owner()) then return end
         net.start("um2_srv")
         net.writeUInt(#find.allPlayers(), 8)
         net.writeFloat(cpuAverage() * 1e6)
         net.writeFloat(cpuMax() * 1e6)
         net.send(owner(), true)
+        local m = UM2X.mask
+        if band(m, 2) ~= 0 and cpuAverage() <= cpuMax() * 0.5 then sendChips() end   -- back off under quota pressure
+        if band(m, 4) ~= 0 then sendProps() end
         UM2X.sent = UM2X.sent + 1
     end
 
-    -- the stream exists only while the owner's menu asks for it
-    local function setStream(on)
-        if on == UM2X.streaming then return end
-        UM2X.streaming = on
-        if on then
+    -- the client says what it needs: bit 1 menu open, 2 chip list, 4 prop counts, 8 death events.
+    -- The stream timer runs for bits 1-4 only; bit 8 only arms the death hook.
+    local function setMask(m)
+        local old = UM2X.mask
+        UM2X.mask = m
+        local on = band(m, 7) ~= 0
+        if on and not UM2X.streaming then
+            UM2X.streaming = true
             push()
             timer.create("um2_stream", CFG.streamRate, 0, push)
-        else
+        elseif not on and UM2X.streaming then
+            UM2X.streaming = false
             timer.remove("um2_stream")
+        elseif on and band(m, 6) ~= band(old, 6) then
+            push()   -- a new data kind was asked for: do not wait for the next tick
+        end
+        local props = band(m, 4) ~= 0
+        if props and not PROP.on then
+            PROP.on, PROP.next = true, 0
+            timer.create("um2_props", 0.1, 0, propStep)
+        elseif not props and PROP.on then
+            PROP.on, PROP.job = false, nil
+            timer.remove("um2_props")
         end
     end
 
     net.receive("um2_want", function(_, ply)
-        if ply == owner() then setStream(net.readBool()) end
+        if ply == owner() then setMask(net.readUInt(4)) end
     end)
 
-    local function sendToast(msg)
-        net.start("um2_toast") net.writeString(msg) net.send(owner())
+    -- teleport trick: a hidden seat is moved to the target, the owner is seated by a simulated use, then ejected
+    local TP = { busy = false, id = 0 }
+    local function seatJump(dest)
+        local me = owner()
+        if TP.busy or not isValid(me) then return sendToast("Teleport busy, try again") end
+        if not prop.canSpawn() then return sendToast("Teleport: prop limit or cooldown") end
+        local ok, seat = pcall(prop.createSeat, me:getPos(), Angle(), CFG.tpSeat, true)
+        if not ok or not isValid(seat) then return sendToast("Teleport failed: no seat") end
+        TP.busy, TP.id = true, TP.id + 1
+        UM2X.tps = UM2X.tps + 1
+        local id = TP.id
+        local function finish(arrived)
+            if isValid(seat) then seat:remove() end
+            if TP.id == id then TP.busy = false end
+            if arrived then UM2X.tpDone = UM2X.tpDone + 1 end
+        end
+        timer.simple(2, function() if TP.busy and TP.id == id then finish(false) end end)
+        seat:setNoDraw(true)
+        seat:setSolid(false)
+        timer.simple(0, function()
+            if not isValid(seat) then return finish(false) end
+            seat:setPos(dest)
+            seat:use()
+            timer.simple(CFG.tpDelay, function()
+                if isValid(seat) then
+                    seat:ejectDriver()
+                    seat:setPos(chip():getPos())
+                end
+                timer.simple(0, function() finish(true) end)
+            end)
+        end)
     end
+
+    net.receive("um2_tp", function(_, ply)
+        if ply ~= owner() then return end
+        local t = net.readEntity()
+        if not isValid(t) or not t:isPlayer() or t == owner() then return sendToast("Teleport: pick another player") end
+        seatJump(t:getPos() + Vector(0, 0, CFG.tpLift))
+    end)
+
+    hook.add("playerdeath", "um2_death", function(ply, _, attacker)
+        if band(UM2X.mask, 8) == 0 or not isValid(ply) then return end
+        local txt = ply:getName() .. " died"
+        if isValid(attacker) and attacker ~= ply and attacker:isPlayer() then txt = attacker:getName() .. " killed " .. ply:getName() end
+        net.start("um2_ev") net.writeString(txt) net.send(owner())
+    end)
 
     hook.add("clientinitialized", "um2_hello", function(ply)
         if ply == owner() then sendToast("UM2 ready: " .. CFG.menuKey .. " or " .. CFG.chatCmd) end
@@ -114,12 +261,26 @@ local accent = { 0, 200, 220 }
 for i, a in ipairs(ACCENTS) do a.id, a.col = "accent_" .. i, { a[2], a[3], a[4] } end
 
 -- Settings: defaults, limits, persisted extras
-local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true }
-local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 } }
+local OV_KEYS = { "compass", "radar", "espPlayers", "espNPCs", "chipTags", "infoStrip", "feed", "crosshair", "measure" }
+local S_DEF = { accent = 1, alpha = 235, scale = 1, toasts = true, clock24 = true, autosave = true,
+    compass = false, radar = false, espPlayers = false, espNPCs = false, chipTags = false, infoStrip = false,
+    feed = false, crosshair = false, measure = false, radarRange = 2000, espDist = 3000 }
+local LIMITS = { accent = { 1, #ACCENTS }, alpha = { 80, 255 }, scale = { 0.8, 1.25 },
+    radarRange = { 500, 10000 }, espDist = { 500, 10000 } }
 local S = {}
 for k, v in pairs(S_DEF) do S[k] = v end
 local D = { profiles = {}, maps = {}, imported = false }   -- profiles, per-map waypoints (stage 3), import flag
 UM2X.S, UM2X.D, UM2X.saves = S, D, 0
+
+-- overlays are drawn only while at least one is on; sync() starts/stops data timers and the server stream
+local OVON = false
+local sync
+local function recalcOv()
+    OVON = false
+    for _, k in ipairs(OV_KEYS) do
+        if S[k] then OVON = true break end
+    end
+end
 
 local function applyAccent()
     local a = ACCENTS[clampv(floor(S.accent), 1, #ACCENTS)]
@@ -140,7 +301,11 @@ end
 local saveSig, savePending = nil, false
 
 local function persist()
-    local ok, data = pcall(json.encode, { v = 1, s = S, profiles = D.profiles, maps = D.maps, imported = D.imported })
+    local delta = {}   -- only settings that differ from the defaults are written (short file, cheap encode)
+    for k, def in pairs(S_DEF) do
+        if S[k] ~= def then delta[k] = S[k] end
+    end
+    local ok, data = pcall(json.encode, { v = 1, s = delta, profiles = D.profiles, maps = D.maps, imported = D.imported })
     if not ok or data == saveSig then return false end
     if FS.write(CFG.saveFile, data) then
         saveSig = data
@@ -152,6 +317,8 @@ end
 
 -- called after every change: one write a moment later, however many changes came in
 local function changed()
+    recalcOv()
+    sync()
     if not S.autosave or savePending then return end
     savePending = true
     timer.simple(CFG.saveDelay, function() savePending = false persist() end)
@@ -166,6 +333,7 @@ local function adoptSettings(src)
         end
     end
     applyAccent()
+    recalcOv()
 end
 
 local toast   -- defined with the toast code below
@@ -280,10 +448,327 @@ local function refreshInfo()
     liveInfo.clockLine = liveInfo.clock .. "   " .. liveInfo.players .. " online"
 end
 
-local function setWant(w)
-    if UM2X.want == w then return end
-    UM2X.want = w
-    net.start("um2_want") net.writeBool(w) net.send()
+--============================================================ LIVE DATA (players, NPCs, aim, chips, props, permissions, feed)
+local sqrt, rad, cos, sin = math.sqrt, math.rad, math.cos, math.sin
+local UNIT_M = 0.01905   -- source units to metres
+
+-- a method that may throw (stale entity, missing right): fall back to def
+local function safe(o, m, def)
+    local f = o[m]
+    if not f then return def end
+    local ok, v = pcall(f, o)
+    if ok and v ~= nil then return v end
+    return def
+end
+-- a library function that may throw
+local function try(f, def, ...)
+    local ok, v = pcall(f, ...)
+    if ok and v ~= nil then return v end
+    return def
+end
+local function fmtVec(v) return string.format("%.0f, %.0f, %.0f", v.x, v.y, v.z) end
+local function fmtAng(a) return string.format("%.0f, %.0f, %.0f", a.p, a.y, a.r) end
+
+-- join / leave / death log, newest first
+local FEED = {}
+UM2X.feed = FEED
+local function feedAdd(txt, c)
+    local ok, ts = pcall(os.date, "%H:%M:%S")
+    table.insert(FEED, 1, { ts = ok and ts or "", text = txt, c = c, t = now() })
+    if #FEED > CFG.feedMax then FEED[#FEED] = nil end
+end
+hook.add("playerconnect", "um2_join", function(_, name) feedAdd(tostring(name) .. " joined", "good") end)
+hook.add("playerdisconnect", "um2_leave", function(_, name) feedAdd(tostring(name) .. " left", "warn") end)
+net.receive("um2_ev", function() feedAdd(net.readString(), "bad") end)
+
+-- players
+local PL = { list = {}, info = {}, sel = nil, marked = {}, rows = {}, title = "Players" }
+UM2X.pl = PL
+
+local function buildSel()
+    local rows = PL.rows
+    for i = #rows, 1, -1 do rows[i] = nil end
+    local p = PL.sel
+    local i = isValid(p) and PL.info[p]
+    if not i then return end
+    rows[1] = { "Health", i.hp .. "   armor " .. i.armor }
+    rows[2] = { "Ping", i.ping .. " ms" }
+    rows[3] = { "Kills / deaths", i.frags .. " / " .. i.deaths }
+    rows[4] = { "Group", i.group }
+    rows[5] = { "Weapon", i.wep }
+    rows[6] = { "Distance", floor(sqrt(i.d2)) .. " u" }
+    rows[7] = { "SteamID", i.sid }
+    rows[8] = { "Flags", i.flags }
+end
+
+local function scanPlayers()
+    local l = find.allPlayers()
+    local o = me:getPos()
+    local info = {}
+    for _, p in ipairs(l) do
+        local i = { name = p:getName(), hp = p:getHealth(), alive = p:getHealth() > 0, d2 = p:getPos():getDistanceSqr(o) }
+        i.armor, i.ping = safe(p, "getArmor", 0), safe(p, "getPing", 0)
+        i.frags, i.deaths = safe(p, "getFrags", 0), safe(p, "getDeaths", 0)
+        i.group, i.sid, i.team = safe(p, "getUserGroup", "user"), safe(p, "getSteamID", "?"), safe(p, "getTeam", 0)
+        local okc, tc = pcall(team.getColor, i.team)
+        i.col = (okc and tc) and { tc.r, tc.g, tc.b } or { 170, 180, 195 }
+        local w = safe(p, "getActiveWeapon", nil)
+        i.wep = isValid(w) and safe(w, "getPrintName", w:getClass()) or "None"
+        local f = {}
+        if safe(p, "isSuperAdmin", false) then f[#f + 1] = "Superadmin" elseif safe(p, "isAdmin", false) then f[#f + 1] = "Admin" end
+        if safe(p, "isBot", false) then f[#f + 1] = "Bot" end
+        if safe(p, "isNoclipped", false) then f[#f + 1] = "Noclip" end
+        if safe(p, "inVehicle", false) then f[#f + 1] = "In vehicle" end
+        if not i.alive then f[#f + 1] = "Dead" end
+        i.flags = #f > 0 and table.concat(f, ", ") or "-"
+        i.lab, i.labT = "", -1
+        info[p] = i
+    end
+    table.sort(l, function(a, b)
+        local x, y = info[a], info[b]
+        if x.team ~= y.team then return x.team < y.team end
+        return string.lower(x.name) < string.lower(y.name)
+    end)
+    PL.list, PL.info, PL.title = l, info, "Players  " .. #l
+    if PL.sel and not isValid(PL.sel) then PL.sel = nil end
+    for p in pairs(PL.marked) do
+        if not isValid(p) then PL.marked[p] = nil end
+    end
+    buildSel()
+end
+
+local function selectPlayer(p)
+    PL.sel = p
+    buildSel()
+end
+
+-- NPCs
+local NP = { list = {}, info = {}, counts = {}, title = "NPCs" }
+UM2X.npc = NP
+local function niceClass(cls)
+    local s = string.gsub(string.sub(cls, 1, 40), "^npc_", "")
+    s = string.gsub(s, "_", " ")
+    return string.upper(string.sub(s, 1, 1)) .. string.sub(s, 2)
+end
+
+local function scanNPCs()
+    local o = me:getPos()
+    local found = find.inSphere(o, CFG.npcRadius, function(e) return e:isNPC() end)
+    local info, list = {}, {}
+    for _, e in ipairs(found) do
+        local hp = safe(e, "getHealth", 1)
+        if hp > 0 then
+            local cls = e:getClass()
+            local sz = safe(e, "obbSize", nil)
+            info[e] = { cls = cls, name = niceClass(cls), hp = hp, mhp = max(1, safe(e, "getMaxHealth", 1)),
+                d2 = e:getPos():getDistanceSqr(o), h = (sz and sz.z or 72) + 8, lab = "", labT = -1 }
+            list[#list + 1] = e
+        end
+    end
+    table.sort(list, function(a, b) return info[a].d2 < info[b].d2 end)
+    for i = #list, CFG.npcMax + 1, -1 do list[i] = nil end
+    local by, counts = {}, {}
+    for _, e in ipairs(list) do
+        local nm = info[e].name
+        local c = by[nm]
+        if not c then c = { nm, 0 } by[nm] = c counts[#counts + 1] = c end
+        c[2] = c[2] + 1
+    end
+    table.sort(counts, function(a, b) return a[2] > b[2] end)
+    NP.list, NP.info, NP.counts, NP.title = list, info, counts, "NPCs within " .. CFG.npcRadius .. " u:  " .. #list
+end
+
+-- crosshair target / locked entity (Inspector, crosshair, measure line)
+local AIM = { ent = nil, lock = nil, pos = nil, nrm = nil, dist = 0, world = false, hit = false, rows = {}, tag = "" }
+local MS = { a = nil, b = nil }
+UM2X.aim, UM2X.ms = AIM, MS
+local CH = { list = {}, total = 0, owners = {}, byIdx = {}, at = nil, sf = 0, cpu = 0, title = "Chips" }
+UM2X.ch = CH
+
+local function target() return isValid(AIM.lock) and AIM.lock or AIM.ent end
+
+local function buildAim()
+    local rows, n = AIM.rows, 0
+    local function add(k, v, c)
+        n = n + 1
+        local r = rows[n]
+        if not r then r = {} rows[n] = r end
+        r[1], r[2], r[3] = k, v, c
+    end
+    local e = target()
+    if isValid(e) then
+        local cls = e:getClass()
+        local own = safe(e, "getOwner", nil)
+        add("Class", cls)
+        add("Model", safe(e, "getModel", "-"))
+        add("Owner", isValid(own) and own:getName() or "World / none")
+        add("Index", tostring(e:entIndex()))
+        add("Position", fmtVec(e:getPos()))
+        add("Angles", fmtAng(e:getAngles()))
+        add("Distance", floor(e:getPos():getDistance(me:getPos())) .. " u")
+        add("Speed", floor(e:getVelocity():getLength()) .. " u/s")
+        add("Size (OBB)", fmtVec(e:obbSize()))
+        local hp = safe(e, "getHealth", 0)
+        if hp > 0 then add("Health", hp .. " / " .. safe(e, "getMaxHealth", "?")) end
+        local po = e:getPhysicsObject()
+        if isValid(po) then
+            add("Mass", string.format("%.1f kg", safe(po, "getMass", 0)))
+            add("Frozen", safe(po, "isMoveable", true) and "No" or "Yes")
+        end
+        local m = safe(e, "getMaterial", "")
+        add("Material", m ~= "" and m or "(default)")
+        local col = safe(e, "getColor", nil)
+        if col then add("Colour", string.format("%d, %d, %d, %d", col.r, col.g, col.b, col.a)) end
+        if cls == "starfall_processor" or cls == "gmod_wire_expression2" then
+            add("Chip name", safe(e, "getChipName", "?"))
+            local rec = CH.byIdx[e:entIndex()]
+            add("Server CPU", rec and rec.cpuS or "(open the Chips tab)")
+        end
+    elseif AIM.hit and AIM.pos then
+        add("Hit", AIM.world and "World" or "Nothing solid")
+        add("Position", fmtVec(AIM.pos))
+        add("Normal", AIM.nrm and string.format("%.2f, %.2f, %.2f", AIM.nrm.x, AIM.nrm.y, AIM.nrm.z) or "-")
+        add("Distance", floor(AIM.dist) .. " u")
+        add("Height vs you", string.format("%+d u", floor(AIM.pos.z - me:getPos().z)))
+    end
+    for i = #rows, n + 1, -1 do rows[i] = nil end
+end
+
+local function scanAim()
+    local tr = me:getEyeTrace()
+    if tr then
+        AIM.hit, AIM.pos, AIM.nrm, AIM.world = tr.Hit, tr.HitPos, tr.HitNormal, tr.HitWorld
+        local e = tr.Entity
+        AIM.ent = (isValid(e) and not tr.HitWorld) and e or nil
+        AIM.dist = tr.HitPos and tr.HitPos:getDistance(me:getEyePos()) or 0
+    end
+    if AIM.lock and not isValid(AIM.lock) then AIM.lock = nil end
+    AIM.tag = AIM.hit and (floor(AIM.dist) .. " u") or ""
+    if UM2X.open and UM2X.tab == "inspect" then buildAim() end
+end
+
+-- permission profiler
+local PERM = { list = {
+    { "render.hud", "Draw on your HUD" }, { "input.enablecursor", "Show the mouse cursor" },
+    { "input.lockcontrols", "Lock your controls" }, { "file.read", "Read saved data" },
+    { "file.write", "Save settings" }, { "http.get", "Web requests" }, { "bass.loadURL", "Stream audio" },
+    { "material.urlcreate", "Images from URLs" }, { "sound.create", "Create sounds" },
+    { "light.create", "Dynamic lights" }, { "particle.create", "Particles" },
+    { "render.calcview", "Change your camera" }, { "render.screen", "Draw on screens" },
+    { "console.command", "Run console commands" } }, state = {}, granted = 0 }
+UM2X.perm = PERM
+local function scanPerms()
+    local g = 0
+    for _, p in ipairs(PERM.list) do
+        local ok, v = pcall(hasPermission, p[1])
+        local st = ok and (v and 1 or 0) or -1
+        PERM.state[p[1]] = st
+        if st == 1 then g = g + 1 end
+    end
+    PERM.granted = g
+end
+
+-- server data: chip list (heaviest first, owner totals) and prop counts
+net.receive("um2_chips", function()
+    local total, n = net.readUInt(16), net.readUInt(8)
+    local list, byIdx, byOwn, owners = {}, {}, {}, {}
+    local sf, sum = 0, 0
+    for i = 1, n do
+        local idx = net.readUInt(16)
+        local isSF = net.readBool()
+        local name = net.readString()
+        local own = net.readUInt(16)
+        local cpu = net.readFloat()
+        local oe = own > 0 and entity(own) or nil
+        local oname = (isValid(oe) and oe:isPlayer()) and oe:getName() or "world"
+        local c = { idx = idx, sf = isSF, name = name, own = own, ownName = oname, cpu = cpu, cpuS = string.format("%.0f us", cpu) }
+        list[i], byIdx[idx] = c, c
+        if isSF then sf = sf + 1 end
+        sum = sum + cpu
+        local o = byOwn[own]
+        if not o then o = { own = own, name = oname, n = 0, sf = 0, cpu = 0 } byOwn[own] = o owners[#owners + 1] = o end
+        o.n, o.cpu = o.n + 1, o.cpu + cpu
+        if isSF then o.sf = o.sf + 1 end
+    end
+    for _, o in ipairs(owners) do o.cpuS = string.format("%.0f us", o.cpu) end
+    table.sort(owners, function(a, b) return a.cpu > b.cpu end)
+    CH.list, CH.byIdx, CH.owners, CH.total, CH.sf, CH.cpu, CH.at = list, byIdx, owners, total, sf, sum, now()
+    CH.title = "Chips  " .. total .. (total > n and ("  (heaviest " .. n .. ")") or "")
+end)
+
+local PR = { total = 0, capped = false, rows = {}, at = nil }
+UM2X.props = PR
+net.receive("um2_props", function()
+    PR.total, PR.capped = net.readUInt(16), net.readBool()
+    local n = net.readUInt(8)
+    local rows, top = {}, 1
+    for i = 1, n do
+        local idx = net.readUInt(16)
+        local cnt = net.readUInt(16)
+        local pe = entity(idx)
+        rows[i] = { name = isValid(pe) and pe:getName() or "?", n = cnt }
+        top = max(top, cnt)
+    end
+    table.sort(rows, function(a, b) return a.n > b.n end)
+    PR.rows, PR.top, PR.at = rows, top, now()
+end)
+
+-- Server tab facts: refreshed once a second while the tab is shown
+local SRV = { rows = {} }
+local function refreshServer()
+    local plc, mx = #find.allPlayers(), try(game.getMaxPlayers, 0)
+    local gm = try(game.getActiveGamemode, "?")
+    local tick = try(game.getTickInterval, 0)
+    local grav = try(physenv.getGravity, nil)
+    SRV.rows = {
+        { "Hostname", liveInfo.host }, { "Map", liveInfo.map }, { "Gamemode", tostring(gm) },
+        { "Players", plc .. " / " .. mx },
+        { "Type", try(game.isSinglePlayer, false) and "Singleplayer" or (try(game.isDedicated, false) and "Dedicated" or "Listen") },
+        { "Tickrate", tick > 0 and (floor(1 / tick + 0.5) .. " Hz") or "?" },
+        { "Time scale", string.format("%.2fx", try(game.getTimeScale, 1)) },
+        { "Gravity", grav and string.format("%.0f", grav.z) or "?" },
+        { "Props (all)", PR.at and tostring(PR.total) or "waiting" },
+        { "Chips (all)", CH.at and tostring(CH.total) or "waiting" },
+    }
+end
+
+-- one place decides which timers run and what the server streams
+local TIM = { pl = false, npc = false, aim = false, perm = false }
+local function timerSet(key, on, every, fn)
+    on = on and true or false
+    if TIM[key] == on then return end
+    TIM[key] = on
+    if on then
+        fn()
+        timer.create("um2_" .. key, every, 0, fn)
+    else
+        timer.remove("um2_" .. key)
+    end
+end
+
+local function setWant(m)
+    if UM2X.want == m then return end
+    UM2X.want = m
+    net.start("um2_want") net.writeUInt(m, 4) net.send()
+end
+
+local function scanPlayersAndServer()
+    scanPlayers()
+    if UM2X.open and UM2X.tab == "server" then refreshServer() end
+end
+
+sync = function()
+    local open, tab = UM2X.open, UM2X.tab
+    timerSet("pl", (open and (tab == "players" or tab == "server")) or S.radar or S.espPlayers, 1, scanPlayersAndServer)
+    timerSet("npc", (open and tab == "npcs") or S.radar or S.espNPCs, 0.5, scanNPCs)
+    timerSet("aim", (open and tab == "inspect") or S.crosshair or S.measure, 0.1, scanAim)
+    timerSet("perm", open and tab == "perms", 2, scanPerms)
+    -- server stream: 1 menu open, 2 chip list, 4 prop counts, 8 death events
+    local m = open and 1 or 0
+    if (open and tab == "chips") or S.chipTags then m = m + 2 end
+    if open and tab == "server" then m = m + 4 end
+    if S.feed or (open and tab == "server") then m = m + 8 end
+    setWant(m)
 end
 
 local function setPalette(on)
@@ -297,7 +782,6 @@ local function setOpen(on)
     if on == UM2X.open then return end
     UM2X.open = on
     CUR.claim("menu", on)
-    setWant(on)
     if on then
         refreshInfo()
         timer.create("um2_info", 1, 0, refreshInfo)
@@ -307,10 +791,12 @@ local function setOpen(on)
         for id in pairs(UM2X.rect) do UM2X.rect[id] = nil end
         persist()
     end
+    sync()
 end
 
 local function setTab(key)
     UM2X.tab = key
+    sync()
 end
 
 --============================================================ LAYOUT + DRAW PRIMITIVES
@@ -464,6 +950,67 @@ local function bar(x, y, w, f, c)
     box(x, y, w * clampv(f, 0, 1), 6, c or accent)
 end
 
+-- screen-space helpers for the HUD overlays (no window transform)
+local function sbox(x, y, w, h, c, a)
+    setCol(c, a)
+    render.drawRect(floor(x), floor(y), max(1, floor(w)), max(1, floor(h)))
+end
+
+local function stext(x, y, s, fk, c, ax, ay, a)
+    setFnt(font(fk))
+    setCol(c, a)
+    render.drawSimpleText(x, y, s, ax or AL, ay or AC)
+end
+
+-- strings built from small numbers are cached (no garbage per frame)
+local NUMS = {}
+local function numStr(n)
+    local s = NUMS[n]
+    if not s then s = tostring(n) NUMS[n] = s end
+    return s
+end
+
+-- scrolling lists: wheel over the list or click its scroll strip. LISTS keeps last frame's screen rect per list.
+local SCR, LISTS, idCache, PICK = {}, {}, {}, {}
+local function rid(prefix, i)
+    local t = idCache[prefix]
+    if not t then t = {} idCache[prefix] = t end
+    local s = t[i]
+    if not s then s = prefix .. i t[i] = s end
+    return s
+end
+
+-- draws the scroll strip; returns the first and last visible row index
+local function listBegin(id, x, y, w, h, rowH, count)
+    local rows = max(1, floor(h / rowH))
+    local over = max(0, count - rows)
+    local top = clampv(SCR[id] or 0, 0, over)
+    SCR[id] = top
+    local l = LISTS[id]
+    if not l then l = {} LISTS[id] = l end
+    local k = L.k
+    l.x, l.y, l.w, l.h, l.max, l.f = L.x + x * k, L.y + y * k, w * k, h * k, over, UM2X.frame
+    if over > 0 then
+        local th = max(16, h * rows / count)
+        box(x + w - 4, y, 4, h, C.btn)
+        box(x + w - 4, y + (h - th) * (top / over), 4, th, accent)
+        hit(rid("sb_", id), x + w - 14, y, 14, h, "track", id)
+    end
+    return top + 1, min(count, top + rows)
+end
+
+local ROWH = 28
+local function rowBack(x, y, w, h, sel, over)
+    if sel then box(x, y, w, h, C.hover) box(x, y, 3, h, accent)
+    elseif over then box(x, y, w, h, C.head) end
+end
+
+local function cpuTone(us)
+    local q = srv.cpuMax > 0 and srv.cpuMax or 1200
+    local f = us / q
+    return f > 0.25 and C.bad or (f > 0.1 and C.warn or C.good)
+end
+
 --============================================================ TABS
 local function fmtTime(s)
     s = floor(s)
@@ -535,7 +1082,7 @@ function DRAW.overview()
 end
 
 function DRAW.settings()
-    local x, y, w, h = cell(3, 2, 1, 1)
+    local x, y, w, h = cell(3, 3, 1, 1)
     local cx, cy, cw = card(x, y, w, h, "Appearance")
     local sw = (cw - 5 * 6) / 6
     for i = 1, #ACCENTS do
@@ -548,20 +1095,31 @@ function DRAW.settings()
     slider("sl_alpha", cx, cy + 40, cw, "Panel opacity", "alpha", floor(S.alpha) .. "")
     slider("sl_scale", cx, cy + 82, cw, "Window scale", "scale", floor(S.scale * 100 + 0.5) / 100 .. "")
 
-    x, y, w, h = cell(3, 2, 2, 1)
+    x, y, w, h = cell(3, 3, 2, 1)
     cx, cy, cw = card(x, y, w, h, "Behaviour")
     toggleRow("set_toasts", cx, cy, cw, "Show toast messages", S.toasts)
     toggleRow("set_clock24", cx, cy + 30, cw, "24 hour clock", S.clock24)
     toggleRow("set_autosave", cx, cy + 60, cw, "Autosave after a change", S.autosave)
 
-    x, y, w, h = cell(3, 2, 3, 1)
+    x, y, w, h = cell(3, 3, 3, 1)
     cx, cy, cw = card(x, y, w, h, "Storage")
     row(cx, cy, cw, "File", CFG.saveFile)
     row(cx, cy + 26, cw, "Old file", D.imported and "imported" or "not imported yet", D.imported and C.good or C.warn)
     button("save_now", cx, cy + 56, (cw - 8) / 2, 30)
     button("import_old", cx + (cw + 8) / 2, cy + 56, (cw - 8) / 2, 30)
 
-    x, y, w, h = cell(3, 2, 1, 2, 3, 1)
+    x, y, w, h = cell(3, 3, 1, 2, 3, 1)
+    cx, cy, cw = card(x, y, w, h, "HUD overlays")
+    local tw3 = (cw - 20) / 3
+    for i, key in ipairs(OV_KEYS) do
+        local id = "ov_" .. key
+        toggleRow(id, cx + ((i - 1) % 3) * (tw3 + 10), cy + floor((i - 1) / 3) * 30, tw3, ACT.byId[id].label, S[key])
+    end
+    local hw = (cw - 20) / 2
+    slider("sl_radar", cx, cy + 100, hw, "Radar range", "radarRange", floor(S.radarRange) .. " u")
+    slider("sl_esp", cx + hw + 20, cy + 100, hw, "ESP distance", "espDist", floor(S.espDist) .. " u")
+
+    x, y, w, h = cell(3, 3, 1, 3, 3, 1)
     cx, cy, cw = card(x, y, w, h, "Profiles")
     local pw = (cw - 4 * 10) / 5
     button("prof_defaults", cx, cy, pw, 34)
@@ -573,6 +1131,401 @@ function DRAW.settings()
         button("prof_save_" .. i, px, cy + 24, pw / 2 - 3, 30, "Save")
         button("prof_load_" .. i, px + pw / 2 + 3, cy + 24, pw / 2 - 3, 30, "Load")
     end
+end
+
+--============================================================ INFO TABS (stage 2)
+function DRAW.players()
+    local x, y, w, h = cell(5, 1, 1, 1, 2, 1)
+    local cx, cy, cw, ch = card(x, y, w, h, PL.title)
+    local n = #PL.list
+    local first, last = listBegin("players", cx, cy, cw, ch, ROWH, n)
+    if n == 0 then text(cx, cy + 12, "Scanning...", "n", C.dim) end
+    for i = first, last do
+        local p = PL.list[i]
+        local inf = PL.info[p]
+        if inf and isValid(p) then
+            local ry = cy + (i - first) * ROWH
+            local over = hit(rid("pl_row_", i), cx, ry, cw - 14, ROWH - 2, "pickpl", p)
+            rowBack(cx, ry, cw - 14, ROWH - 2, p == PL.sel, over)
+            box(cx + 10, ry + 9, 8, 8, inf.col)
+            local tag = (p == me and "YOU") or (PL.marked[p] and "MARK") or (not inf.alive and "DEAD") or nil
+            text(cx + 26, ry + ROWH / 2 - 1, fit(inf.name, "n", cw - 110), "n", inf.alive and C.text or C.dim)
+            if tag then text(cx + cw - 22, ry + ROWH / 2 - 1, tag, "s", tag == "MARK" and C.warn or C.dim, AR) end
+        end
+    end
+
+    x, y, w, h = cell(5, 1, 3, 1, 3, 1)
+    local p = PL.sel
+    local inf = isValid(p) and PL.info[p]
+    cx, cy, cw, ch = card(x, y, w, h, inf and inf.name or "Player")
+    if not inf then
+        text(cx, cy + 12, "Pick a player from the list.", "n", C.dim)
+        return
+    end
+    box(cx, cy, 5, 28, inf.col)
+    for i, r in ipairs(PL.rows) do row(cx + 16, cy + (i - 1) * 28, cw - 16, r[1], r[2]) end
+    local by = cy + ch - 3 * 42
+    local bw = (cw - 10) / 2
+    button("pl_tp", cx, by, bw, 36, "Teleport to")
+    button("pl_spec", cx + bw + 10, by, bw, 36, "Spectate")
+    button("pl_mark", cx, by + 42, bw, 36, PL.marked[p] and "Unmark" or "Mark (ESP)", PL.marked[p])
+    button("pl_inspect", cx + bw + 10, by + 42, bw, 36, "Inspect")
+    button("pl_sid", cx, by + 84, bw, 36, "Copy SteamID")
+    button("pl_next", cx + bw + 10, by + 84, bw, 36, "Next player")
+end
+
+function DRAW.server()
+    local x, y, w, h = cell(3, 1, 1, 1)
+    local cx, cy, cw = card(x, y, w, h, "Server")
+    for i, r in ipairs(SRV.rows) do row(cx, cy + (i - 1) * 28, cw, r[1], r[2]) end
+    if #SRV.rows == 0 then text(cx, cy + 12, "Reading server facts...", "n", C.dim) end
+
+    x, y, w, h = cell(3, 1, 2, 1)
+    local ch
+    cx, cy, cw, ch = card(x, y, w, h, "Props by player")
+    if PR.capped then
+        text(cx, cy + 12, "Too many props to count per player", "n", C.warn)
+        text(cx, cy + 38, PR.total .. " props on the server", "n", C.dim)
+    elseif not PR.at then
+        text(cx, cy + 12, "Waiting for the server...", "n", C.dim)
+    else
+        local first, last = listBegin("props", cx, cy, cw, ch, ROWH, #PR.rows)
+        for i = first, last do
+            local r = PR.rows[i]
+            local ry = cy + (i - first) * ROWH
+            text(cx, ry + 13, fit(r.name, "n", cw * 0.42), "n", C.text)
+            bar(cx + cw * 0.46, ry + 10, cw * 0.36, r.n / PR.top, r.n >= 300 and C.warn or accent)
+            text(cx + cw - 20, ry + 13, numStr(r.n), "s", C.dim, AR)
+        end
+    end
+
+    x, y, w, h = cell(3, 1, 3, 1)
+    cx, cy, cw, ch = card(x, y, w, h, "Join / leave / death log")
+    if #FEED == 0 then
+        text(cx, cy + 12, "Nothing logged yet.", "n", C.dim)
+    else
+        local first, last = listBegin("feed", cx, cy, cw, ch - 40, 24, #FEED)
+        for i = first, last do
+            local e = FEED[i]
+            local ry = cy + (i - first) * 24
+            text(cx, ry + 12, e.ts, "s", C.dim)
+            text(cx + 64, ry + 12, fit(e.text, "n", cw - 90), "n", C[e.c] or C.text)
+        end
+    end
+    button("feed_clear", cx, cy + ch - 32, cw - 14, 30)
+end
+
+function DRAW.chips()
+    local x, y, w, h = cell(5, 2, 1, 1, 3, 2)
+    local cx, cy, cw, ch = card(x, y, w, h, CH.title)
+    local n = #CH.list
+    if n == 0 then text(cx, cy + 12, "Waiting for the server...", "n", C.dim) end
+    local first, last = listBegin("chips", cx, cy, cw, ch, ROWH, n)
+    for i = first, last do
+        local c = CH.list[i]
+        local ry = cy + (i - first) * ROWH
+        local over = hit(rid("ch_row_", i), cx, ry, cw - 14, ROWH - 2, "pickchip", c)
+        rowBack(cx, ry, cw - 14, ROWH - 2, false, over)
+        text(cx + 4, ry + 13, c.sf and "SF" or "E2", "s", c.sf and accent or C.warn)
+        text(cx + 30, ry + 13, fit(c.name, "n", cw * 0.42), "n", C.text)
+        text(cx + cw * 0.54, ry + 13, fit(c.ownName, "s", cw * 0.24), "s", C.dim)
+        text(cx + cw - 22, ry + 13, c.cpuS, "n", cpuTone(c.cpu), AR)
+    end
+
+    x, y, w, h = cell(5, 2, 4, 1, 2, 1)
+    cx, cy, cw, ch = card(x, y, w, h, "Summary")
+    row(cx, cy, cw, "Chips on server", CH.at and numStr(CH.total) or "waiting")
+    row(cx, cy + 26, cw, "Starfall / E2 (listed)", CH.sf .. " / " .. (#CH.list - CH.sf))
+    row(cx, cy + 52, cw, "Listed CPU", string.format("%.0f us", CH.cpu), cpuTone(CH.cpu / max(1, #CH.list) * 4))
+    row(cx, cy + 78, cw, "Heaviest", CH.list[1] and CH.list[1].cpuS or "-", CH.list[1] and cpuTone(CH.list[1].cpu) or nil)
+    local bw = (cw - 10) / 2
+    button("ov_chipTags", cx, cy + ch - 36, bw, 36, "Chip tags", S.chipTags)
+    button("chips_top", cx + bw + 10, cy + ch - 36, bw, 36, "Inspect top")
+
+    x, y, w, h = cell(5, 2, 4, 2, 2, 1)
+    cx, cy, cw, ch = card(x, y, w, h, "Owner totals")
+    local first2, last2 = listBegin("owners", cx, cy, cw, ch, ROWH, #CH.owners)
+    for i = first2, last2 do
+        local o = CH.owners[i]
+        local ry = cy + (i - first2) * ROWH
+        local over = hit(rid("own_row_", i), cx, ry, cw - 14, ROWH - 2, "pickown", o)
+        rowBack(cx, ry, cw - 14, ROWH - 2, false, over)
+        text(cx + 4, ry + 13, fit(o.name, "n", cw * 0.4), "n", C.text)
+        text(cx + cw * 0.5, ry + 13, o.n .. " chip" .. (o.n == 1 and "" or "s"), "s", C.dim)
+        text(cx + cw - 22, ry + 13, o.cpuS, "n", cpuTone(o.cpu), AR)
+    end
+end
+
+function DRAW.npcs()
+    local x, y, w, h = cell(5, 1, 1, 1, 3, 1)
+    local cx, cy, cw, ch = card(x, y, w, h, NP.title)
+    local n = #NP.list
+    if n == 0 then text(cx, cy + 12, "No NPCs in range.", "n", C.dim) end
+    local first, last = listBegin("npcs", cx, cy, cw, ch, ROWH, n)
+    for i = first, last do
+        local e = NP.list[i]
+        local inf = NP.info[e]
+        if inf and isValid(e) then
+            local ry = cy + (i - first) * ROWH
+            local over = hit(rid("npc_row_", i), cx, ry, cw - 14, ROWH - 2, "picknpc", e)
+            rowBack(cx, ry, cw - 14, ROWH - 2, false, over)
+            text(cx + 6, ry + 13, fit(inf.name, "n", cw * 0.4), "n", C.text)
+            bar(cx + cw * 0.46, ry + 10, cw * 0.2, inf.hp / inf.mhp, inf.hp / inf.mhp < 0.3 and C.bad or C.good)
+            text(cx + cw * 0.70, ry + 13, inf.hp .. " hp", "s", C.dim)
+            text(cx + cw - 22, ry + 13, floor(sqrt(inf.d2)) .. " u", "s", C.dim, AR)
+        end
+    end
+
+    x, y, w, h = cell(5, 1, 4, 1, 2, 1)
+    cx, cy, cw, ch = card(x, y, w, h, "By class")
+    for i = 1, min(#NP.counts, 12) do
+        local c = NP.counts[i]
+        row(cx, cy + (i - 1) * 26, cw, c[1], numStr(c[2]))
+    end
+    local bw = (cw - 10) / 2
+    button("ov_espNPCs", cx, cy + ch - 36, bw, 36, "NPC ESP", S.espNPCs)
+    button("npc_near", cx + bw + 10, cy + ch - 36, bw, 36, "Inspect nearest")
+end
+
+function DRAW.inspect()
+    local x, y, w, h = cell(4, 1, 1, 1, 3, 1)
+    local cx, cy, cw, ch = card(x, y, w, h, isValid(AIM.lock) and "Locked target" or "Looking at")
+    if #AIM.rows == 0 then text(cx, cy + 12, "Aim at something.", "n", C.dim) end
+    for i, r in ipairs(AIM.rows) do row(cx, cy + (i - 1) * 26, cw, r[1], r[2], r[3]) end
+
+    x, y, w, h = cell(4, 1, 4, 1)
+    cx, cy, cw = card(x, y, w, h, "Actions")
+    local acts = { "in_lock", "in_unlock", "in_model", "in_class", "in_pos", "in_ma", "in_mb", "in_mclear" }
+    for i, id in ipairs(acts) do button(id, cx, cy + (i - 1) * 42, cw, 36) end
+    text(cx, cy + #acts * 42 + 10, MS.a and (MS.b and "Measure: A and B set" or "Measure: A set") or "Measure: not set", "s", C.dim)
+end
+
+function DRAW.perms()
+    local x, y, w, h = cell(1, 1, 1, 1)
+    local cx, cy, cw = card(x, y, w, h, "Permission profiler")
+    text(cx, cy + 12, PERM.granted .. " of " .. #PERM.list .. " granted to this chip on your client", "n", C.text)
+    button("pm_request", cx + cw - 220, cy, 220, 30)
+    local colW = (cw - 20) / 2
+    for i, p in ipairs(PERM.list) do
+        local c = floor((i - 1) / 7)
+        local rx, ry = cx + c * (colW + 20), cy + 50 + ((i - 1) % 7) * 34
+        local st = PERM.state[p[1]]
+        local col = st == 1 and C.good or (st == 0 and C.bad or C.dim)
+        box(rx, ry + 8, 8, 8, col)
+        text(rx + 18, ry + 12, p[1], "n", C.text)
+        text(rx + 18, ry + 28, p[2], "s", C.dim)
+        text(rx + colW, ry + 12, st == 1 and "Granted" or (st == 0 and "Denied" or "Unknown"), "n", col, AR)
+    end
+end
+
+--============================================================ HUD OVERLAYS (each draws only when its setting is on)
+local OVN = { compass = 0, radar = 0, espPlayers = 0, espNPCs = 0, chipTags = 0, infoStrip = 0, feed = 0, crosshair = 0, measure = 0 }
+UM2X.ov = OVN
+local NAMES = { [0] = "N", [90] = "E", [180] = "S", [270] = "W" }
+local abs = math.abs
+
+local function drawCompass(k)
+    OVN.compass = OVN.compass + 1
+    local w, h = floor(560 * k), floor(28 * k)
+    local x0, y0 = floor((L.sw - w) / 2), floor(10 * k)
+    sbox(x0, y0, w, h, C.bar, 190)
+    sbox(x0, y0 + h - 1, w, 1, accent)
+    local b = (90 - me:getEyeAngles().y) % 360   -- Source yaw 90 is north
+    local half = w / 2
+    for d = floor((b - 60) / 15) * 15, b + 60, 15 do
+        local dx = (d - b) / 60 * half
+        if abs(dx) < half - 8 then
+            local dm = d % 360
+            local major = NAMES[dm] ~= nil
+            sbox(x0 + half + dx, y0 + h - (major and 9 or 5) * k, 1, (major and 9 or 5) * k, major and C.text or C.dim)
+            stext(x0 + half + dx, y0 + h * 0.4, NAMES[dm] or numStr(dm), "s", major and C.text or C.dim, AC, AC)
+        end
+    end
+    sbox(x0 + half - 1, y0, 2, 5 * k, accent)
+    stext(x0 + half, y0 + h + 9 * k, numStr(floor(b + 0.5) % 360), "s", accent, AC, AC)
+end
+
+-- radar dot: x/y in screen pixels around the centre, optionally pinned to the rim
+local function radarDot(cx, cy, r, dx, dy, size, c, rim)
+    local d = sqrt(dx * dx + dy * dy)
+    if d > r - 3 then
+        if not rim then return end
+        dx, dy = dx / d * (r - 3), dy / d * (r - 3)
+    end
+    sbox(cx + dx - size / 2, cy + dy - size / 2, size, size, c)
+end
+
+local function drawRadar(k)
+    OVN.radar = OVN.radar + 1
+    local sz = floor(CFG.radarSize * k)
+    local x0, y0 = L.sw - sz - floor(16 * k), floor(16 * k)
+    local cx, cy, r = x0 + sz / 2, y0 + sz / 2, sz / 2
+    sbox(x0, y0, sz, sz, C.bar, 190)
+    sbox(x0, y0, sz, 1, accent)
+    sbox(cx, y0, 1, sz, C.edge)
+    sbox(x0, cy, sz, 1, C.edge)
+    local scale = (r - 3) / S.radarRange
+    local yaw = rad(me:getEyeAngles().y)
+    local cs, sn = cos(yaw), sin(yaw)
+    local o = me:getPos()
+    for _, e in ipairs(NP.list) do
+        if isValid(e) then
+            local d = e:getPos() - o
+            radarDot(cx, cy, r, (d.x * sn - d.y * cs) * scale, -(d.x * cs + d.y * sn) * scale, 4 * k, C.bad, false)
+        end
+    end
+    for _, p in ipairs(PL.list) do
+        if p ~= me and isValid(p) and p:getHealth() > 0 then
+            local d = p:getPos() - o
+            local inf = PL.info[p]
+            radarDot(cx, cy, r, (d.x * sn - d.y * cs) * scale, -(d.x * cs + d.y * sn) * scale, 6 * k,
+                PL.marked[p] and C.warn or (inf and inf.col or C.text), true)
+        end
+    end
+    sbox(cx - 2, cy - 2, 4, 4, accent)
+    stext(x0 + sz / 2, y0 + sz + 9 * k, numStr(floor(S.radarRange)) .. " u", "s", C.dim, AC, AC)
+end
+
+local function drawPlayerESP()
+    OVN.espPlayers = OVN.espPlayers + 1
+    local o, t, n = me:getEyePos(), now(), 0
+    local maxd2 = S.espDist * S.espDist
+    for _, p in ipairs(PL.list) do
+        local inf = PL.info[p]
+        if inf and p ~= me and isValid(p) and p:getHealth() > 0 and n < CFG.labelMax then
+            local pos = p:getPos()
+            local d2 = pos:getDistanceSqr(o)
+            if d2 <= maxd2 or PL.marked[p] then
+                local sp = (pos + Vector(0, 0, 84)):toScreen()
+                if sp.visible then
+                    n = n + 1
+                    if t - inf.labT > 0.25 then inf.labT, inf.lab = t, p:getHealth() .. " hp   " .. floor(sqrt(d2)) .. " u" end
+                    stext(sp.x, sp.y - 8, inf.name, "n", PL.marked[p] and C.warn or C.text, AC, AC)
+                    stext(sp.x, sp.y + 8, inf.lab, "s", C.dim, AC, AC)
+                    sbox(sp.x - 4, sp.y + 18, 8, 2, inf.col)
+                end
+            end
+        end
+    end
+end
+
+local function drawNpcESP()
+    OVN.espNPCs = OVN.espNPCs + 1
+    local o, t, n = me:getEyePos(), now(), 0
+    local maxd2 = S.espDist * S.espDist
+    for _, e in ipairs(NP.list) do
+        local inf = NP.info[e]
+        if inf and isValid(e) and n < CFG.labelMax then
+            local pos = e:getPos()
+            local d2 = pos:getDistanceSqr(o)
+            if d2 <= maxd2 then
+                local sp = (pos + Vector(0, 0, inf.h)):toScreen()
+                if sp.visible then
+                    n = n + 1
+                    if t - inf.labT > 0.25 then
+                        inf.labT, inf.lab = t, inf.name .. "  " .. safe(e, "getHealth", 0) .. "  " .. floor(sqrt(d2)) .. " u"
+                    end
+                    stext(sp.x, sp.y, inf.lab, "s", C.bad, AC, AC)
+                end
+            end
+        end
+    end
+end
+
+local function drawChipTags()
+    OVN.chipTags = OVN.chipTags + 1
+    for i = 1, min(#CH.list, CFG.labelMax) do
+        local c = CH.list[i]
+        local e = entity(c.idx)
+        if isValid(e) then
+            local sp = (e:getPos() + Vector(0, 0, 14)):toScreen()
+            if sp.visible then
+                if not c.tag then c.tag = c.name .. "   " .. c.cpuS end
+                local col = cpuTone(c.cpu)
+                sbox(sp.x - 2, sp.y - 2, 4, 4, col)
+                stext(sp.x, sp.y - 12, c.tag, "s", col, AC, AC)
+            end
+        end
+    end
+end
+
+local STRIP = { s = "", t = -1, w = 0, frames = 0, ft = 0, fps = 0 }
+local function drawStrip(k)
+    OVN.infoStrip = OVN.infoStrip + 1
+    local t = now()
+    STRIP.frames = STRIP.frames + 1
+    if t - STRIP.ft >= 0.5 then
+        STRIP.fps, STRIP.frames, STRIP.ft = floor(STRIP.frames / (t - STRIP.ft) + 0.5), 0, t
+    end
+    if t - STRIP.t >= 0.25 then
+        STRIP.t = t
+        local p = me:getPos()
+        STRIP.s = string.format("%s    HP %.0f   AR %.0f   SPD %.0f   FPS %.0f   PING %.0f   POS %.0f %.0f %.0f", liveInfo.me,
+            me:getHealth(), safe(me, "getArmor", 0), me:getVelocity():getLength(), STRIP.fps, safe(me, "getPing", 0), p.x, p.y, p.z)
+        setFnt(font("n"))
+        STRIP.w = render.getTextSize(STRIP.s)
+    end
+    local x0, y0, h = floor(16 * k), floor(12 * k), floor(26 * k)
+    sbox(x0, y0, STRIP.w + 28 * k, h, C.bar, 200)
+    sbox(x0, y0, 3, h, accent)
+    stext(x0 + 14 * k, y0 + h / 2, STRIP.s, "n", C.text)
+end
+
+local function drawFeed(k)
+    OVN.feed = OVN.feed + 1
+    local t = now()
+    local y = floor((S.infoStrip and 50 or 16) * k)
+    for i = 1, min(#FEED, 6) do
+        local e = FEED[i]
+        local age = t - e.t
+        if age < CFG.feedTime then
+            local a = clampv((CFG.feedTime - age) / 1, 0, 1) * 255
+            if not e.s then e.s = e.ts .. "   " .. e.text end
+            sbox(floor(16 * k), y, 360 * k, 22 * k, C.bar, a * 0.7)
+            stext(floor(28 * k), y + 11 * k, e.s, "s", C[e.c] or C.text, AL, AC, a)
+            y = y + floor(25 * k)
+        end
+    end
+end
+
+local function drawCrosshair(k)
+    OVN.crosshair = OVN.crosshair + 1
+    local cx, cy = floor(L.sw / 2), floor(L.sh / 2)
+    local gap, len = floor(5 * k), floor(9 * k)
+    sbox(cx - gap - len, cy, len, 2, accent)
+    sbox(cx + gap, cy, len, 2, accent)
+    sbox(cx, cy - gap - len, 2, len, accent)
+    sbox(cx, cy + gap, 2, len, accent)
+    if AIM.hit then stext(cx, cy + gap + len + 14 * k, AIM.tag, "s", C.text, AC, AC) end
+end
+
+local function drawMeasure()
+    OVN.measure = OVN.measure + 1
+    local a = MS.a
+    local b = MS.b or AIM.pos
+    if not a or not b then return end
+    local sa, sb = a:toScreen(), b:toScreen()
+    sbox(sa.x - 3, sa.y - 3, 6, 6, accent)
+    if MS.b then sbox(sb.x - 3, sb.y - 3, 6, 6, accent) end
+    if sa.visible and sb.visible then
+        setCol(accent)
+        render.drawLine(sa.x, sa.y, sb.x, sb.y)
+        local d = a:getDistance(b)
+        stext((sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 12, string.format("%.0f u   %.2f m", d, d * UNIT_M), "n", C.text, AC, AC)
+    end
+end
+
+local function drawOverlays()
+    local k = min(L.sw / 1920, L.sh / 1080)
+    if S.chipTags then drawChipTags() end
+    if S.espPlayers then drawPlayerESP() end
+    if S.espNPCs then drawNpcESP() end
+    if S.measure then drawMeasure() end
+    if S.compass then drawCompass(k) end
+    if S.radar then drawRadar(k) end
+    if S.infoStrip then drawStrip(k) end
+    if S.feed then drawFeed(k) end
+    if S.crosshair then drawCrosshair(k) end
 end
 
 local function drawPlaceholder(tab)
@@ -766,6 +1719,125 @@ for i = 1, 4 do
     end)
 end
 
+-- stage 2 actions: players, chips, NPCs, inspector, permissions, overlays
+local SPEC = { start = function(p)   -- stage 3 replaces this with the real spectate camera
+    UM2X.specTarget = p
+    toast("Spectate arrives in stage 3")
+end }
+UM2X.spec = SPEC
+UM2X.go, UM2X.scr = setTab, SCR   -- test hooks: jump to a tab, read list scroll offsets
+
+local function needPlayer()
+    if isValid(PL.sel) then return PL.sel end
+    toast("Select a player first")
+end
+local function copyText(txt, what)
+    if pcall(setClipboardText, txt) then toast("Copied " .. what) end
+end
+local function inspect(e)
+    AIM.lock = e
+    setTab("inspect")
+    scanAim()
+end
+local function aimPoint()
+    local e = target()
+    return isValid(e) and e:getPos() or AIM.pos
+end
+
+ACT.add("pl_tp", "Teleport to selected player", "Players", function()
+    local p = needPlayer()
+    if not p then return end
+    if p == me then return toast("That is you") end
+    net.start("um2_tp") net.writeEntity(p) net.send()
+    toast("Teleporting to " .. (PL.info[p] and PL.info[p].name or "player"))
+end)
+ACT.add("pl_spec", "Spectate selected player", "Players", function()
+    local p = needPlayer()
+    if p then SPEC.start(p) end
+end)
+ACT.add("pl_mark", "Mark selected player (ESP)", "Players", function()
+    local p = needPlayer()
+    if not p then return end
+    PL.marked[p] = not PL.marked[p] or nil
+    toast((PL.info[p] and PL.info[p].name or "Player") .. (PL.marked[p] and " marked" or " unmarked"))
+end)
+ACT.add("pl_inspect", "Inspect selected player", "Players", function()
+    local p = needPlayer()
+    if p then inspect(p) end
+end)
+ACT.add("pl_sid", "Copy SteamID of selected player", "Players", function()
+    local p = needPlayer()
+    if p then copyText(safe(p, "getSteamID", "?"), "SteamID") end
+end)
+ACT.add("pl_next", "Select next player", "Players", function()
+    local l = PL.list
+    if #l == 0 then return end
+    local at = 0
+    for i, p in ipairs(l) do if p == PL.sel then at = i end end
+    selectPlayer(l[at % #l + 1])
+end)
+ACT.add("feed_clear", "Clear the event log", "Server", function()
+    for i = #FEED, 1, -1 do FEED[i] = nil end
+end)
+ACT.add("chips_top", "Inspect the heaviest chip", "Chips", function()
+    local c = CH.list[1]
+    local e = c and entity(c.idx)
+    if isValid(e) then inspect(e) else toast("No chip data yet") end
+end)
+ACT.add("npc_near", "Inspect the nearest NPC", "NPCs", function()
+    local e = NP.list[1]
+    if isValid(e) then inspect(e) else toast("No NPC in range") end
+end)
+ACT.add("in_lock", "Lock the looked-at entity", "Inspect", function()
+    if isValid(AIM.ent) then AIM.lock = AIM.ent buildAim() else toast("Nothing to lock") end
+end)
+ACT.add("in_unlock", "Unlock the inspector", "Inspect", function() AIM.lock = nil buildAim() end)
+ACT.add("in_model", "Copy model of target", "Inspect", function()
+    local e = target()
+    if isValid(e) then copyText(safe(e, "getModel", ""), "model") else toast("No target") end
+end)
+ACT.add("in_class", "Copy class of target", "Inspect", function()
+    local e = target()
+    if isValid(e) then copyText(e:getClass(), "class") else toast("No target") end
+end)
+ACT.add("in_pos", "Copy position of target", "Inspect", function()
+    local p = aimPoint()
+    if p then copyText(fmtVec(p), "position") else toast("No target") end
+end)
+ACT.add("in_ma", "Measure: set point A", "Inspect", function()
+    local p = aimPoint()
+    if p then MS.a = p toast("Measure A set") else toast("Aim at something first") end
+end)
+ACT.add("in_mb", "Measure: set point B", "Inspect", function()
+    local p = aimPoint()
+    if p then MS.b = p toast("Measure B set") else toast("Aim at something first") end
+end)
+ACT.add("in_mclear", "Measure: clear points", "Inspect", function() MS.a, MS.b = nil, nil toast("Measure cleared") end)
+ACT.add("pm_request", "Request permissions", "Perms", function()
+    if not pcall(sendPermissionRequest) then toast("No permission request pending") end
+end)
+for _, key in ipairs(OV_KEYS) do
+    local label = ({ compass = "Compass strip", radar = "Mini radar", espPlayers = "Player ESP", espNPCs = "NPC ESP",
+        chipTags = "Chip tags", infoStrip = "Info strip", feed = "Join / leave / death feed", crosshair = "Crosshair",
+        measure = "Measure line" })[key]
+    ACT.add("ov_" .. key, label, "Overlays", function()
+        S[key] = not S[key]
+        toast(label .. ": " .. (S[key] and "on" or "off"))
+        changed()
+    end)
+end
+
+PICK.pickpl = selectPlayer
+PICK.picknpc = function(e) if isValid(e) then inspect(e) end end
+PICK.pickchip = function(c)
+    local e = entity(c.idx)
+    if isValid(e) then inspect(e) else toast("That chip is out of view") end
+end
+PICK.pickown = function(o)
+    local e = entity(o.own)
+    if isValid(e) and e:isPlayer() then selectPlayer(e) setTab("players") end
+end
+
 --============================================================ INPUT
 local TYPED = { [KEY.SPACE] = " " }
 for i = 0, 25 do
@@ -783,7 +1855,12 @@ local function activate(h)
     if kind == "act" then ACT.run(h.id)
     elseif kind == "slider" then drag = { id = h.id, key = h.arg }
     elseif kind == "palrow" then runPalette(h.arg)
-    elseif kind == "palout" then setPalette(false) end
+    elseif kind == "palout" then setPalette(false)
+    elseif PICK[kind] then PICK[kind](h.arg)
+    elseif kind == "track" then
+        local l = LISTS[h.arg]
+        if l and l.max > 0 then SCR[h.arg] = floor(clampv((pointer.y - l.y) / l.h, 0, 1) * l.max + 0.5) end
+    end
 end
 
 -- topmost clickable under the cursor; while the palette is open only its own areas count
@@ -819,6 +1896,18 @@ hook.add("inputpressed", "um2_input", function(k)
     if k == KEY.ESCAPE then return setOpen(false) end
 end)
 
+hook.add("mousewheeled", "um2_wheel", function(d)
+    if not UM2X.open or UM2X.palette then return end
+    local mx, my = input.getCursorPos()
+    if not mx then return end
+    for id, l in pairs(LISTS) do
+        if l.f == UM2X.frame and mx >= l.x and mx < l.x + l.w and my >= l.y and my < l.y + l.h then
+            SCR[id] = clampv((SCR[id] or 0) - d * 2, 0, l.max)
+            return
+        end
+    end
+end)
+
 net.receive("um2_srv", function()
     srv.players, srv.cpu, srv.cpuMax = net.readUInt(8), net.readFloat(), net.readFloat()
     srv.at = now()
@@ -841,14 +1930,15 @@ local function dragUpdate()
     if not r then drag = nil return end
     local f = clampv((pointer.x - r.x) / r.w, 0, 1)
     local v = lim[1] + f * (lim[2] - lim[1])
-    if drag.key == "alpha" then v = floor(v + 0.5) else v = floor(v * 100 + 0.5) / 100 end
+    if drag.key == "scale" then v = floor(v * 100 + 0.5) / 100 else v = floor(v + 0.5) end
     if v ~= S[drag.key] then S[drag.key] = v changed() end
 end
 
 hook.add("drawhud", "um2_draw", function()
-    if not UM2X.open and #toasts == 0 then return end   -- idle cost: this check only
+    if not UM2X.open and #toasts == 0 and not OVON then return end   -- idle cost: this check only
     relayout()
     cur.r, cur.font = -1, nil   -- the engine may have changed colour/font since last frame
+    if OVON then drawOverlays() end
     if UM2X.open then
         HITN = 0
         UM2X.frame = UM2X.frame + 1
@@ -884,3 +1974,4 @@ end)
 
 loadSaved()
 importOld(false)
+sync()   -- overlays saved as on start their data timers and stream at once

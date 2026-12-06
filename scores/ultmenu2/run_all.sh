@@ -16,7 +16,7 @@ run_one() {
     rm -rf "$out"
 }
 export -f run_one
-ls scores/ultmenu2/*.json | grep -v -E "rects.json|fuzz_" | sort | xargs -P "$(nproc)" -I{} bash -c 'run_one {}' > /tmp/um2_run_all.txt
+ls scores/ultmenu2/*.json | grep -v -E "rects.json|world2.json|fuzz_" | sort | xargs -P "$(nproc)" -I{} bash -c 'run_one {}' > /tmp/um2_run_all.txt
 # fuzz regression scenarios (minimized fails turned into scores) run on main.txt too
 for f in scores/ultmenu2/fuzz_*.json; do [ -e "$f" ] && run_one "$f" >> /tmp/um2_run_all.txt; done
 sort /tmp/um2_run_all.txt

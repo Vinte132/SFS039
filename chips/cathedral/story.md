@@ -207,6 +207,62 @@ Run 1 was the default scene. I expected the arcade to build as in v7, and it did
 - CPU client:Player2: peak 0.2% of quota
 - probes: tris=7124, shafts=False, ready=True, sm=True, items=6, halo=True
 - not simulated: Mesh:destroy, render.pushViewMatrix (3D camera), mesh.createFromTable, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized
+### Run 23 · run · 22:24:02
+`sfsim.py run v87_backup.txt -s scen_inside.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: CL.PROF.v.arcade + CL.PROF.v.mirror + CL.PROF.v.mist + CL.PROF.v.sky + CL.PROF.v.draw + CL.PROF.v.build < 200`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 46.7% of quota
+- probes: arcade=58.9352, mirror=52.5607, clouds=15, think=28.4715, imps=15, capture=1.97537
+- not simulated: 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createEmpty, render.draw3DQuadUV (3D, not rasterized), mesh.generate, render.setStencilZFailOperation
+### Run 24 · run · 22:24:03
+`sfsim.py run v87_backup.txt -s scen_default.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: CL.ARC.ready`
+- expect fail: `assert failed: #CL.ARC.items > 0`
+- expect fail: `assert failed: CL.ARC.halo ~= nil`
+- CPU server: peak 1.2% of quota
+- CPU client:Owner: peak 13.8% of quota
+- CPU client:Player2: peak 0.5% of quota
+- probes: halo=False, ready=False, shafts=False, items=0, tris=0
+- not simulated: material:setTextureURL (image drawn as placeholder), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable (mesh not rasterized)
+### Run 25 · run · 22:24:04
+`sfsim.py run v87_backup.txt -s scen_skybox.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: track.nd[5] == 1`
+- CPU server: peak 1.1% of quota
+- CPU client:Owner: peak 7.7% of quota
+- CPU client:Guest: peak 17.1% of quota
+- probes: end=false, series=0,0,0,0,0,0,0,0,0,0,0,0,0,0
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable (mesh not rasterized), material:setTextureURL (image drawn as placeholder)
+### Run 26 · run · 22:24:06
+`sfsim.py run cathedral.txt -s scen_inside.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: CL.PROF.v.arcade + CL.PROF.v.mirror + CL.PROF.v.mist + CL.PROF.v.sky + CL.PROF.v.draw + CL.PROF.v.build < 200`
+- CPU server: peak 1.4% of quota
+- CPU client:Owner: peak 45.6% of quota
+- probes: mist=33.1166, main=True, jobs=276.292, fx=26.4379, hud=4.41285, draw=30.1392
+- not simulated: render.draw3DQuadUV (3D, not rasterized), Mesh:draw (3D, not rasterized), render.setStencilCompareFunction, render.depthRange, 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized
+### Run 27 · run · 22:24:07
+`sfsim.py run cathedral.txt -s scen_default.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: CL.ARC.ready`
+- expect fail: `assert failed: #CL.ARC.items > 0`
+- expect fail: `assert failed: CL.ARC.halo ~= nil`
+- CPU server: peak 1.6% of quota
+- CPU client:Owner: peak 5.4% of quota
+- CPU client:Player2: peak 0.5% of quota
+- probes: halo=False, ready=False, shafts=False, items=0, tris=0
+- not simulated: material:setTextureURL (image drawn as placeholder), 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized, mesh.createFromTable (mesh not rasterized), Entity:disablePhysgun
+### Run 28 · run · 22:24:08
+`sfsim.py run cathedral.txt -s scen_skybox.json --no-frames`
+- RESULT **FAIL** · errors 0 · warnings 0 · expect FAIL
+- expect fail: `assert failed: track.nd[5] == 1`
+- CPU server: peak 1% of quota
+- CPU client:Owner: peak 7% of quota
+- CPU client:Guest: peak 8.3% of quota
+- probes: series=0,0,0,0,0,0,0,0,0,0,0,0,0,0, end=false
+- not simulated: 3D render hooks (predrawopaquerenderables): code runs and is checked, output not rasterized, 3D render hooks (postdrawopaquerenderables): code runs and is checked, output not rasterized, material:setTextureURL (image drawn as placeholder), mesh.createFromTable (mesh not rasterized), Entity:disablePhysgun, 3D render hooks (predrawtranslucentrenderables): code runs and is checked, output not rasterized
 <!-- /SFSIM RUN LOG -->
 
 ## 4. Final product

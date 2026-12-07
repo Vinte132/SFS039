@@ -230,3 +230,7 @@ Terminal insight (v8.1): when settings "reset every time", trace the spawn order
 - install path: `garrysmod/data/starfall/data_cathedral_-_arcade_under_v8_(scene_builder).txt`
 - runs logged: 22 · last result: PASS
 - closed: 2026-11-13 17:42
+
+## v8.8 - build tools (added 2026-12-07)
+Visitors inside could not use the physgun and toolgun like on a normal map. The shell hid their props, the sky seal hid the beam and tracer, props away from players fell out of the world, and the chip's own floor plates could be grabbed. v8.8 gives each prop its own keeper quad, adds a stencil corridor (bit 16) so the beam and tracer draw over the sky, puts floor plates under props after all players, blocks the physgun on the chip's own parts with a 2 s self-repair, and hides the owner's props in skybox mode. Props a visitor spawns cannot be hidden from outside players: Starfall lets a chip hide only its owner's things.
+Proof: the five scenarios in `scores/cathedral_build/` fail on `v87_backup.txt` and pass on v8.8; the 18 existing `scen_*.json` give the same result on both (4 of them, night/night_nosharp/persist/slots, already failed on v8.7 for other reasons). Owner client CPU peak in `scen_inside.json` was 7.6 % (v8.8) against 7.8 % (v8.7) in the same run. Fuzz 60 s: 1336 runs, 78.9 % line coverage, 1 CPU fail that was host noise (flaky, 0 of 2 repeats). Not proven in sfsim: the toolgun `KeyPress` path (`getActiveWeapon` is NULL), the physgun hooks, and the stencil ribbons on screen.

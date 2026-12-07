@@ -1,4 +1,4 @@
---@name Data Cathedral - Arcade under v8.7 (sharp stars)
+--@name Data Cathedral - Arcade under v8.8 (build tools)
 --@author v
 --@shared
 
@@ -96,6 +96,19 @@
       picture's inscribed circle reaches the horizon): one band arcs from horizon to horizon.
       * the stars also show in the floor reflection (mirrored), like the painted sky
       * Sky tab: Galaxy direction turns the band
+
+    v8.8 - BUILD TOOLS. Visitors inside use the physgun and toolgun like on a normal map.
+      * props anyone spawns, grabs or tools inside the world stay visible (a keeper quad
+        sized to each prop) and rest on the floor (floor plates go under props too, after
+        all players)
+      * the physgun beam and the toolgun tracer draw over the painted sky (a thin stencil
+        corridor keeps the sky seal off them)
+      * the chip's own invisible floor plates, piers and door cannot be grabbed with the
+        physgun; if one is removed it is rebuilt within a couple of seconds
+      * skybox mode also hides the owner's props inside the world from players outside.
+        LIMIT: Starfall lets a chip hide only its owner's things, so props a visitor
+        spawns stay visible to players outside
+      * Build tab: Show physgun/toolgun beams inside, Props kept visible inside
 
     v8.7 - SHARP STARS. Starfall loads URL images into a 1024 px target, so the photo gives
       only ~6 texels per degree of sky: its stars blur on a big screen. Now ~2500 real stars
@@ -298,6 +311,9 @@ local DEFAULTS = {
     doorX      = 0, doorY = 0, doorZ = 0, doorF = 0,   -- door spot (world) + facing yaw
     ownerHud   = true,    -- connect the owner's HUD automatically (menu + preview)
     hideOwner  = false,   -- v8.4 skybox mode: clients outside the world do not draw the owner while inside it
+    buildFx    = true,    -- v8.8 draw the physgun beam + toolgun tracer over the sky inside
+    bldProps   = 48,      -- v8.8 props kept visible / given floor plates inside (nearest first)
+    fxWidth    = 24,      -- v8.8 width of the stencil corridor round a beam or tracer (u)
 }
 
 local CFG = {}
@@ -377,7 +393,7 @@ PRESETS.keep = { hideOwner = true, doorSet = true, doorX = true, doorY = true, d
     mapBounds = true, orbRadius = true, floorDrop = true, orbFloor = true, floorPlates = true, orbNoFog = true,
     sceneYaw = true, cpuTarget = true, cloudDetail = true, detailPx = true, quality = true, farDist = true,
     impSharp = true, occlusion = true, noFog = true, impostors = true, batch = true, errPx = true, batchHz = true,
-    stampBrush = true, gpuShadows = true, hideProps = true }
+    stampBrush = true, gpuShadows = true, hideProps = true, buildFx = true, bldProps = true, fxWidth = true }
 PRESETS.apply = function(i)
     local p = PRESETS[i]
     if p then PRESETS.applyValues(p.values) end
@@ -455,6 +471,9 @@ LAY.toWorld = function(o, fz, c, s, x, y, z)
     return Vector(o.x + x * c - y * s, o.y + x * s + y * c, fz + z)
 end
 
+-- v8.8 test + state table (both realms; a unique global name so sfsim probes find it)
+CATH_BLD = { world = {}, repairs = 0, props = {}, cells = {}, keepProps = 0, keepN = 0, fx = {}, hidden = 0 }
+
 -- ============================================================================
 -- 2. SERVER: config relay, floor + pier collision, the door
 -- ============================================================================
@@ -500,10 +519,12 @@ if SERVER then
     local function hide(p)
         pcall(p.setColor, p, Color(255, 255, 255, 0))
         pcall(p.setRenderMode, p, RENDERMODE.TRANSALPHA or 4)
+        pcall(p.disablePhysgun, p, true)                      -- v8.8: nobody can grab the chip's own parts
     end
     local function clearWorld()
         for _, p in ipairs(WORLD.props) do if isValid(p) then pcall(p.remove, p) end end
         WORLD.props, Q.world = {}, {}
+        CATH_BLD.world = WORLD.props
     end
     local function addProp(pos, ang, model)
         Q.world[#Q.world + 1] = function()
@@ -576,6 +597,12 @@ if SERVER then
         for _, cc in ipairs(cells) do
             for dx = -1, 1 do for dy = -1, 1 do add(cc[1] + dx, cc[2] + dy) end end
         end
+        for _, pe in ipairs(CATH_BLD.props) do               -- v8.8: props last, so players are never starved
+            if isValid(pe) then
+                local okq, pp = pcall(pe.getPos, pe)
+                if okq and pp then add(mfloor((pp.x - ax) / PW + 0.5), mfloor((pp.y - ay) / PW + 0.5)) end
+            end
+        end
         local free = {}
         for _, pl in ipairs(pool) do
             if need[pl.key] == true then need[pl.key] = pl else free[#free + 1] = pl end
@@ -589,6 +616,9 @@ if SERVER then
                 need[it[3]] = pl
             end
         end
+        local used = {}
+        for _, it in ipairs(order) do if type(need[it[3]]) == "table" then used[it[3]] = true end end
+        CATH_BLD.cells = used
     end)
 
     -- ---- the door ----------------------------------------------------------------
@@ -622,6 +652,7 @@ if SERVER then
             local pos = Vector(P0.x - rx + nx * (half + 1), P0.y - ry + ny * (half + 1), P0.z - mn.z + 0.5)
             pcall(d.setAngles, d, Angle(0, yaw, 0))
             pcall(d.setPos, d, pos)
+            pcall(d.disablePhysgun, d, true)                  -- v8.8
             D.seat, D.home, D.yaw = d, pos, yaw
         end
     end
@@ -702,7 +733,107 @@ if SERVER then
         sendOut(net.readEntity())
     end)
 
-    timer.create("varc_poll", 2, 0, function() updateWorld(); updateDoor(); sendVisitors() end)
+    -- v8.8 self-repair: a removed plate, pier or door seat makes the next poll rebuild it
+    local function repair()
+        for _, p in ipairs(WORLD.props) do
+            if not isValid(p) then WORLD.key = nil; CATH_BLD.repairs = CATH_BLD.repairs + 1; break end
+        end
+        if CFG.doorSet and D.seat and not isValid(D.seat) then D.key = nil; CATH_BLD.repairs = CATH_BLD.repairs + 1 end
+    end
+    timer.create("varc_poll", 2, 0, function() repair(); updateWorld(); updateDoor(); sendVisitors() end)
+
+    -- v8.8 props inside the world get floor plates (nearest to a player first, capped)
+    timer.create("varc_bprops", 1, 0, function()
+        local RG = WORLD.region
+        if not (RG and FLOOR.pool[1]) or CFG.bldProps <= 0 then
+            if CATH_BLD.props[1] then CATH_BLD.props = {} end
+            return
+        end
+        local own = {}
+        for _, p in ipairs(WORLD.props) do own[p] = true end
+        if D.seat then own[D.seat] = true end
+        local ok, ents = pcall(find.inBox, Vector(RG.x0, RG.y0, RG.z0), Vector(RG.x1, RG.y1, RG.z1), function(e)
+            return e:getClass() == "prop_physics" and not own[e]
+        end)
+        local okp, plys = pcall(find.allPlayers)
+        if not (ok and ents and okp and plys) then return end
+        local pos = {}
+        for _, p in ipairs(plys) do
+            local okq, pp = pcall(p.getPos, p)
+            if okq and pp then pos[#pos + 1] = pp end
+        end
+        local scored = {}
+        for _, e in ipairs(ents) do
+            local okq, ep = pcall(e.getPos, e)
+            if okq and ep then
+                local best = 1e18
+                for _, pp in ipairs(pos) do best = mmin(best, ep:getDistanceSqr(pp)) end
+                scored[#scored + 1] = { e, best }
+            end
+        end
+        table.sort(scored, function(a, b) return a[2] < b[2] end)
+        local list = {}
+        for i = 1, mmin(#scored, mfloor(CFG.bldProps)) do list[i] = scored[i][1] end
+        CATH_BLD.props = list
+    end)
+
+    -- v8.8 beam / tracer events for the clients that are inside (HUD active)
+    local FX = { last = {}, held = {} }
+    local function inWorld(ply)
+        local b = WORLD.region
+        if not b then
+            local okb, bb = pcall(LAY.region)
+            b = okb and bb or nil
+        end
+        if not b then return false end
+        local ok, p = pcall(ply.getPos, ply)
+        return ok and p and p.x > b.x0 and p.x < b.x1 and p.y > b.y0 and p.y < b.y1 and p.z > b.z0 and p.z < b.z1
+    end
+    -- kind 1 physgun pickup / refresh (ply, ent), 2 drop (ply, ent), 3 toolgun shot (ply, hit pos)
+    CATH_BLD.sendFx = function(kind, ply, a)
+        if not CFG.buildFx or not isValid(ply) or a == nil then return end
+        if net.getBytesLeft() < 1024 or not inWorld(ply) then return end
+        local okp, plys = pcall(find.allPlayers)
+        if not (okp and plys) then return end
+        local list = {}
+        for _, p in ipairs(plys) do
+            local ok, on = pcall(p.isHUDActive, p)
+            if ok and on then list[#list + 1] = p end
+        end
+        if not list[1] then return end
+        net.start("varc_fx")
+        net.writeUInt(kind, 2)
+        net.writeEntity(ply)
+        if kind == 3 then net.writeVector(a) else net.writeEntity(a) end
+        net.send(list)
+    end
+    hook.add("OnPhysgunPickup", "varc_fx1", function(ply, ent)
+        FX.held[ply] = ent
+        CATH_BLD.sendFx(1, ply, ent)
+    end)
+    hook.add("PhysgunDrop", "varc_fx2", function(ply, ent)
+        FX.held[ply] = nil
+        CATH_BLD.sendFx(2, ply, ent)
+    end)
+    hook.add("KeyPress", "varc_fx3", function(ply, key)
+        if key ~= IN_KEY.ATTACK and key ~= IN_KEY.ATTACK2 then return end
+        local now, id = curtime(), ply:entIndex()
+        if now - (FX.last[id] or 0) < 0.1 then return end
+        local okw, w = pcall(ply.getActiveWeapon, ply)
+        if not (okw and w and isValid(w)) then return end
+        local okc, cls = pcall(w.getClass, w)
+        if not (okc and cls == "gmod_tool") then return end
+        FX.last[id] = now
+        local sp, av = ply:getShootPos(), ply:getAimVector()
+        local ok, tr = pcall(trace.line, sp, sp + av * 32768, ply)
+        if ok and tr and tr.HitPos then CATH_BLD.sendFx(3, ply, tr.HitPos) end
+    end)
+    -- a held beam is refreshed once a second (the client drops it after 4 s of silence)
+    timer.create("varc_fxhold", 1, 0, function()
+        for ply, ent in pairs(FX.held) do
+            if isValid(ply) and isValid(ent) then CATH_BLD.sendFx(1, ply, ent) else FX.held[ply] = nil end
+        end
+    end)
     timer.simple(3, function()
         updateWorld(); updateDoor()
         if CFG.ownerHud then pcall(enableHud, OWNER, true) end
@@ -5051,6 +5182,41 @@ local function drawShell()
     if not cull then render.depthRange(0, 1) end
     return true
 end
+-- v8.8 the world's box on this client, re-traced every 10 s (shared by the keepers and skybox mode)
+CATH_BLD.clBox = function()
+    local now = curtime()
+    if not CATH_BLD.box or now > (CATH_BLD.boxT or 0) then
+        CATH_BLD.boxT = now + 10
+        local ok, b = pcall(LAY.region)
+        if ok and b then CATH_BLD.box = b end
+    end
+    return CATH_BLD.box
+end
+-- v8.8 beam / tracer events from the server (see CATH_BLD.sendFx there)
+net.receive("varc_fx", function()
+    local kind, ply = net.readUInt(2), net.readEntity()
+    local a
+    if kind == 3 then a = net.readVector() else a = net.readEntity() end
+    if not CFG.buildFx then return end
+    local fx, now = CATH_BLD.fx, curtime()
+    if kind ~= 3 then
+        for i = #fx, 1, -1 do if fx[i].k == 1 and fx[i].ply == ply then table.remove(fx, i) end end
+    end
+    if kind == 1 then fx[#fx + 1] = { k = 1, ply = ply, ent = a, t = now }
+    elseif kind == 3 and #fx < 16 then fx[#fx + 1] = { k = 3, ply = ply, pos = a, t = now } end
+    if not CATH_BLD.gc then
+        CATH_BLD.gc = true
+        timer.create("varc_fxgc", 0.1, 0, function()          -- beams die 4 s after the last refresh, tracers after 0.3 s
+            local list, t = CATH_BLD.fx, curtime()
+            for i = #list, 1, -1 do
+                local f = list[i]
+                if t - f.t > (f.k == 1 and 4 or 0.3) or (f.k == 1 and not (isValid(f.ent) and isValid(f.ply))) then
+                    table.remove(list, i)
+                end
+            end
+        end)
+    end
+end)
 local function stencilOps(ref, test, write, cmp, pass)
     render.setStencilReferenceValue(ref)
     render.setStencilTestMask(test)
@@ -5075,17 +5241,19 @@ end
 -- the player in front of it draws normally. Quads face the eye, so mesh winding and
 -- culling don't matter. Stencil bit 8 marks quad pixels (bits: 1 arcade, 2 vast layer,
 -- 4 near floor, 8 keepers).
-O.keepers, O.keepT = {}, 0
+O.keepers, O.keepT, O.keepRad = {}, 0, {}
 local KQ = { n = 0, q = {} }
 local function keepQuads(e)
     KQ.n = 0
     if not CFG.hideProps then return end
-    local RAD = 56                                         -- a player + held weapon, generously
     for _, p in ipairs(O.keepers) do
         if isValid(p) then
-            local ok, pos = pcall(p.getPos, p)
+            -- a player + held weapon: radius 56 round the chest; a prop (v8.8): its own box centre and radius
+            local RAD = O.keepRad[p]
+            local ok, pos = pcall(RAD and p.obbCenterW or p.getPos, p)
             if ok and pos then
-                local cx, cy, cz = pos.x, pos.y, pos.z + 36
+                local cx, cy, cz = pos.x, pos.y, pos.z + (RAD and 0 or 36)
+                RAD = RAD or 56
                 local dx, dy, dz = cx - e.x, cy - e.y, cz - e.z
                 local d = msqrt(dx * dx + dy * dy + dz * dz)
                 if d > RAD * 1.3 then                      -- (eye inside it: skip, it would fill the screen)
@@ -5120,6 +5288,47 @@ local function drawKeepers()
     end
 end
 
+-- v8.8 FX corridors: a thin eye-facing ribbon along every physgun beam / toolgun tracer
+-- writes stencil bit 16 only (colour untouched, depth test off); O.seal then leaves those
+-- pixels alone, so the beam draws over the painted sky. Drawn twice (both windings).
+local function ribbon(a, b, e, hw)
+    local dx, dy, dz = b.x - a.x, b.y - a.y, b.z - a.z
+    local tx, ty, tz = e.x - a.x, e.y - a.y, e.z - a.z
+    local rx, ry, rz = dy * tz - dz * ty, dz * tx - dx * tz, dx * ty - dy * tx
+    local rl = msqrt(rx * rx + ry * ry + rz * rz)
+    if rl < 1e-3 then return end
+    rx, ry, rz = rx / rl * hw, ry / rl * hw, rz / rl * hw
+    local v1 = { a.x - rx, a.y - ry, a.z - rz, 0, 0 }
+    local v2 = { a.x + rx, a.y + ry, a.z + rz, 1, 0 }
+    local v3 = { b.x + rx, b.y + ry, b.z + rz, 1, 1 }
+    local v4 = { b.x - rx, b.y - ry, b.z - rz, 0, 1 }
+    render.draw3DQuadUV(v1, v2, v3, v4)
+    render.draw3DQuadUV(v4, v3, v2, v1)
+end
+local function drawFx(e)
+    local fx = CATH_BLD.fx
+    if not (fx[1] and CFG.buildFx) then return end
+    render.setMaterial(O.coreMat)
+    render.overrideBlend(true, BLEND.ZERO, BLEND.ONE, BLENDFUNC.ADD, BLEND.ZERO, BLEND.ONE, BLENDFUNC.ADD)
+    stencilOps(16, 0, 16, STENCIL.ALWAYS, STENCIL.REPLACE)
+    render.enableDepth(false)
+    for _, f in ipairs(fx) do
+        if isValid(f.ply) then
+            local ok, a = pcall(f.ply.getShootPos, f.ply)
+            local b = f.pos
+            if f.k == 1 then
+                if isValid(f.ent) then
+                    local okb, bb = pcall(f.ent.obbCenterW, f.ent)
+                    ok, b = ok and okb, bb
+                else ok = false end
+            end
+            if ok and a and b then ribbon(a, b, e, CFG.fxWidth * 0.5) end
+        end
+    end
+    render.enableDepth(true)
+    render.overrideBlend(false)
+end
+
 O.pre = function()
     O.skip = true
     if not mats() or not O.shell or mesh.trianglesLeftRender() < O.shellTris * 2 + 6000 then return end
@@ -5131,6 +5340,7 @@ O.pre = function()
     keepQuads(render.getEyePos())                          -- this view's keepers, reused by O.post
     stencilOps(8, 1, 8, STENCIL.EQUAL, STENCIL.REPLACE)     -- keeper quads (not over the arcade): bit 8
     drawKeepers()
+    drawFx(render.getEyePos())                              -- v8.8: beam + tracer corridors (bit 16)
     stencilOps(0, 9, 0, STENCIL.EQUAL, STENCIL.KEEP)        -- the shell everywhere else
     drawShell()
     render.setStencilEnable(false)
@@ -5177,6 +5387,7 @@ O.seal = function()
     SV.x, SV.y, SV.z = 100, 100, 100
     M:setScale(SV)
     render.setMaterial(O.coreMat)
+    stencilOps(2, 18, 0, STENCIL.EQUAL, STENCIL.KEEP)       -- v8.8: bit 2 set and bit 16 (beam corridor) clear
     render.overrideBlend(true, BLEND.ZERO, BLEND.ONE, BLENDFUNC.ADD, BLEND.ZERO, BLEND.ONE, BLENDFUNC.ADD)
     -- 0.11, not 0: the first-person viewmodel draws in depth range 0..0.1 and must stay
     render.depthRange(0.11, 0.11)
@@ -5185,6 +5396,7 @@ O.seal = function()
     render.popMatrix()
     render.depthRange(0, 1)
     render.overrideBlend(false)
+    O.stencilVast()
 end
 
 hook.add("PreDrawOpaqueRenderables", "varc_pre", function(depth, skybox, skybox3d)
@@ -5231,11 +5443,30 @@ hook.add("think", "varc_orb_ready", function()
     if CFG.hideProps and now > O.keepT then
         O.keepT = now + 0.5
         local ok, plys = pcall(find.allPlayers)
-        local list = {}
+        local list, rad, np = {}, {}, 0
         if ok and plys then
             for _, p in ipairs(plys) do if p ~= ME and isValid(p) then list[#list + 1] = p end end
         end
-        O.keepers = list
+        -- v8.8: props inside the world (nearest first), each with its own radius
+        local b = CFG.bldProps > 0 and CATH_BLD.clBox()
+        if b then
+            local okf, ents = pcall(find.inBox, Vector(b.x0, b.y0, b.z0), Vector(b.x1, b.y1, b.z1), function(e)
+                return e:getClass() == "prop_physics" and e:getColor().a > 0
+            end)
+            if okf and ents then
+                local eye, sc = ME:getPos(), {}
+                for _, e in ipairs(ents) do sc[#sc + 1] = { e, e:getPos():getDistanceSqr(eye) } end
+                table.sort(sc, function(x, y) return x[2] < y[2] end)
+                for i = 1, mmin(#sc, mfloor(CFG.bldProps)) do
+                    local e = sc[i][1]
+                    rad[e] = mmax(16, e:obbSize():getLength() * 0.5)
+                    list[#list + 1] = e
+                    np = np + 1
+                end
+            end
+        end
+        O.keepers, O.keepRad = list, rad
+        CATH_BLD.keepN, CATH_BLD.keepProps = #list, np
     end
     if now > (O.zT or 0) then
         O.zT = now + 1
@@ -5408,11 +5639,27 @@ end)
 --     inside the world stops drawing the owner + the owner's weapon while the owner is in
 --     the world's box. Runs on a 0.5 s timer, HUD or not; restored when the chip is removed.
 -- ----------------------------------------------------------------------------
-HIDE = { on = false, wep = nil, box = nil, boxT = 0 }
+HIDE = { on = false, wep = nil, props = {} }
 do
     local H = HIDE
     local function set(e, v) if e and isValid(e) then pcall(e.setNoDraw, e, v) end end
+    -- v8.8: the owner's props inside the box are hidden too (Starfall: only the owner's things)
+    local function hideProps(want)
+        local keep = {}
+        local b = want and CATH_BLD.clBox()
+        if b then
+            local ok, ents = pcall(find.inBox, Vector(b.x0, b.y0, b.z0), Vector(b.x1, b.y1, b.z1), function(e)
+                return e:getClass() == "prop_physics" and e:getOwner() == OWNER and e:getColor().a > 0
+            end)
+            if ok and ents then for _, e in ipairs(ents) do keep[e] = true; set(e, true) end end
+        end
+        local n = 0
+        for e in pairs(H.props) do if not keep[e] then set(e, false) end end
+        for _ in pairs(keep) do n = n + 1 end
+        H.props, CATH_BLD.hidden = keep, n
+    end
     H.apply = function(want)
+        hideProps(want)
         if want then
             local okw, w = pcall(OWNER.getActiveWeapon, OWNER)
             w = okw and w or nil
@@ -5430,12 +5677,7 @@ do
             local want = false
             if CFG.hideOwner and isValid(OWNER) and isValid(CHIP) then
                 local now = curtime()
-                if not H.box or now > H.boxT then                    -- the world's box, re-traced every 10 s
-                    H.boxT = now + 10
-                    local ok, b = pcall(LAY.region)
-                    if ok and b then H.box = b end
-                end
-                local b = H.box
+                local b = CATH_BLD.clBox()                           -- the world's box, re-traced every 10 s
                 local okp, p = pcall(OWNER.getPos, OWNER)
                 if b and okp and p then
                     local inBox = p.x > b.x0 - 64 and p.x < b.x1 + 64 and p.y > b.y0 - 64 and p.y < b.y1 + 64
@@ -5762,9 +6004,11 @@ local TABS = {
         T("orbFloor", "Solid floor that follows the players (when floating)"),
         S("floorPlates", "Floor plates in the pool (9 per player)", 9, 60, 1, "%.0f", function() return CFG.orbFloor end),
         T("pierCollide", "Solid piers (props)"),
+        T("buildFx", "Show physgun / toolgun beams inside"),
+        S("bldProps", "Props kept visible inside (nearest first)", 0, 128, 1, "%.0f"),
         T("orbNoFog", "No map fog inside"),
         T("ownerHud", "Connect my HUD automatically"),
-        T("hideOwner", "Skybox mode: hide my player from players outside the world"),
+        T("hideOwner", "Skybox mode: hide my player + my props from players outside (visitors' props stay visible)"),
     } },
     { name = "Quality", items = {
         S("cpuTarget", "CPU target (average)", 200, 3000, 50, "%.0f us"),

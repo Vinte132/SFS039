@@ -1,0 +1,63 @@
+{
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    350,
+    250,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "duration": 8,
+ "cfg": {
+  "hideOwner": true
+ },
+ "track": {
+  "hid": "return (function() for _,e in ipairs(ents) do if e.class=='prop_physics' and e.color.a>0 then return e.visible and 0 or 1 end end return -1 end)()"
+ },
+ "track_every": 0.5,
+ "events": [
+  {
+   "t": 1,
+   "realm": "server",
+   "lua": "prop.create(Vector(500,300,0), Angle(0,0,0), 'models/props_junk/wood_crate001a.mdl', true)"
+  },
+  {
+   "t": 5,
+   "hud": true,
+   "player": 2
+  }
+ ],
+ "probes": {
+  "series": "table.concat(track.hid,',')"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "track.hid[5] == 1",
+   "track.hid[#track.hid] == 0"
+  ]
+ },
+ "note": "Same shape as chips/cathedral/scen_skybox.json. The track must read the GUEST client's view (player 2, not inside before t=5). If track runs on the server, read CATH_BLD.hidden through a client probe instead; keep the meaning: hidden while guest outside, shown once guest is inside. Sim entities have no owner, so the owner's crate is spawned by the chip (owner = chip owner) at t=1."
+}

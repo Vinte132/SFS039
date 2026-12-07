@@ -1,0 +1,85 @@
+{
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    350,
+    250,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "duration": 8,
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_c17/oildrum001.mdl",
+   "pos": [
+    600,
+    300,
+    0
+   ],
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 3,
+   "lua": "local p = find.allPlayers()[1]; local e = find.byClass('prop_physics')[1]; CATH_BLD.sendFx(1, p, e)",
+   "realm": "server"
+  },
+  {
+   "t": 3.5,
+   "lua": "CATH_BLD.n1 = #CATH_BLD.fx",
+   "realm": "client"
+  },
+  {
+   "t": 4,
+   "lua": "local p = find.allPlayers()[1]; local e = find.byClass('prop_physics')[1]; CATH_BLD.sendFx(2, p, e); CATH_BLD.sendFx(3, p, Vector(800,300,40))",
+   "realm": "server"
+  },
+  {
+   "t": 4.15,
+   "lua": "CATH_BLD.n2 = #CATH_BLD.fx",
+   "realm": "client"
+  },
+  {
+   "t": 5,
+   "lua": "CATH_BLD.n3 = #CATH_BLD.fx",
+   "realm": "client"
+  }
+ ],
+ "probes": {
+  "n1": "CG.CATH_BLD.n1",
+  "n2": "CG.CATH_BLD.n2",
+  "n3": "CG.CATH_BLD.n3"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.CATH_BLD.n1 == 1",
+   "CG.CATH_BLD.n2 == 1",
+   "CG.CATH_BLD.n3 == 0"
+  ]
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    425
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    350,
+    250,
+    425
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "duration": 10,
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    3300,
+    300,
+    430
+   ],
+   "owner": 2,
+   "frozen": true
+  }
+ ],
+ "probes": {
+  "props": "G.CATH_BLD and #G.CATH_BLD.props",
+  "cells": "return G.CATH_BLD and table.concat((function() local t={} for k in pairs(G.CATH_BLD.cells) do t[#t+1]=k end return t end)(),' ')"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "#G.CATH_BLD.props == 1",
+   "return (function() local n=0 for _ in pairs(G.CATH_BLD.cells) do n=n+1 end return n end)() >= 10"
+  ]
+ },
+ "note": "Place chip_pos/props so the world is floating (orbFloor plates exist) and the prop is >= 2 plates (1518 u) from every player. Assert: prop listed, and its cell plus neighbours are added after the players' 9 cells. Adjusted: chip_pos z=500 so the world floats (sim ground is z=0); an event at t=0.5 makes trace.line ignore the chip's own props, because sfsim ignores MASK.SOLID_BRUSHONLY and would count the plates as ground (world flips every poll). No map.",
+ "chip_pos": [
+  0,
+  0,
+  500
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "realm": "server",
+   "lua": "local old=trace.line; trace.line=function(s,e,f,...) local t={chip()} for _,p in ipairs(CATH_BLD.world) do t[#t+1]=p end return old(s,e,t,...) end"
+  }
+ ]
+}

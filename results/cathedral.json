@@ -1,0 +1,36 @@
+{
+ "chip": "chips/cathedral/cathedral.txt",
+ "version": "v8.8",
+ "build_scenarios": {
+  "props_visible": "pass",
+  "plates_props": "pass",
+  "protect": "pass",
+  "fx_beam": "pass",
+  "skybox_props": "pass"
+ },
+ "v87_backup_on_new_scenarios": "all 5 fail",
+ "existing_scen": "18 same as v8.7; night, night_nosharp, persist, slots fail on both (pre-existing)",
+ "cpu_scen_inside_owner_peak_pct": {
+  "v87": 7.8,
+  "v88": 7.6
+ },
+ "public_profile": {
+  "server_peak_pct_of_1200us": {
+   "v87": 24.6,
+   "v88": 17.3
+  },
+  "client_peak_pct": {
+   "v87": 44.6,
+   "v88": 31.9
+  }
+ },
+ "fuzz": {
+  "time_s": 60,
+  "runs": 1336,
+  "coverage_pct": 78.9,
+  "fails": 1,
+  "note": "1 cpu fail, flaky (host noise, not reproduced)"
+ },
+ "tunables": "buildFx=true bldProps=48 fxWidth=24 kept at spec defaults (no optimizer)",
+ "score": "5/5 build scenarios"
+}

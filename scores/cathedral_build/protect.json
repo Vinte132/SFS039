@@ -1,0 +1,62 @@
+{
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    350,
+    250,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "duration": 12,
+ "events": [
+  {
+   "t": 0.5,
+   "realm": "server",
+   "lua": "local old=trace.line; trace.line=function(s,e,f,...) local t={chip()} for _,p in ipairs(CATH_BLD.world) do t[#t+1]=p end return old(s,e,t,...) end"
+  },
+  {
+   "t": 7,
+   "lua": "CATH_BLD.world[1]:remove()",
+   "realm": "server"
+  }
+ ],
+ "probes": {
+  "repairs": "G.CATH_BLD.repairs",
+  "valid": "return (function() for _,p in ipairs(G.CATH_BLD.world) do if not p:isValid() then return false end end return #G.CATH_BLD.world end)()"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "G.CATH_BLD.repairs >= 1",
+   "return (function() for _,p in ipairs(G.CATH_BLD.world) do if not p:isValid() then return false end end return #G.CATH_BLD.world > 0 end)()"
+  ]
+ },
+ "note": "CATH_BLD.world = WORLD.props (server). World must be floating so plates exist. Also assert physgun disabled on them if sfsim exposes it (else report). Adjusted: chip_pos z=500 so the world floats (sim ground is z=0); an event at t=0.5 makes trace.line ignore the chip's own props, because sfsim ignores MASK.SOLID_BRUSHONLY and would count the plates as ground (world flips every poll). No map.",
+ "chip_pos": [
+  0,
+  0,
+  500
+ ]
+}

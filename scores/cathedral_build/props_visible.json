@@ -1,0 +1,74 @@
+{
+ "players": 2,
+ "cfg_table": "DEFAULTS",
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    300,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "Guest",
+   "pos": [
+    350,
+    250,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "duration": 8,
+ "entities": [
+  {
+   "class": "prop_physics",
+   "model": "models/props_c17/oildrum001.mdl",
+   "pos": [
+    700,
+    300,
+    0
+   ],
+   "owner": 2
+  },
+  {
+   "class": "prop_physics",
+   "model": "models/props_junk/wood_crate001a.mdl",
+   "pos": [
+    500,
+    600,
+    0
+   ],
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 2,
+   "hud": true,
+   "player": 2
+  }
+ ],
+ "probes": {
+  "keepN": "CG.CATH_BLD and CG.CATH_BLD.keepN",
+  "keepProps": "CG.CATH_BLD and CG.CATH_BLD.keepProps"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.ORB.mainInside == true",
+   "CG.CATH_BLD.keepProps == 2",
+   "CG.CATH_BLD.keepN == 3"
+  ]
+ }
+}

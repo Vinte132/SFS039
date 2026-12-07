@@ -37,6 +37,11 @@
    "lua": "local old=trace.line; trace.line=function(s,e,f,...) local t={chip()} for _,p in ipairs(CATH_BLD.world) do t[#t+1]=p end return old(s,e,t,...) end"
   },
   {
+   "t": 6,
+   "lua": "CATH_BLD.keep = CATH_BLD.world[2]",
+   "realm": "server"
+  },
+  {
    "t": 7,
    "lua": "CATH_BLD.world[1]:remove()",
    "realm": "server"
@@ -50,10 +55,11 @@
   "max_errors": 0,
   "asserts": [
    "G.CATH_BLD.repairs >= 1",
-   "return (function() for _,p in ipairs(G.CATH_BLD.world) do if not p:isValid() then return false end end return #G.CATH_BLD.world > 0 end)()"
+   "return (function() for _,p in ipairs(G.CATH_BLD.world) do if not p:isValid() then return false end end return #G.CATH_BLD.world > 0 end)()",
+   "return (function() for _,p in ipairs(G.CATH_BLD.world) do if p == G.CATH_BLD.keep then return true end end return false end)()"
   ]
  },
- "note": "CATH_BLD.world = WORLD.props (server). World must be floating so plates exist. Also assert physgun disabled on them if sfsim exposes it (else report). Adjusted: chip_pos z=500 so the world floats (sim ground is z=0); an event at t=0.5 makes trace.line ignore the chip's own props, because sfsim ignores MASK.SOLID_BRUSHONLY and would count the plates as ground (world flips every poll). No map.",
+ "note": "CATH_BLD.world = WORLD.props (server). World must be floating so plates exist. Also assert physgun disabled on them if sfsim exposes it (else report). Adjusted: chip_pos z=500 so the world floats (sim ground is z=0); an event at t=0.5 makes trace.line ignore the chip's own props, because sfsim ignores MASK.SOLID_BRUSHONLY and would count the plates as ground (world flips every poll). No map. v8.8.1: also asserts the untouched world[2] kept its entity (only the removed part is respawned).",
  "chip_pos": [
   0,
   0,

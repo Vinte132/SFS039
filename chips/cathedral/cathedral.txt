@@ -473,6 +473,16 @@ end
 
 -- v8.8 test + state table (both realms; a unique global name so sfsim probes find it)
 CATH_BLD = { world = {}, repairs = 0, props = {}, cells = {}, keepProps = 0, keepN = 0, fx = {}, hidden = 0 }
+-- v8.8.1 a find box round the given positions (3 plates = 4600 u each way), clipped to the world box b
+CATH_BLD.boxAround = function(posList, b)
+    local x0, y0, x1, y1
+    for _, p in ipairs(posList) do
+        x0, y0 = mmin(x0 or 1e9, p.x - 4600), mmin(y0 or 1e9, p.y - 4600)
+        x1, y1 = mmax(x1 or -1e9, p.x + 4600), mmax(y1 or -1e9, p.y + 4600)
+    end
+    if not x0 then return nil end
+    return Vector(mmax(x0, b.x0), mmax(y0, b.y0), b.z0), Vector(mmin(x1, b.x1), mmin(y1, b.y1), b.z1)
+end
 
 -- ============================================================================
 -- 2. SERVER: config relay, floor + pier collision, the door
@@ -513,7 +523,7 @@ if SERVER then
     end)
 
     -- ---- floor plates (when floating) + pier collision ----------------------
-    local WORLD = { props = {}, key = nil }
+    local WORLD = { props = {}, key = nil, meta = {} }
     local PLATE, PW = "models/hunter/plates/plate32x32.mdl", 1518
     local PILLAR = "models/hunter/blocks/cube1x8x1.mdl"       -- 47 x 380 x 47: a pier's core
     local function hide(p)
@@ -523,15 +533,21 @@ if SERVER then
     end
     local function clearWorld()
         for _, p in ipairs(WORLD.props) do if isValid(p) then pcall(p.remove, p) end end
-        WORLD.props, Q.world = {}, {}
+        WORLD.props, WORLD.meta, Q.world = {}, {}, {}
         CATH_BLD.world = WORLD.props
     end
+    -- spawn one part of the world (plate or pier); meta remembers how to respawn just this one
+    local function spawnPart(pos, ang, model, pl)
+        local ok, p = pcall(prop.create, pos, ang, model, true)
+        if not (ok and p) then error(tostring(p)) end
+        hide(p)
+        WORLD.props[#WORLD.props + 1] = p
+        WORLD.meta[p] = { pos = pos, ang = ang, model = model, pl = pl }
+        if pl then pl.e = p end
+        return p
+    end
     local function addProp(pos, ang, model)
-        Q.world[#Q.world + 1] = function()
-            local ok, p = pcall(prop.create, pos, ang, model, true)
-            if ok and p then hide(p); WORLD.props[#WORLD.props + 1] = p
-            else error(tostring(p)) end
-        end
+        Q.world[#Q.world + 1] = function() spawnPart(pos, ang, model) end
     end
     -- floor that follows the players: a pool of plates on a world grid anchored at the
     -- chip. Every 0.1 s each player inside the world gets the cell under them (first)
@@ -555,11 +571,9 @@ if SERVER then
         -- plates start stacked under the arrival spot (the chip), so it is solid at once
         for k = 1, floorKey() do
             Q.world[#Q.world + 1] = function()
-                local ok, p = pcall(prop.create, Vector(o.x, o.y, fz - 1.5), Angle(0, 0, 0), PLATE, true)
-                if not (ok and p) then error(tostring(p)) end
-                hide(p)
-                WORLD.props[#WORLD.props + 1] = p
-                FLOOR.pool[#FLOOR.pool + 1] = { e = p, key = "0:0" }
+                local pl = { key = "0:0" }
+                FLOOR.pool[#FLOOR.pool + 1] = pl
+                spawnPart(Vector(o.x, o.y, fz - 1.5), Angle(0, 0, 0), PLATE, pl)
             end
         end
         if CFG.pierCollide then
@@ -734,11 +748,29 @@ if SERVER then
     end)
 
     -- v8.8 self-repair: a removed plate, pier or door seat makes the next poll rebuild it
+    -- v8.8.1: only the missing parts are respawned (the others keep their entity); one round per 10 s
+    local repairT = -1e9
     local function repair()
-        for _, p in ipairs(WORLD.props) do
-            if not isValid(p) then WORLD.key = nil; CATH_BLD.repairs = CATH_BLD.repairs + 1; break end
+        local now = curtime()
+        if now - repairT < 10 then return end
+        local fixed = false
+        for i = #WORLD.props, 1, -1 do
+            local p = WORLD.props[i]
+            if not isValid(p) then
+                local m = WORLD.meta[p]
+                table.remove(WORLD.props, i)
+                WORLD.meta[p] = nil
+                if m then
+                    Q.world[#Q.world + 1] = function() spawnPart(m.pos, m.ang, m.model, m.pl) end
+                end
+                CATH_BLD.repairs = CATH_BLD.repairs + 1
+                fixed = true
+            end
         end
-        if CFG.doorSet and D.seat and not isValid(D.seat) then D.key = nil; CATH_BLD.repairs = CATH_BLD.repairs + 1 end
+        if CFG.doorSet and D.seat and not isValid(D.seat) then
+            D.key = nil; CATH_BLD.repairs = CATH_BLD.repairs + 1; fixed = true
+        end
+        if fixed then repairT = now end
     end
     timer.create("varc_poll", 2, 0, function() repair(); updateWorld(); updateDoor(); sendVisitors() end)
 
@@ -752,16 +784,20 @@ if SERVER then
         local own = {}
         for _, p in ipairs(WORLD.props) do own[p] = true end
         if D.seat then own[D.seat] = true end
-        local ok, ents = pcall(find.inBox, Vector(RG.x0, RG.y0, RG.z0), Vector(RG.x1, RG.y1, RG.z1), function(e)
-            return e:getClass() == "prop_physics" and not own[e]
-        end)
         local okp, plys = pcall(find.allPlayers)
-        if not (ok and ents and okp and plys) then return end
+        if not (okp and plys) then return end
         local pos = {}
         for _, p in ipairs(plys) do
             local okq, pp = pcall(p.getPos, p)
-            if okq and pp then pos[#pos + 1] = pp end
+            if okq and pp and pp.x > RG.x0 and pp.x < RG.x1 and pp.y > RG.y0 and pp.y < RG.y1
+                and pp.z > RG.z0 and pp.z < RG.z1 then pos[#pos + 1] = pp end
         end
+        local bmin, bmax = CATH_BLD.boxAround(pos, RG)           -- only round the players inside
+        if not bmin then CATH_BLD.props = {}; return end
+        local ok, ents = pcall(find.inBox, bmin, bmax, function(e)
+            return e:getClass() == "prop_physics" and not own[e]
+        end)
+        if not (ok and ents) then return end
         local scored = {}
         for _, e in ipairs(ents) do
             local okq, ep = pcall(e.getPos, e)
@@ -818,7 +854,7 @@ if SERVER then
     hook.add("KeyPress", "varc_fx3", function(ply, key)
         if key ~= IN_KEY.ATTACK and key ~= IN_KEY.ATTACK2 then return end
         local now, id = curtime(), ply:entIndex()
-        if now - (FX.last[id] or 0) < 0.1 then return end
+        if now - (FX.last[id] or 0) < 0.1 or not inWorld(ply) then return end
         local okw, w = pcall(ply.getActiveWeapon, ply)
         if not (okw and w and isValid(w)) then return end
         local okc, cls = pcall(w.getClass, w)
@@ -831,7 +867,13 @@ if SERVER then
     -- a held beam is refreshed once a second (the client drops it after 4 s of silence)
     timer.create("varc_fxhold", 1, 0, function()
         for ply, ent in pairs(FX.held) do
-            if isValid(ply) and isValid(ent) then CATH_BLD.sendFx(1, ply, ent) else FX.held[ply] = nil end
+            local okh, on = false, false
+            if isValid(ply) then okh, on = pcall(ply.isHUDActive, ply) end
+            if isValid(ply) and isValid(ent) and okh and on then CATH_BLD.sendFx(1, ply, ent)
+            else
+                FX.held[ply] = nil
+                if isValid(ply) and isValid(ent) then CATH_BLD.sendFx(2, ply, ent) end   -- left the world: others drop the beam
+            end
         end
     end)
     timer.simple(3, function()
@@ -5210,7 +5252,8 @@ net.receive("varc_fx", function()
             local list, t = CATH_BLD.fx, curtime()
             for i = #list, 1, -1 do
                 local f = list[i]
-                if t - f.t > (f.k == 1 and 4 or 0.3) or (f.k == 1 and not (isValid(f.ent) and isValid(f.ply))) then
+                if t - f.t > (f.k == 1 and 4 or 0.3) or not isValid(f.ply) or (f.k == 1 and not isValid(f.ent))
+                    or not render.isHUDActive() then               -- gone, or this client left the world
                     table.remove(list, i)
                 end
             end
@@ -5250,7 +5293,7 @@ local function keepQuads(e)
         if isValid(p) then
             -- a player + held weapon: radius 56 round the chest; a prop (v8.8): its own box centre and radius
             local RAD = O.keepRad[p]
-            local ok, pos = pcall(RAD and p.obbCenterW or p.getPos, p)
+            local ok, pos = pcall(p.getPos, p)
             if ok and pos then
                 local cx, cy, cz = pos.x, pos.y, pos.z + (RAD and 0 or 36)
                 RAD = RAD or 56
@@ -5450,16 +5493,22 @@ hook.add("think", "varc_orb_ready", function()
         -- v8.8: props inside the world (nearest first), each with its own radius
         local b = CFG.bldProps > 0 and CATH_BLD.clBox()
         if b then
-            local okf, ents = pcall(find.inBox, Vector(b.x0, b.y0, b.z0), Vector(b.x1, b.y1, b.z1), function(e)
-                return e:getClass() == "prop_physics" and e:getColor().a > 0
-            end)
+            local ps = { ME:getPos() }                              -- find only round me and the other players
+            for _, p in ipairs(list) do ps[#ps + 1] = p:getPos() end
+            local bmin, bmax = CATH_BLD.boxAround(ps, b)
+            local okf, ents = false, nil
+            if bmin then
+                okf, ents = pcall(find.inBox, bmin, bmax, function(e)
+                    return e:getClass() == "prop_physics" and e:getColor().a > 0
+                end)
+            end
             if okf and ents then
                 local eye, sc = ME:getPos(), {}
                 for _, e in ipairs(ents) do sc[#sc + 1] = { e, e:getPos():getDistanceSqr(eye) } end
                 table.sort(sc, function(x, y) return x[2] < y[2] end)
                 for i = 1, mmin(#sc, mfloor(CFG.bldProps)) do
                     local e = sc[i][1]
-                    rad[e] = mmax(16, e:obbSize():getLength() * 0.5)
+                    rad[e] = mmax(16, e:obbSize():getLength() * 0.5 + e:obbCenter():getLength())   -- centred on the origin, so + the centre offset
                     list[#list + 1] = e
                     np = np + 1
                 end
@@ -5647,8 +5696,12 @@ do
     local function hideProps(want)
         local keep = {}
         local b = want and CATH_BLD.clBox()
-        if b then
-            local ok, ents = pcall(find.inBox, Vector(b.x0, b.y0, b.z0), Vector(b.x1, b.y1, b.z1), function(e)
+        local okp, op = false, nil
+        if b then okp, op = pcall(OWNER.getPos, OWNER) end
+        local bmin, bmax
+        if okp and op then bmin, bmax = CATH_BLD.boxAround({ op }, b) end   -- round the owner only
+        if bmin then
+            local ok, ents = pcall(find.inBox, bmin, bmax, function(e)
                 return e:getClass() == "prop_physics" and e:getOwner() == OWNER and e:getColor().a > 0
             end)
             if ok and ents then for _, e in ipairs(ents) do keep[e] = true; set(e, true) end end

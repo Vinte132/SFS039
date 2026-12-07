@@ -1,6 +1,6 @@
 {
  "chip": "chips/cathedral/cathedral.txt",
- "version": "v8.8",
+ "version": "v8.8.1",
  "build_scenarios": {
   "props_visible": "pass",
   "plates_props": "pass",
@@ -32,5 +32,12 @@
   "note": "1 cpu fail, flaky (host noise, not reproduced)"
  },
  "tunables": "buildFx=true bldProps=48 fxWidth=24 kept at spec defaults (no optimizer)",
- "score": "5/5 build scenarios"
+ "score": "5/5 build scenarios",
+ "review_fixes": "per-part repair (10 s rate limit), find boxes round players, cached keeper radius, inWorld before toolgun trace, fx dropped on HUD leave/invalid ply",
+ "fuzz_v881": {
+  "time_s": 30,
+  "runs": 407,
+  "coverage_pct": 46.7,
+  "fails": "2, both scenario events (remove world[1] before it exists / twice), not chip bugs"
+ }
 }

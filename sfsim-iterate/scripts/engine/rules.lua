@@ -414,6 +414,136 @@ do
   function HT.getMaximumRequests() return reqLimit.max() end
 end
 
+-------------------------------------------------------------------------------- express (addon periapsises/starfall_express: libs_sh/express.lua)
+-- Large tables between the server and clients through the Express web service (CFC gm_express).
+-- Exact, from the addon's source: argument checks and error texts, the burst (2 at once, 1 per second),
+-- what may be sent (no functions, no cycles, depth <= 128), who receives, the receiver's arguments, proof.
+-- Approximate: the transfer. The web service is not simulated; a message arrives whole after
+-- "express_delay" seconds (scenario key, default 0.3) and its size is only estimated for the report.
+do
+  local burst = Burst("express", "express message", 1, 2)
+  local EX = lib("express")
+  local W2R = S.W2R
+  local VALUE = { Vector = true, Angle = true, Color = true, VMatrix = true }   -- SF types Express can encode (plus entities)
+  local MAX_DEPTH = 128
+  local checkTable
+  local function checkValue(v, status, depth, size)
+    local t = type(v)
+    if t == "table" then
+      if W2R[v] then size.n = size.n + 4 return true end
+      local mt = getmetatable(v)
+      if type(mt) == "string" then
+        if VALUE[mt] then size.n = size.n + 16 return true end
+        return nil, "unsupported type: userdata"
+      end
+      return checkTable(v, status, depth + 1, size)
+    elseif t == "string" then size.n = size.n + #v + 2
+    elseif t == "number" then size.n = size.n + 8
+    elseif t == "boolean" then size.n = size.n + 1
+    else return nil, "unsupported type: " .. t end
+    return true
+  end
+  function checkTable(tbl, status, depth, size)
+    if depth > MAX_DEPTH then return nil, "table is nested too deeply" end
+    if status[tbl] == 1 then return nil, "contains recursion" end
+    if status[tbl] == 2 then return true end
+    status[tbl] = 1
+    for k, v in pairs(tbl) do
+      local ok, err = checkValue(k, status, depth, size)
+      if not ok then return nil, err end
+      ok, err = checkValue(v, status, depth, size)
+      if not ok then return nil, err end
+    end
+    status[tbl] = 2
+    return true
+  end
+  -- what the receiving instance gets: its own copy, with entities as that instance sees them
+  local function copyFor(v, inst, seen)
+    if type(v) ~= "table" then return v end
+    local rec = W2R[v]
+    if rec then return (rec.valid and not (rec.localTo and rec.localTo ~= inst)) and S.wrap(rec, inst) or S.NULL_ENTITY() end
+    if type(getmetatable(v)) == "string" then return S.deepcopy(v) end
+    if seen[v] then return seen[v] end
+    local o = {}; seen[v] = o
+    for k, x in pairs(v) do o[copyFor(k, inst, seen)] = copyFor(x, inst, seen) end
+    return o
+  end
+  function EX.send(name, data, recipient, onProof)
+    local inst = S.cur
+    ck(name, "string", 1, "send")
+    if #name > 64 then error("Message name should be 64 characters or less.", 2) end
+    ck(data, "table", 2, "send")
+    if type(getmetatable(data)) == "string" then error("Data must be a table", 2) end
+    local set
+    if inst.isServer and recipient then
+      if getmetatable(recipient) == "Player" then set = { [W2R[recipient]] = true }
+      elseif type(getmetatable(recipient)) == "string" then error("Recipient must be a Player or a table of Players.", 2)
+      else
+        ck(recipient, "table", 3, "send")
+        set = {}
+        local n = 0
+        for i, p in ipairs(recipient) do
+          if getmetatable(p) ~= "Player" then error(fmt("Type mismatch (Expected Player, got %s) in function send", T.typeName(p)), 2) end
+          set[W2R[p]] = true; n = i
+        end
+        if n == 0 then error("Recipient table cannot be empty.", 2) end
+      end
+    end
+    if onProof then ck(onProof, "function", 4, "send") end
+    local size = { n = 0 }
+    local ok, err = checkTable(data, {}, 0, size)
+    if not ok then error("Could not encode data (" .. err .. ").", 2) end
+    burst.use(1)
+    local targets = {}
+    if inst.isServer then
+      for _, c in ipairs(R.clients) do if not set or set[c.ply] then targets[#targets + 1] = c end end
+    else
+      targets[1] = R.server
+    end
+    R.report.express = R.report.express or {}
+    local st = R.report.express[name]
+    if not st then st = { msgs = 0, bytes = 0 }; R.report.express[name] = st end
+    st.msgs = st.msgs + 1; st.bytes = st.bytes + size.n
+    S.unsim("express transfer (arrives whole after express_delay; the web service is not simulated)")
+    local where = S.chipWhere and S.chipWhere(2)
+    for _, to in ipairs(targets) do
+      local payload = copyFor(data, to, {})          -- the table is encoded when it is sent: later changes do not travel
+      later(R.cfg.express_delay or 0.3, function()
+        if to.dead or inst.left or (to.ply and to.ply.valid == false) then return end
+        if not to.initialized then
+          S.warn(fmt("express '%s' reached %s before its instance initialized; it is lost (in game too). Send after the server hook 'clientinitialized'", name, to.name), inst, where)
+        else
+          local fn = to.expressRecv and to.expressRecv[name]
+          if fn then
+            if to.isServer then S.call(to, "express:" .. name, fn, S.wrap(inst.ply, to), payload)
+            else S.call(to, "express:" .. name, fn, payload) end
+          else
+            R.expressUnhandled = R.expressUnhandled or {}
+            local k = to.name .. name
+            if not R.expressUnhandled[k] then
+              R.expressUnhandled[k] = true
+              S.warn(fmt("express '%s' arrived at %s but no express.receive('%s') is registered there (dropped without a message in game)", name, to.name, name), to)
+            end
+          end
+        end
+        -- proof comes from the game on the other end, whether or not the chip there handled the message
+        if onProof and not inst.dead then
+          if inst.isServer then S.call(inst, "express:proof", onProof, S.wrap(to.ply, inst)) else S.call(inst, "express:proof", onProof) end
+        end
+      end)
+    end
+  end
+  function EX.receive(name, fn)
+    ck(name, "string", 1, "receive")
+    if #name > 64 then error("Message name should be 64 characters or less.", 2) end
+    if fn then ck(fn, "function", 2, "receive") end
+    local inst = S.cur
+    inst.expressRecv = inst.expressRecv or {}
+    inst.expressRecv[name] = fn or nil
+  end
+  function EX.canSend() return burst.check() >= 1 end
+end
+
 -------------------------------------------------------------------------------- file (libs_cl/file.lua): data/sf_filedata per player
 -- scenario: "data_files": {"dir/name.json": "content"} preloads the owner's folder. Probes: files["dir/name.json"].
 do

@@ -1,0 +1,40 @@
+--@name sfsim express example
+--@shared
+-- The express library (addon starfall_express): large tables between server and clients, with the addon's
+-- rules. Every line prints what the game does. A chip that must also run on servers without the addon
+-- checks `if express then` first and falls back to net.
+local function M(e) return type(e) == "table" and e.message or e end
+local function E(...) return M(select(2, pcall(...))) end
+if SERVER then
+    express.receive("hello", function(ply, data) print("sv hello", ply == owner(), data.n, data.who == ply, data.pos.z) end)
+    hook.add("clientinitialized", "x", function(ply)
+        if ply ~= owner() then return end
+        local cells = {}
+        for i = 1, 5000 do cells[i] = i end
+        local shared = { 1, 2 }
+        express.send("world", { cells = cells, at = Vector(1, 2, 3), ent = chip(), deep = { a = { b = true } }, s1 = shared, s2 = shared },
+            ply, function(p) print("sv proof", p == owner()) end)
+        print("canSend after one", express.canSend())
+        express.send("nobody", { 1 }, { ply })                               -- no receiver on the client: dropped
+        print("canSend after two", express.canSend())
+        print("burst", E(function() express.send("world", { 1 }) end))                      -- 2 at once, then 1 per second
+        print("function", E(function() express.send("f", { f = print }) end))               -- rules are checked before the rate limit
+        local loop = {} loop.me = loop
+        print("cycle", E(function() express.send("c", loop) end))
+        print("name", E(function() express.send(string.rep("n", 65), {}) end))
+        print("vector", E(function() express.send("v", Vector(1, 2, 3)) end))
+        print("nobody to send to", E(function() express.send("e", {}, {}) end))
+        print("recipient", E(function() express.send("r", {}, chip()) end))
+    end)
+    timer.simple(3, function()
+        print("canSend later", express.canSend())
+        express.send("all", { msg = "hi" })                                  -- no recipient: everyone
+    end)
+else
+    local mine = player() == owner()
+    express.receive("world", function(data)
+        print("cl world", mine, #data.cells, data.at.y, data.ent == chip(), data.deep.a.b, data.s1 == data.s2)
+        express.send("hello", { n = 7, who = player(), pos = Vector(4, 5, 6) }, nil, function() print("cl proof") end)
+    end)
+    express.receive("all", function(data) print("cl all", mine, data.msg) end)
+end

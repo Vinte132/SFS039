@@ -13,7 +13,8 @@
   sfsim.py api NAME | Lib. | Type: | --hook NAME | --search WORDS
   sfsim.py lua                                                        (which Lua is used; builds LuaJIT if missing)
   sfsim.py selftest
-  sfsim.py build-api <StarfallEx>/lua/starfall                        (regenerate the API index from SF source)
+  sfsim.py build-api <StarfallEx>/lua/starfall [--addon <addon>/lua/starfall]   (regenerate the API index from SF source;
+                                                                       --addon adds a library addon the server runs)
   sfsim.py cpu-profile <name> <cpu_probe output.txt> [--quota us]      (measured CPU costs of a game environment)
   sfsim.py import-props <map.bsp> [dumpdir]                           (static props + brush entities of a map)
   sfsim.py import-dump [garrysmod/data/sfsim_dump]                    (real model sizes/mass/bones + asset lists from GMod)
@@ -670,7 +671,7 @@ def cmd_selftest(args):
     lua = find_lua()
     ex = os.path.join(HERE, "..", "assets", "examples")
     ok = True
-    for name, want in (("hud_net.txt", 0), ("rules.txt", 0), ("leave_trace.txt", 0), ("leave_net.txt", 0), ("npc_damage.txt", 0), ("prop_protect.txt", 0), ("npc_impact.txt", 0), ("broken.txt", 1)):
+    for name, want in (("hud_net.txt", 0), ("rules.txt", 0), ("express.txt", 0), ("leave_trace.txt", 0), ("leave_net.txt", 0), ("npc_damage.txt", 0), ("prop_protect.txt", 0), ("npc_impact.txt", 0), ("broken.txt", 1)):
         path = os.path.join(ex, name)
         if not os.path.exists(path):
             continue
@@ -721,7 +722,7 @@ def selftest_fuzz(lua, ex):
 
 def cmd_build_api(args):
     out = os.path.join(HERE, "engine")
-    subprocess.run([sys.executable, os.path.join(HERE, "tools", "gen_api.py"), args.sfdir, out], check=True)
+    subprocess.run([sys.executable, os.path.join(HERE, "tools", "gen_api.py"), args.sfdir, out] + (args.addon or []), check=True)
     return 0
 
 
@@ -1019,7 +1020,7 @@ def main():
     p.set_defaults(fn=cmd_api)
     sp.add_parser("lua").set_defaults(fn=cmd_lua)
     sp.add_parser("selftest").set_defaults(fn=cmd_selftest)
-    p = sp.add_parser("build-api"); p.add_argument("sfdir"); p.set_defaults(fn=cmd_build_api)
+    p = sp.add_parser("build-api"); p.add_argument("sfdir"); p.add_argument("--addon", action="append"); p.set_defaults(fn=cmd_build_api)
     p = sp.add_parser("cpu-profile"); p.add_argument("name"); p.add_argument("probe_output"); p.add_argument("--quota", type=int, help="server CPU quota in us")
     p.add_argument("--runs", type=int, default=3); p.add_argument("--probe"); p.set_defaults(fn=cmd_cpu_profile)
     p = sp.add_parser("import-props"); p.add_argument("bsp"); p.add_argument("dumpdir", nargs="?", default="~/gmodds/garrysmod/data/sfsim_dump"); p.set_defaults(fn=cmd_import_props)

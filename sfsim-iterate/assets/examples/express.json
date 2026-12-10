@@ -1,0 +1,9 @@
+{"duration": 5, "players": 2, "capture": false,
+ "expect": {"max_errors": 0, "max_warnings": 1,
+  "print_contains": ["cl world\ttrue\t5000\t2\ttrue\ttrue\ttrue", "sv proof\ttrue", "sv hello\ttrue\t7\ttrue\t6", "cl proof",
+                     "canSend after one\ttrue", "canSend after two\tfalse", "The express message burst limit has been exceeded.",
+                     "Could not encode data (unsupported type: function).", "Could not encode data (contains recursion).",
+                     "Message name should be 64 characters or less.", "Data must be a table",
+                     "Recipient table cannot be empty.", "Recipient must be a Player or a table of Players.",
+                     "canSend later\ttrue", "cl all\ttrue\thi", "cl all\tfalse\thi"],
+  "asserts": ["not printed('cl world\\tfalse')"]}}

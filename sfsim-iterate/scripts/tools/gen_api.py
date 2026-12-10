@@ -4,7 +4,9 @@
 A faithful port of StarfallEx's editor/docs.lua scanner (the code that builds SF Helper), plus
 SF.RegisterType inheritance, enum tables, hook realms and backward-compat aliases.
 
-usage: gen_api.py <StarfallEx>/lua/starfall <out_dir>
+usage: gen_api.py <StarfallEx>/lua/starfall <out_dir> [<addon>/lua/starfall ...]
+An addon folder is another addon's lua/starfall (libs_sh, libs_sv, libs_cl) whose libraries are added to the index,
+for servers that run Starfall library addons (for example starfall_express).
 writes: <out_dir>/sfapi.lua (compact, loaded by the engine), api_index.tsv (lookup + descriptions)
 """
 import json, os, re, subprocess, sys
@@ -119,18 +121,21 @@ def short_realm(r):
 
 
 def main():
-    root, outdir = sys.argv[1], sys.argv[2]
+    root, outdir, addons = sys.argv[1], sys.argv[2], sys.argv[3:]
     os.makedirs(outdir, exist_ok=True)
     items = []
     files = []
-    for d in ("libs_sh", "libs_sv", "libs_cl"):
-        for f in sorted(os.listdir(os.path.join(root, d))):
-            if f.endswith(".lua"):
-                files.append(os.path.join(root, d, f))
+    for base in [root] + addons:
+        for d in ("libs_sh", "libs_sv", "libs_cl"):
+            if not os.path.isdir(os.path.join(base, d)):
+                continue
+            for f in sorted(os.listdir(os.path.join(base, d))):
+                if f.endswith(".lua"):
+                    files.append((base, os.path.join(base, d, f)))
     inherits = {}
-    for f in files:
+    for base, f in files:
         src = open(f, encoding="utf-8", errors="replace").read()
-        rel = os.path.relpath(f, root)
+        rel = os.path.relpath(f, base)
         scan(src, realm_of(f), rel, items)
         for m in re.finditer(r'RegisterType\(\s*"(\w+)"\s*,[^,]*,[^,]*,[^,)]*(?:,\s*"(\w+)")?', src):
             if m.group(2):
@@ -198,7 +203,15 @@ def main():
     except Exception:
         pass
     nf = sum(len(l["methods"]) for l in libs.values()) + sum(len(t["methods"]) for t in types.values())
+    def addon_id(a):
+        top = os.path.abspath(os.path.join(a, "..", ".."))
+        try:
+            return os.path.basename(top) + " " + subprocess.check_output(["git", "-C", top, "log", "-1", "--format=%h %cs"], text=True).strip()
+        except Exception:
+            return os.path.basename(top)
     meta = {"commit": commit, "functions": nf, "libraries": len(libs), "types": len(types), "hooks": len(hooks), "enums": len(enums)}
+    if addons:
+        meta["addons"] = [addon_id(a) for a in addons]
     json.dump(meta, open(os.path.join(outdir, "sfapi_meta.json"), "w"), indent=1)
     print(json.dumps(meta))
 

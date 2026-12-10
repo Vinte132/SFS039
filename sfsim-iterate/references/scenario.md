@@ -34,7 +34,8 @@ A scenario is one JSON file passed with `-s`. Every key is optional. CLI flags (
   "data_files": {"mychip/save.json": "{\"n\":1}"},   // files already in the owner's data/sf_filedata folder (a table value is JSON-encoded)
   "http": {"api.example.com/list": {"body": "[1,2]", "code": 200}, "example.com/down": {"fail": "timeout"}},  // scripted http responses; the longest key found in the url wins; a string value is the body. No match: the fail callback runs with "unsuccessful"
   "http_delay": 0.2,                   // seconds before an http callback runs
-  "bursts": {"emitSound": [180, 200]}, // [regen per second, max] if the server changed a burst: sounds, emitSound, effects, manipulateBone, mesh_triangles, file_temp_write
+  "express_delay": 0.3,                // seconds before an express message (addon starfall_express) arrives
+  "bursts": {"emitSound": [180, 200]}, // [regen per second, max] if the server changed a burst: sounds, emitSound, effects, manipulateBone, mesh_triangles, file_temp_write, express ([1, 2])
   "limits": {"sounds": 20, "mesh": 1000, "mesh_triangles": 1000000, "http_requests": 3, "holo_clips": 8, "sounds_unique": 200},
   "events": [ ... ],          // see below
   "capture": {"times": [1, 3], "all_clients": false},  // frames to capture (default: end of run). false = none

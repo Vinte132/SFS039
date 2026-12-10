@@ -1,8 +1,11 @@
 {
- "commit": "a631274 2026-11-14",
- "functions": 2039,
- "libraries": 45,
+ "commit": "a6312744 2026-11-14",
+ "functions": 2042,
+ "libraries": 46,
  "types": 33,
  "hooks": 131,
- "enums": 37
+ "enums": 37,
+ "addons": [
+  "starfall_express 536c508 2026-12-09"
+ ]
 }

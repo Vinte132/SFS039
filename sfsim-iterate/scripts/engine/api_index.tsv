@@ -238,6 +238,9 @@ effect	function	beamRingPoint	shared	Vector pos, number lifetime, number startRa
 effect	function	canCreate	shared		boolean	libs_sh/effect.lua:191	Returns whether another effect can be created within the burst quota
 effect	function	create	shared	string name, table data, boolean? nofilter		libs_sh/effect.lua:114	Creates an effect data structure
 effect	function	effectsLeft	shared		number	libs_sh/effect.lua:185	Returns the number of effects that can still be created within the burst quota
+express	function	canSend	shared		boolean	libs_sh/express.lua:256	Checks if an express message can be sent.
+express	function	receive	shared	string name, function func		libs_sh/express.lua:239	Attaches a callback function to a given express message name.
+express	function	send	shared	string name, table data, Player|table|nil recipient, function|nil onProof		libs_sh/express.lua:167	Sends a table of data through the express service.
 file	function	append	client	string path, string data		libs_cl/file.lua:358	Appends a string to the end of a file
 file	function	asyncRead	client	string path, function callback	number	libs_cl/file.lua:246	Reads a file asynchronously. Can only read 'sf_file_asyncmax' files at a time
 file	function	asyncReadInGame	client	string path, function callback	number	libs_cl/file.lua:263	Reads a file asynchronously from path relative to base GMod directory

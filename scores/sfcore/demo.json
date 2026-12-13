@@ -1,0 +1,5 @@
+{"cpu_profile":"public","world":{"map":"gm_graveltown","map_offset":0},"chip_pos":[-2617,-13294,-263.7],"duration":12,"players":2,
+ "cfg":{"cleanOnRemove":false},
+ "probes":{"built":"G.DEMOX.built","writes":"G.DEMOX.writes","rx":"CG.DEMOX.rx","pool":"G.DEMOX.pooled","rig":"G.DEMOX.rigged","ping":"G.DEMOX.ping","err":"G.DEMOX.errmsg","jobs":"G.K.job.count()","pend":"G.K.ent.pending()","holos":"#holos"},
+ "track":{"cpu":"cpu"},
+ "expect":{"max_errors":0,"max_cpu_pct":50,"holograms":120}}

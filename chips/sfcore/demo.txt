@@ -1,0 +1,84 @@
+--@name sfcore_demo
+--@shared
+--@include sfcore.txt
+require("sfcore.txt")
+-- Self-test: 120 holos through K.job + K.ent, animated with K.set, 16 values synced with K.net, one K.bake widget.
+local CFG = {
+    count = 120, moving = 12, anim = 20,
+    cleanOnRemove = true, jobFrac = 0.15, spawnPerTick = 1,   -- same names as K.cfg: copied below
+}
+for k in pairs(K.cfg) do if CFG[k] ~= nil then K.cfg[k] = CFG[k] end end
+DEMOX = { built = 0, moved = 0, writes = 0, rx = 0 }
+
+K.net.def("dm", {
+    { "a", "i", 16, 0.25 }, { "b", "i", 16, 0.25 }, { "c", "i", 16, 0.25 }, { "d", "i", 16, 0.25 },
+    { "e", "i", 16, 0.25 }, { "f", "i", 16, 0.25 }, { "g", "i", 16, 0.25 }, { "h", "i", 16, 0.25 },
+    { "i", "i", 16, 0.25 }, { "j", "i", 16, 0.25 }, { "k", "i", 16, 0.25 }, { "l", "i", 16, 0.25 },
+    { "m", "u", 7 }, { "n", "u", 7 }, { "o", "u", 7 }, { "p", "b" },
+})
+
+if SERVER then
+    local base = chip():getPos()
+    local hs = {}
+    -- build job: queues spawns and yields when over budget
+    K.job.add("build", function()
+        for i = 1, CFG.count do
+            local a = i / CFG.count * 6.2832
+            K.ent.holo("demo", base + Vector(math.cos(a) * 80, math.sin(a) * 80, 40 + (i % 5) * 6), Angle(0, 0, 0),
+                "models/holograms/cube.mdl", Vector(0.3, 0.3, 0.3), function(h) hs[#hs + 1] = h DEMOX.built = #hs end)
+            K.job.step()
+        end
+    end)
+    -- animation at 20 Hz: only the first N holos move, the rest are written once
+    K.job.every("anim", CFG.anim, function()
+        local t = timer.curtime()
+        for i, h in ipairs(hs) do
+            if isValid(h) then
+                local a = i / CFG.count * 6.2832 + (i <= CFG.moving and t or 0)
+                local w = K.set.pos(h, base.x + math.cos(a) * 80, base.y + math.sin(a) * 80, base.z + 40 + (i % 5) * 6)
+                K.set.ang(h, 0, math.deg(a), 0)
+                K.set.col(h, 255, 128 + (i % 100), 0, 255)
+                if w then DEMOX.writes = DEMOX.writes + 1 end
+            end
+        end
+        DEMOX.moved = DEMOX.moved + 1
+    end)
+    -- net: 16 values at 10 Hz
+    K.job.every("vals", 10, function()
+        local t = timer.curtime()
+        for i, k in ipairs({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l" }) do
+            K.net.set("dm", k, i <= 2 and math.sin(t + i) * 100 or i * 1.5)
+        end
+        K.net.set("dm", "m", math.floor(t) % 100)
+        K.net.set("dm", "n", 5)
+        K.net.set("dm", "o", 9)
+        K.net.set("dm", "p", math.floor(t) % 2 == 0)
+    end)
+    -- pool: recycle one holo once the build is done
+    timer.create("dm_pool", 4, 1, function()
+        local l = K.ent.list("demo")
+        K.ent.put(l[#l])
+        DEMOX.pooled = K.ent.get("demo") ~= nil
+    end)
+    -- rig: parent 10 holos to the last one
+    timer.create("dm_rig", 3, 1, function()
+        local l = K.ent.list("demo")
+        local kids = {}
+        for i = 1, 10 do kids[i] = l[i] end
+        K.set.rig(l[#l], kids)
+        DEMOX.rigged = #kids
+    end)
+    K.net.recv("dm_ping", function(_, ply) DEMOX.ping = (DEMOX.ping or 0) + 1 end)
+    -- error helper exercise
+    DEMOX.errmsg = select(2, K.err.try(function() hologram.create(nil) end))
+else
+    local W = K.bake.rt("dm", 256, 64, function(x, y, w, h)
+        render.setRGBA(20, 30, 60, 255)
+        render.drawRectFast(x, y, w, h)
+        render.setRGBA(255, 255, 255, 255)
+        render.drawSimpleText(x + 4, y + 4, "a=" .. tostring(K.net.vals("dm").a))
+    end)
+    K.net.on("dm", function(v) DEMOX.rx = DEMOX.rx + 1 W.dirty = true end)
+    timer.create("dm_ping", 2, 1, function() net.start("dm_ping") net.send() end)
+    hook.add("drawhud", "dm_hud", function() K.bake.blit(W, 20, 20) end)
+end

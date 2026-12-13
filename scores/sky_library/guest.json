@@ -1,0 +1,25 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "cfg": {
+  "cleanup": false
+ },
+ "players": 2,
+ "duration": 40,
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "CL.SKYLIB.ready == true"
+  ],
+  "clients": "all"
+ }
+}

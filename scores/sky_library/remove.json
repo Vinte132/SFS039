@@ -1,0 +1,23 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "cfg": {
+  "cleanup": true
+ },
+ "players": 1,
+ "duration": 40,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "return (function() local n=0 for _,e in ipairs(ents) do if e.model and string.find(e.model,'hunter/plates',1,true) then n=n+1 end end return n==0 end)()"
+  ]
+ }
+}

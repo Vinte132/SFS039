@@ -1,0 +1,37 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "cfg": {
+  "cleanup": false
+ },
+ "players": 1,
+ "duration": 40,
+ "probes": {
+  "props": "#L.SKYLIB.props",
+  "want": "L.SKYLIB.want",
+  "tris": "CL.SKYLIB.tris",
+  "meshes": "CL.SKYLIB.meshes"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "L.SKYLIB.done == true",
+   "#L.SKYLIB.props == L.SKYLIB.want",
+   "#L.SKYLIB.props >= 10 and #L.SKYLIB.props <= 60",
+   "return (function() for _,p in ipairs(L.SKYLIB.props) do if not p:isValid() or not p:isFrozen() then return false end end return true end)()",
+   "CL.SKYLIB.ready == true",
+   "CL.SKYLIB.tris >= 20000 and CL.SKYLIB.tris <= 90000",
+   "CL.SKYLIB.meshes >= 5"
+  ]
+ }
+}

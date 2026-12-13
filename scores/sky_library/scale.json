@@ -1,0 +1,31 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "cfg": {
+  "cleanup": false
+ },
+ "players": 1,
+ "duration": 40,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "math.abs(L.SKYLIB.dims.U - 47.45) < 0.01",
+   "math.abs(L.SKYLIB.dims.W - 48*47.45) < 1",
+   "math.abs(L.SKYLIB.dims.D - 32*47.45) < 1",
+   "L.SKYLIB.dims.storey == 200",
+   "L.SKYLIB.dims.zL1 == 0 and L.SKYLIB.dims.zL2 == 290 and L.SKYLIB.dims.zRoof == 850",
+   "L.SKYLIB.dims.rampSlopeDeg <= 30",
+   "dist(L.SKYLIB.origin, chip.pos + Vector(0,0,900)) < 1",
+   "return (function() local o=L.SKYLIB.origin local U=47.45 for _,p in ipairs(L.SKYLIB.props) do local q=p:getPos()-o if q.x < -27*U or q.x > 25*U or q.y < -17*U or q.y > 23*U or q.z < -10 or q.z > 905 then return false end end return true end)()",
+   "return (function() local o=L.SKYLIB.origin local n={[0]=0,[290]=0,[850]=0} for _,p in ipairs(L.SKYLIB.props) do local a=p:getAngles() if math.abs(a.p)<1 and math.abs(a.r)<1 then local z=p:getPos().z-o.z+1.75 for k in pairs(n) do if math.abs(z-k)<0.6 then n[k]=n[k]+1 end end end end return n[0]>=2 and n[290]>=3 and n[850]>=3 end)()"
+  ]
+ }
+}

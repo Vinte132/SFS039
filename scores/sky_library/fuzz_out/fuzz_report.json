@@ -1,0 +1,58 @@
+{
+ "chip": "/home/user/SFS039/chips/sky_library/sky_library.txt",
+ "seeds": [
+  "/home/user/SFS039/scores/sky_library/spawn.json",
+  "/home/user/SFS039/scores/sky_library/guest.json",
+  "/home/user/SFS039/scores/sky_library/remove.json"
+ ],
+ "fuzz_seed": 282732976,
+ "mode": "guided",
+ "workers": 4,
+ "seconds": 66.8,
+ "runs": 1264,
+ "minimize_runs": 0,
+ "runs_per_s": 18.9,
+ "corpus": 3,
+ "coverage": {
+  "total_lines": 842,
+  "covered": 833,
+  "seed_only_pct": 98.93,
+  "final_pct": 98.93,
+  "per_seed_pct": {
+   "/home/user/SFS039/scores/sky_library/spawn.json": 98.69,
+   "/home/user/SFS039/scores/sky_library/guest.json": 98.69,
+   "/home/user/SFS039/scores/sky_library/remove.json": 98.93
+  },
+  "uncovered_top": [
+   {
+    "file": "sky_library.txt",
+    "from": 150,
+    "to": 152,
+    "lines": 3
+   },
+   {
+    "file": "sky_library.txt",
+    "from": 1145,
+    "to": 1147,
+    "lines": 3
+   },
+   {
+    "file": "sky_library.txt",
+    "from": 1164,
+    "to": 1165,
+    "lines": 2
+   },
+   {
+    "file": "sky_library.txt",
+    "from": 959,
+    "to": 959,
+    "lines": 1
+   }
+  ]
+ },
+ "fails": [],
+ "info": {
+  "new_warnings": [],
+  "sim_failures": 0
+ }
+}

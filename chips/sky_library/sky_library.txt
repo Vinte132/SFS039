@@ -1,0 +1,1175 @@
+--@name Sky Library
+--@author Claude
+--@shared
+
+-- Sky Library: a walk-in floating library built from the reference paintings.
+-- Clients draw static meshes on clientside holograms; the server spawns frozen invisible plates to walk on.
+
+local CFG = {
+    offset = Vector(0, 0, 900),   -- structure origin relative to the chip
+    walls = true,                 -- collision walls along the glass lines of level 1 and 2
+    cleanup = true,               -- remove the props when the chip is removed
+    exterior = 1,                 -- exterior brightness 0.5..2
+    tree = true,                  -- the tree in the courtyard
+    interior = true,              -- stacks, tables, columns, light panels
+    rib = 1,                      -- exterior rib pitch in U (0 = no ribs)
+}
+
+local SKYLIB = {}
+local U = 47.45
+local PHI_RAMP = 145   -- rise of one stair flight
+
+SKYLIB.dims = { U = U, W = 48 * U, D = 32 * U, storey = 200, zL1 = 0, zL2 = 290, zRoof = 850,
+    rampSlopeDeg = math.deg(math.atan2(PHI_RAMP, 6 * U)) }
+
+-- Shapes of the storeys in U: {xmin, xmax, notch x0, notch x1}. L2 is shifted -2U and its notch is widened to the tree notch.
+local LV = { L0 = { -24, 24, -16, 0 }, L2 = { -26, 22, -18, 0 } }
+
+-- L outline (counter-clockwise), inset d, in U. Edge i runs from P[i] to P[i+1]:
+-- 1 wing front, 2 notch left, 3 notch back, 4 notch right, 5 front right, 6 right, 7 rear, 8 left.
+local function lpoly(lv, d)
+    local x0, x1, n0, n1 = lv[1], lv[2], lv[3], lv[4]
+    return { { x0 + d, -16 + d }, { n0 - d, -16 + d }, { n0 - d, d }, { n1 + d, d },
+             { n1 + d, -16 + d }, { x1 - d, -16 + d }, { x1 - d, 16 - d }, { x0 + d, 16 - d } }
+end
+-- Three rectangles {x0,y0,x1,y1} that tile the inset L: rear, wing, front right.
+local function lrects(lv, d)
+    local x0, x1, n0, n1 = lv[1], lv[2], lv[3], lv[4]
+    return { { x0 + d, d, x1 - d, 16 - d }, { x0 + d, -16 + d, n0 - d, d }, { n1 + d, -16 + d, x1 - d, d } }
+end
+
+-- Rear stair tower: landings {x start (U, 1U wide), z}; flights go between landings.
+local PADS = { { 0, 0 }, { 7, 145 }, { 0, 290 }, { 7, 435 }, { 0, 580 }, { 7, 725 }, { 0, 850 } }
+-- Doors (gaps along an edge of the inset glass polygon, in U): level 1 two doors to the terrace + tower door; level 2 tower door.
+local DOORS = { L0 = { [3] = { { -14, -12 }, { -4, -2 } }, [7] = { { 0, 2 } } }, L2 = { [7] = { { 0, 2 } } } }
+
+if SERVER then
+    -------------------------------------------------------------------------
+    -- SERVER: origin, collision props
+    -------------------------------------------------------------------------
+    SKYLIB.origin = chip():getPos() + CFG.offset
+    SKYLIB.props = {}
+    SKYLIB.want = 0
+    SKYLIB.done = false
+
+    local plan = {}
+    local function mdl(a, b) return string.format("models/hunter/plates/plate%dx%d.mdl", a, b) end
+
+    -- flat plate, rectangle (U) with its top surface at z (u)
+    local function tile(x0, y0, x1, y1, z)
+        local w, h = x1 - x0, y1 - y0
+        local a, b = math.min(w, h), math.max(w, h)
+        plan[#plan + 1] = { model = mdl(a, b), N = a, M = b,
+            pos = Vector((x0 + x1) / 2 * U, (y0 + y1) / 2 * U, z - 1.75),
+            long = (w >= h) and Vector(1, 0, 0) or Vector(0, 1, 0), n = Vector(0, 0, 1) }
+    end
+
+    -- vertical wall pieces (4U high) standing on floor z along a line, split into stock plate lengths
+    local SIZES = { 32, 24, 16, 8, 6, 5, 4, 3, 2, 1 }
+    local function wallLine(axis, fixed, a0, a1, z)
+        local a = a0
+        while a < a1 - 0.001 do
+            local len = 0
+            for _, s in ipairs(SIZES) do if s <= a1 - a + 0.001 then len = s break end end
+            if len == 0 then break end
+            local mid = a + len / 2
+            local dir = axis == "x" and Vector(1, 0, 0) or Vector(0, 1, 0)
+            local nrm = axis == "x" and Vector(0, 1, 0) or Vector(1, 0, 0)
+            local pos = axis == "x" and Vector(mid * U, fixed * U, z + 2 * U) or Vector(fixed * U, mid * U, z + 2 * U)
+            local lo, hi = math.min(len, 4), math.max(len, 4)
+            plan[#plan + 1] = { model = mdl(lo, hi), N = lo, M = hi, pos = pos,
+                long = (len >= 4) and dir or Vector(0, 0, 1), n = nrm }
+            a = a + len
+        end
+    end
+    local function glassWalls(key, z)
+        local P = lpoly(LV[key], 1)
+        for i = 1, 8 do
+            local A, B = P[i], P[i % 8 + 1]
+            local axis = (A[2] == B[2]) and "x" or "y"
+            local fixed = (axis == "x") and A[2] or A[1]
+            local c0, c1 = (axis == "x") and A[1] or A[2], (axis == "x") and B[1] or B[2]
+            if c0 > c1 then c0, c1 = c1, c0 end
+            local cuts = { c0 }
+            for _, g in ipairs((DOORS[key] or {})[i] or {}) do
+                if g[1] > c0 and g[2] < c1 then cuts[#cuts + 1] = g[1] cuts[#cuts + 1] = g[2] end
+            end
+            cuts[#cuts + 1] = c1
+            for k = 1, #cuts, 2 do if cuts[k + 1] > cuts[k] then wallLine(axis, fixed, cuts[k], cuts[k + 1], z) end end
+        end
+    end
+
+    -- floors: z=0 whole footprint (also under the courtyard), level 2, roof
+    tile(-24, -16, 8, 16, 0)
+    tile(8, -16, 24, 0, 0)
+    tile(8, 0, 24, 16, 0)
+    tile(-26, 0, -2, 16, 290) tile(-2, 0, 22, 16, 290) tile(-26, -16, -18, 0, 290)
+    tile(0, -16, 16, 0, 290) tile(14, -16, 22, 0, 290)
+    tile(-24, 0, 0, 16, 850) tile(0, 0, 24, 16, 850) tile(-24, -16, -16, 0, 850) tile(0, -16, 24, 0, 850)
+
+    -- tower: landings and ramps
+    for _, p in ipairs(PADS) do tile(p[1], 16, p[1] + 1, 20, p[2]) end
+    for k = 1, 6 do
+        local z0, z1 = PADS[k][2], PADS[k + 1][2]
+        local rise, run = z1 - z0, 6 * U
+        local len = math.sqrt(run * run + rise * rise)
+        local c, s = run / len, rise / len
+        local sgn = (k % 2 == 1) and 1 or -1
+        local lane = (k % 2 == 1) and 17 or 19
+        local d, nrm = Vector(sgn * c, 0, s), Vector(-sgn * s, 0, c)
+        local mid = Vector(4 * U, lane * U, (z0 + z1) / 2) - nrm * 1.75
+        plan[#plan + 1] = { model = mdl(2, 7), N = 2, M = 7, pos = mid, long = d, n = nrm }
+    end
+
+    if CFG.walls then glassWalls("L0", 0) glassWalls("L2", 290) end
+    SKYLIB.want = #plan
+
+    -- orientation: long axis of the plate and its thin axis -> angle (plateNxM: N assumed along X, M along Y; probed after spawn)
+    local function orient(l, n, swapped)
+        if swapped then return l:getAngleEx(n) end
+        return l:cross(n):getAngleEx(n)
+    end
+
+    local function hide(p)
+        pcall(p.setColor, p, Color(255, 255, 255, 0))
+        pcall(p.setRenderMode, p, RENDERMODE.TRANSALPHA or 4)
+    end
+
+    local qi = 1
+    timer.create("skylib_spawn", 0.2, 0, function()
+        if qi > #plan then
+            SKYLIB.done = true
+            timer.remove("skylib_spawn")
+            return
+        end
+        local ok0, can = pcall(prop.canSpawn)
+        if ok0 and not can then return end
+        local e = plan[qi]
+        local ok, p = pcall(prop.create, SKYLIB.origin + e.pos, orient(e.long, e.n, false), e.model, true)
+        if not ok or not p then
+            print("[sky library] prop failed: " .. tostring(type(p) == "table" and p.message or p))
+            qi = qi + 1
+            return
+        end
+        if e.N ~= e.M then
+            local sz = p:obbSize()
+            if math.abs(sz.x - e.M * U) < math.abs(sz.x - e.N * U) then p:setAngles(orient(e.long, e.n, true)) end
+        end
+        hide(p)
+        SKYLIB.props[#SKYLIB.props + 1] = p
+        qi = qi + 1
+    end)
+
+    hook.add("clientinitialized", "skylib_origin", function(ply)
+        net.start("skylib_origin")
+        net.writeVector(SKYLIB.origin)
+        net.send(ply)
+    end)
+
+    hook.add("removed", "skylib_removed", function()
+        if not CFG.cleanup then return end
+        for _, p in ipairs(SKYLIB.props) do if isValid(p) then p:remove() end end
+        SKYLIB.props = {}
+    end)
+else
+    -------------------------------------------------------------------------
+    -- CLIENT: build meshes on clientside holograms
+    -------------------------------------------------------------------------
+    local sin, cos, sqrt, abs, floor, max, min, pi = math.sin, math.cos, math.sqrt, math.abs, math.floor, math.max, math.min, math.pi
+    local H = {}                       -- geometry helpers
+    local MATS = { "grille", "frame", "books", "deck", "bark", "leaf", "glow" }
+    local ALPHA = { frame = true, leaf = true }
+    local G = {}
+    local VALPHA = { frame = 70 }      -- vertex alpha per group (frame = see-through glass look)
+    for _, n in ipairs(MATS) do G[n] = { a = {}, nv = 0, ix = {}, nt = 0, vo = {}, al = VALPHA[n] or 255 } end
+    SKYLIB.ready = false
+    SKYLIB.tris = 0
+    SKYLIB.meshes = 0
+    SKYLIB.denied = false
+    SKYLIB.names = {}
+
+    local BUDGET = 0.0004             -- seconds of CPU per frame for the build
+    local function tick()
+        if cpuUsed() > BUDGET or cpuAverage() > cpuMax() * 0.4 then coroutine.yield() end
+    end
+
+    local function mkrng(seed)
+        local s = seed
+        return function(a, b)
+            s = (s * 16807) % 2147483647
+            local r = (s - 1) / 2147483646
+            if a then return a + r * ((b or 0) - a) end
+            return r
+        end
+    end
+
+    -- one vertex into group g, returns its index
+    function H.vert(g, x, y, z, u, v, r, gg, b)
+        local a, n = g.a, g.nv
+        local o = n * 8
+        a[o + 1], a[o + 2], a[o + 3], a[o + 4], a[o + 5], a[o + 6], a[o + 7], a[o + 8] = x, y, z, u, v, r, gg, b
+        g.nv = n + 1
+        return n + 1
+    end
+    local triN = 0
+    function H.tri(g, i, j, k)
+        local ix, t = g.ix, g.nt * 3
+        ix[t + 1], ix[t + 2], ix[t + 3] = i, j, k
+        g.nt = g.nt + 1
+        triN = triN + 1
+        if triN % 64 == 0 then tick() end   -- keep every frame of the build short
+    end
+    -- quad from corner P with edges u, v; n is the outward normal; winding is made clockwise seen from outside
+    function H.face(g, x, y, z, ux, uy, uz, vx, vy, vz, nx, ny, nz, su, sv, u0, v0, r0, g0, b0, r1, g1, b1)
+        local i1 = H.vert(g, x, y, z, u0, v0, r0, g0, b0)
+        local i2 = H.vert(g, x + ux, y + uy, z + uz, u0 + su, v0, r0, g0, b0)
+        local i3 = H.vert(g, x + ux + vx, y + uy + vy, z + uz + vz, u0 + su, v0 + sv, r1, g1, b1)
+        local i4 = H.vert(g, x + vx, y + vy, z + vz, u0, v0 + sv, r1, g1, b1)
+        local d = (uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz
+        if d > 0 then H.tri(g, i1, i3, i2) H.tri(g, i1, i4, i3) else H.tri(g, i1, i2, i3) H.tri(g, i1, i3, i4) end
+    end
+    local FK = { top = 1.12, ny = 0.95, px = 0.85, nx = 0.78, py = 0.82, bot = 0.45 }
+    -- axis aligned box; skip bits 1 +x 2 -x 4 +y 8 -y 16 +z 32 -z; ts = texture tile size in u
+    function H.box(g, x0, y0, z0, x1, y1, z1, r, gg, b, ts, skip)
+        skip = skip or 0
+        local dx, dy, dz = x1 - x0, y1 - y0, z1 - z0
+        local function side(bit, k, f) -- returns colours
+            return r * k * 0.8, gg * k * 0.8, b * k * 0.8, r * k, gg * k, b * k
+        end
+        if skip % 2 < 1 then local a1, a2, a3, b1, b2, b3 = side(1, FK.px)
+            H.face(g, x1, y0, z0, 0, dy, 0, 0, 0, dz, 1, 0, 0, dy / ts, dz / ts, y0 / ts, z0 / ts, a1, a2, a3, b1, b2, b3) end
+        if floor(skip / 2) % 2 < 1 then local a1, a2, a3, b1, b2, b3 = side(2, FK.nx)
+            H.face(g, x0, y0, z0, 0, dy, 0, 0, 0, dz, -1, 0, 0, dy / ts, dz / ts, y0 / ts, z0 / ts, a1, a2, a3, b1, b2, b3) end
+        if floor(skip / 4) % 2 < 1 then local a1, a2, a3, b1, b2, b3 = side(4, FK.py)
+            H.face(g, x0, y1, z0, dx, 0, 0, 0, 0, dz, 0, 1, 0, dx / ts, dz / ts, x0 / ts, z0 / ts, a1, a2, a3, b1, b2, b3) end
+        if floor(skip / 8) % 2 < 1 then local a1, a2, a3, b1, b2, b3 = side(8, FK.ny)
+            H.face(g, x0, y0, z0, dx, 0, 0, 0, 0, dz, 0, -1, 0, dx / ts, dz / ts, x0 / ts, z0 / ts, a1, a2, a3, b1, b2, b3) end
+        if floor(skip / 16) % 2 < 1 then local k = FK.top
+            H.face(g, x0, y0, z1, dx, 0, 0, 0, dy, 0, 0, 0, 1, dx / ts, dy / ts, x0 / ts, y0 / ts, r * k, gg * k, b * k, r * k, gg * k, b * k) end
+        if floor(skip / 32) % 2 < 1 then local k = FK.bot
+            H.face(g, x0, y0, z0, dx, 0, 0, 0, dy, 0, 0, 0, -1, dx / ts, dy / ts, x0 / ts, y0 / ts, r * k, gg * k, b * k, r * k, gg * k, b * k) end
+    end
+    -- vertical wall quad between (x0,y0) and (x1,y1), outward normal (nx,ny)
+    function H.wall(g, x0, y0, x1, y1, z0, z1, nx, ny, ts, r, gg, b, k, vo, uo)
+        local ux, uy = x1 - x0, y1 - y0
+        local su = (abs(ux) > abs(uy)) and ux / ts or uy / ts
+        local u0 = (abs(ux) > abs(uy)) and x0 / ts or y0 / ts
+        H.face(g, x0, y0, z0, ux, uy, 0, 0, 0, z1 - z0, nx, ny, 0, su, (z1 - z0) / ts, (uo or u0), (vo or z0 / ts),
+            r * k * 0.78, gg * k * 0.78, b * k * 0.78, r * k, gg * k, b * k)
+    end
+    -- all edges of a polygon (U coords) as outward walls; edges listed in 'only' (set) or all
+    function H.polyWalls(g, P, z0, z1, ts, r, gg, b, k, skipSet)
+        for i = 1, #P do
+            if not (skipSet and skipSet[i]) then
+                local A, B = P[i], P[i % #P + 1]
+                local dx, dy = B[1] - A[1], B[2] - A[2]
+                local l = sqrt(dx * dx + dy * dy)
+                H.wall(g, A[1] * U, A[2] * U, B[1] * U, B[2] * U, z0, z1, dy / l, -dx / l, ts, r, gg, b, k)
+            end
+        end
+    end
+    -- horizontal quad over a rectangle (U); n = +1 up / -1 down
+    function H.flat(g, x0, y0, x1, y1, z, n, ts, r, gg, b, ux)
+        local dx, dy = (x1 - x0) * U, (y1 - y0) * U
+        H.face(g, x0 * U, y0 * U, z, dx, 0, 0, 0, dy, 0, 0, 0, n, dx / ts, dy / ts, x0 * U / ts, y0 * U / ts, r, gg, b, r, gg, b)
+    end
+    -- ring between two inset polygons at height z (grille ledge / underside)
+    function H.ring(g, Po, Pi, z, n, ts, r, gg, b)
+        for i = 1, #Po do
+            local j = i % #Po + 1
+            local ax, ay, bx, by = Po[i][1] * U, Po[i][2] * U, Po[j][1] * U, Po[j][2] * U
+            local cx, cy, dx, dy = Pi[j][1] * U, Pi[j][2] * U, Pi[i][1] * U, Pi[i][2] * U
+            local i1 = H.vert(g, ax, ay, z, ax / ts, ay / ts, r, gg, b)
+            local i2 = H.vert(g, bx, by, z, bx / ts, by / ts, r, gg, b)
+            local i3 = H.vert(g, cx, cy, z, cx / ts, cy / ts, r, gg, b)
+            local i4 = H.vert(g, dx, dy, z, dx / ts, dy / ts, r, gg, b)
+            local ex, ey, fx, fy = bx - ax, by - ay, dx - ax, dy - ay
+            local cr = ex * fy - ey * fx   -- >0 when counter-clockwise from above
+            if (cr > 0) == (n > 0) then H.tri(g, i1, i3, i2) H.tri(g, i1, i4, i3) else H.tri(g, i1, i2, i3) H.tri(g, i1, i3, i4) end
+        end
+    end
+    -- square-section or round tube along points (u,v wraps `wrap` times around)
+    function H.tube(g, pts, rads, sides, r, gg, b, k0, k1, vs, wrap, twist)
+        local n = #pts
+        local prev, len = nil, 0
+        local rings = {}
+        for i = 1, n do
+            local p = pts[i]
+            local q0, q1 = pts[i - 1] or p, pts[i + 1] or p
+            local tx, ty, tz = q1[1] - q0[1], q1[2] - q0[2], q1[3] - q0[3]
+            local tl = sqrt(tx * tx + ty * ty + tz * tz)
+            if tl < 1e-6 then tl = 1 end
+            tx, ty, tz = tx / tl, ty / tl, tz / tl
+            local rx, ry, rz = 0, 0, 1
+            if abs(tz) > 0.9 then rx, ry, rz = 1, 0, 0 end
+            local e1x, e1y, e1z = ty * rz - tz * ry, tz * rx - tx * rz, tx * ry - ty * rx
+            local l1 = sqrt(e1x * e1x + e1y * e1y + e1z * e1z)
+            e1x, e1y, e1z = e1x / l1, e1y / l1, e1z / l1
+            local e2x, e2y, e2z = ty * e1z - tz * e1y, tz * e1x - tx * e1z, tx * e1y - ty * e1x
+            if prev then local dx, dy, dz = p[1] - prev[1], p[2] - prev[2], p[3] - prev[3] len = len + sqrt(dx * dx + dy * dy + dz * dz) end
+            prev = p
+            local kk = k0 + (k1 - k0) * (i - 1) / max(1, n - 1)
+            local ring = {}
+            for j = 0, sides do
+                local a = j / sides * 2 * pi + (twist or 0) * i
+                local c, s = cos(a), sin(a)
+                local ox, oy, oz = e1x * c + e2x * s, e1y * c + e2y * s, e1z * c + e2z * s
+                local lit = kk * (0.62 + 0.38 * (oz * 0.5 + 0.5))
+                ring[j] = H.vert(g, p[1] + ox * rads[i], p[2] + oy * rads[i], p[3] + oz * rads[i],
+                    j / sides * (wrap or 1), len / (vs or 200), r * lit, gg * lit, b * lit)
+            end
+            rings[i] = ring
+        end
+        for i = 1, n - 1 do
+            for j = 0, sides - 1 do
+                local a, b2, c, d = rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]
+                H.tri(g, a, b2, c) H.tri(g, a, c, d)
+            end
+        end
+    end
+    function H.beam(g, x0, y0, z0, x1, y1, z1, w, r, gg, b)
+        H.tube(g, { { x0, y0, z0 }, { x1, y1, z1 } }, { w, w }, 4, r, gg, b, 1, 1, 200, 1)
+    end
+    -- quad centred at c with unit axes (a, b), half sizes
+    function H.leaf(g, cx, cy, cz, ax, ay, az, bx, by, bz, s, r, gg, b)
+        local i1 = H.vert(g, cx - (ax + bx) * s, cy - (ay + by) * s, cz - (az + bz) * s, 0, 0, r, gg, b)
+        local i2 = H.vert(g, cx + (ax - bx) * s, cy + (ay - by) * s, cz + (az - bz) * s, 1, 0, r, gg, b)
+        local i3 = H.vert(g, cx + (ax + bx) * s, cy + (ay + by) * s, cz + (az + bz) * s, 1, 1, r, gg, b)
+        local i4 = H.vert(g, cx + (bx - ax) * s, cy + (by - ay) * s, cz + (bz - az) * s, 0, 1, r, gg, b)
+        H.tri(g, i1, i2, i3) H.tri(g, i1, i3, i4)
+    end
+
+    local SB = { 78, 106, 124 }        -- steel base colour (exterior look; the texture is near white)
+    local function ex(k) local e = CFG.exterior * k return SB[1] * e, SB[2] * e, SB[3] * e end
+    local WARM = { 255, 214, 150 }
+
+    ---------------------------------------------------------------------
+    -- Geometry parts
+    ---------------------------------------------------------------------
+    local TS = 4 * U
+    local P
+
+    -- Keel: three dark steps with lamps, trusses and pipes under the base tier
+    function H.keel()
+        local g, gl = G.grille, G.glow
+        local dark = { 40, 46, 56 }
+        H.box(g, -10 * U, -6 * U, -500, 10 * U, 6 * U, -420, dark[1], dark[2], dark[3], TS, 0)
+        H.box(g, -15 * U, -10 * U, -420, 15 * U, 10 * U, -330, 44, 50, 60, TS, 0)
+        H.box(g, -20 * U, -13 * U, -330, 20 * U, 13 * U, -240, 48, 56, 66, TS, 0)
+        -- amber lamps under the steps
+        for _, p in ipairs({ { -5, -2.5 }, { 5, -2.5 }, { -5, 2.5 }, { 5, 2.5 } }) do
+            H.face(gl, (p[1] - 1) * U, (p[2] - 0.5) * U, -500.6, 2 * U, 0, 0, 0, U, 0, 0, 0, -1, 1, 1, 0, 0, 255, 175, 70, 255, 175, 70)
+        end
+        for _, p in ipairs({ { -12.5, -8 }, { 12.5, -8 }, { -12.5, 8 }, { 12.5, 8 }, { 0, -8.5 }, { 0, 8.5 } }) do
+            H.face(gl, (p[1] - 1) * U, (p[2] - 0.5) * U, -420.6, 2 * U, 0, 0, 0, U, 0, 0, 0, -1, 1, 1, 0, 0, 255, 160, 60, 255, 160, 60)
+        end
+        -- trusses around step 2 (verticals + diagonals)
+        local function truss(xa, ya, xb, yb, n)
+            for i = 0, n - 1 do
+                local t0, t1 = i / n, (i + 1) / n
+                local ax, ay, bx, by = xa + (xb - xa) * t0, ya + (yb - ya) * t0, xa + (xb - xa) * t1, ya + (yb - ya) * t1
+                H.beam(g, ax, ay, -420, ax, ay, -330, 5, 30, 34, 42)
+                H.beam(g, ax, ay, -420, bx, by, -330, 3, 32, 38, 48)
+                H.beam(g, bx, by, -420, ax, ay, -330, 3, 32, 38, 48)
+            end
+            H.beam(g, xb, yb, -420, xb, yb, -330, 5, 30, 34, 42)
+        end
+        truss(-15 * U - 6, -10 * U - 6, 15 * U + 6, -10 * U - 6, 12)
+        truss(-15 * U - 6, 10 * U + 6, 15 * U + 6, 10 * U + 6, 12)
+        truss(-15 * U - 6, -10 * U - 6, -15 * U - 6, 10 * U + 6, 8)
+        truss(15 * U + 6, -10 * U - 6, 15 * U + 6, 10 * U + 6, 8)
+        -- pipes along step 1
+        for i, z in ipairs({ -262, -290, -316 }) do
+            local y = (13 * U + 12 + (i - 1) * 3)
+            H.tube(g, { { -19 * U, -y, z }, { 19 * U, -y, z } }, { 10, 10 }, 8, 70, 78, 86, 1, 1, 200, 2)
+            H.tube(g, { { -19 * U, y, z }, { 19 * U, y, z } }, { 10, 10 }, 8, 70, 78, 86, 1, 1, 200, 2)
+        end
+    end
+
+    -- Base tier, terrace deck, balcony ledge, entrance bay
+    function H.base()
+        local g, gl, fr = G.grille, G.glow, G.frame
+        local k = 0.92
+        local r, gg, b = ex(k)
+        H.box(g, -24 * U, -16 * U, -240, 24 * U, 16 * U, 0, r, gg, b, TS, 16)
+        H.ribs({ { -24, -16 }, { 24, -16 }, { 24, 16 }, { -24, 16 } }, -236, -4, CFG.rib * 2, r * 0.85, gg * 0.85, b * 0.85)
+        -- terrace deck (stone) and balcony ledge ring
+        local ter = { 118, 106, 92 }
+        H.flat(G.deck, -16, -16, 0, 0, 0, 1, 2 * U, ter[1], ter[2], ter[3])
+        local r2, g2, b2 = ex(1.15)
+        H.ring(g, lpoly(LV.L0, 0), lpoly(LV.L0, 1), 0, 1, TS, r2, g2, b2)
+        -- lit entrance bay on the front right
+        H.face(gl, 12 * U, -16 * U - 7.6, -150, 8 * U, 0, 0, 0, 0, 120, 0, -1, 0, 1, 1, 0, 0, 255, 205, 130, 255, 232, 170)
+        H.face(fr, 12 * U, -16 * U - 8.2, -150, 8 * U, 0, 0, 0, 0, 120, 0, -1, 0, 4, 0.6, 0, 0, 120, 120, 120, 120, 120, 120)
+        -- rails: ledge rail (not on notch edges) and the terrace front edge
+        local ro = lpoly(LV.L0, 0.12)
+        for i = 1, 8 do
+            if i ~= 2 and i ~= 3 and i ~= 4 then
+                local A, B = ro[i], ro[i % 8 + 1]
+                H.railEdge(A, B, 0, 95)
+            end
+        end
+        H.railEdge({ -16, -16 + 0.12 }, { 0, -16 + 0.12 }, 0, 95, true)
+    end
+
+    -- frame-textured panel on an edge (U coords); both faces drawn once (alphatest, no cull)
+    function H.railEdge(A, B, z0, z1, rev, vo)
+        local dx, dy = B[1] - A[1], B[2] - A[2]
+        local l = sqrt(dx * dx + dy * dy)
+        local g = G.frame
+        H.face(g, A[1] * U, A[2] * U, z0, dx * U, dy * U, 0, 0, 0, z1 - z0, dy / l, -dx / l, 0, l * U / (2 * U), (z1 - z0) / 200, 0, vo or 0,
+            175, 190, 200, 175, 190, 200)
+    end
+
+    -- Ribs standing on the exterior walls of polygon P(U) between z0 and z1
+    function H.ribs(poly, z0, z1, pitch, r, gg, b, skipSet)
+        if pitch <= 0 then return end
+        local g = G.grille
+        for i = 1, #poly do
+            if not (skipSet and skipSet[i]) then
+                local A, B = poly[i], poly[i % #poly + 1]
+                local dx, dy = B[1] - A[1], B[2] - A[2]
+                local l = sqrt(dx * dx + dy * dy)
+                local nx, ny = dy / l, -dx / l
+                local n = floor(l / pitch)
+                for s = 0, n - 1 do
+                    local t = (s + 0.5) / n
+                    local cx, cy = (A[1] + dx * t) * U, (A[2] + dy * t) * U
+                    local hw, hd = 4, 7
+                    if abs(nx) > 0.5 then
+                        local x1, x2 = cx, cx + nx * hd
+                        H.box(g, min(x1, x2), cy - hw, z0, max(x1, x2), cy + hw, z1, r, gg, b, TS, nx > 0 and 2 or 1)
+                    else
+                        local y1, y2 = cy, cy + ny * hd
+                        H.box(g, cx - hw, min(y1, y2), z0, cx + hw, max(y1, y2), z1, r, gg, b, TS, ny > 0 and 8 or 4)
+                    end
+                end
+                tick()
+            end
+        end
+    end
+
+    -- amber slit windows on a polygon's walls
+    function H.slits(poly, z, rng)
+        local gl = G.glow
+        for i = 1, #poly do
+            local A, B = poly[i], poly[i % #poly + 1]
+            local dx, dy = B[1] - A[1], B[2] - A[2]
+            local l = sqrt(dx * dx + dy * dy)
+            local nx, ny = dy / l, -dx / l
+            for s = 1, floor(l / 2) - 1 do
+                if rng() < 0.6 then
+                    local t = (s + 0.5) / (l / 2)
+                    local cx, cy = (A[1] + dx * t) * U + nx * 8, (A[2] + dy * t) * U + ny * 8
+                    local ux, uy = -ny * 20, nx * 20
+                    H.face(gl, cx - ux, cy - uy, z, 2 * ux, 2 * uy, 0, 0, 0, 12, nx, ny, 0, 1, 1, 0, 0, 255, 190, 90, 255, 190, 90)
+                end
+            end
+        end
+    end
+
+    -- Level tiers: band 1, level 2 slab, top block, roof
+    function H.tiers(rng)
+        local g = G.grille
+        local P0 = lpoly(LV.L0, 0)
+        local P2 = lpoly(LV.L2, 0)
+        local r, gg, b = ex(1)
+        local rt, gt, bt = ex(1.12)
+        local rd, gd, bd = ex(0.55)
+        -- band 1 (z 200..280): walls, full underside, exposed top strips
+        H.polyWalls(g, P0, 200, 280, TS, r, gg, b, 1)
+        for _, rc in ipairs(lrects(LV.L0, 0)) do H.flat(g, rc[1], rc[2], rc[3], rc[4], 200, -1, TS, rd, gd, bd) end
+        H.flat(g, 22, -16, 24, 16, 280, 1, TS, rt, gt, bt)
+        H.flat(g, -18, -16, -16, 0, 280, 1, TS, rt, gt, bt)
+        H.ribs(P0, 200, 280, CFG.rib * 2, r * 0.9, gg * 0.9, b * 0.9, { [2] = true, [3] = true, [4] = true })
+        tick()
+        -- level 2 floor slab (z 280..290), shifted L with the widened notch
+        H.polyWalls(g, P2, 280, 290, TS, r, gg, b, 0.95)
+        H.flat(g, -26, -16, -24, 16, 280, -1, TS, rd, gd, bd)
+        H.ring(g, P2, lpoly(LV.L2, 1), 290, 1, TS, rt, gt, bt)
+        -- level 2 sits 2U left of level 1: its notch-side lip below (visible from the courtyard)
+        -- top block (z 490..850)
+        H.polyWalls(g, P0, 490, 850, TS, r, gg, b, 1)
+        for _, rc in ipairs(lrects(LV.L0, 0)) do
+            H.flat(g, rc[1], rc[2], rc[3], rc[4], 490, -1, TS, rd, gd, bd)
+            H.flat(g, rc[1], rc[2], rc[3], rc[4], 850, 1, TS, rt * 0.9, gt * 0.9, bt * 0.9)
+        end
+        H.box(g, -26 * U, -16 * U, 490, -24 * U, 16 * U, 492, rd, gd, bd, TS, 0)
+        H.ribs(P0, 490, 850, CFG.rib, r * 0.88, gg * 0.88, b * 0.88, { [2] = true, [3] = true, [4] = true })
+        tick()
+        for _, zs in ipairs({ 528, 640, 742 }) do
+            local Po = lpoly(LV.L0, -0.1)
+            H.polyWalls(g, Po, zs, zs + 7, TS, r, gg, b, 0.7)
+            H.ring(g, Po, P0, zs + 7, 1, TS, rt, gt, bt)
+            H.ring(g, Po, P0, zs, -1, TS, rd, gd, bd)
+        end
+        H.slits(P0, 560, rng)
+        H.slits(P0, 760, rng)
+        tick()
+        -- keel-side ribs under band overhangs are skipped; roof parapet rail
+        for i = 1, 8 do
+            local A, B = lpoly(LV.L0, 0.12)[i], lpoly(LV.L0, 0.12)[i % 8 + 1]
+            H.railEdge(A, B, 850, 940)
+        end
+        -- level 2 ledge rail
+        local ro2 = lpoly(LV.L2, 0.12)
+        for i = 1, 8 do
+            if i ~= 2 and i ~= 3 and i ~= 4 then H.railEdge(ro2[i], ro2[i % 8 + 1], 290, 385) end
+        end
+    end
+
+    -- Glass storeys: frame walls with door headers, floor, ceiling lights, furniture
+    function H.storey(key, z0, rng)
+        local gf, gd, gl, gb, gg2 = G.frame, G.deck, G.glow, G.books, G.grille
+        local lv = LV[key]
+        local P1 = lpoly(lv, 1)
+        local doors = DOORS[key] or {}
+        for i = 1, 8 do
+            local A, B = P1[i], P1[i % 8 + 1]
+            local dx, dy = B[1] - A[1], B[2] - A[2]
+            local l = sqrt(dx * dx + dy * dy)
+            local nx, ny = dy / l, -dx / l
+            local c0 = (abs(dx) > abs(dy)) and A[1] or A[2]
+            local sgn = (dx + dy) > 0 and 1 or -1
+            -- cuts along the edge in edge parameter (U from A)
+            local cuts = { 0 }
+            local ds = {}
+            for _, d in ipairs(doors[i] or {}) do
+                local a, b = (d[1] - c0) * sgn, (d[2] - c0) * sgn
+                if a > b then a, b = b, a end
+                ds[#ds + 1] = { a, b }
+            end
+            table.sort(ds, function(p, q) return p[1] < q[1] end)
+            local pos = 0
+            local function seg(s0, s1, zlo, zhi, vo)
+                if s1 - s0 < 0.01 then return end
+                local x0, y0 = A[1] + dx / l * s0, A[2] + dy / l * s0
+                local x1, y1 = A[1] + dx / l * s1, A[2] + dy / l * s1
+                H.face(gf, x0 * U, y0 * U, z0 + zlo, (x1 - x0) * U, (y1 - y0) * U, 0, 0, 0, zhi - zlo, nx, ny, 0, (s1 - s0) / 2, (zhi - zlo) / 200, ((abs(dx) > abs(dy)) and x0 or y0) / 2, vo,
+                    165, 180, 192, 165, 180, 192)
+            end
+            -- steel mullions every 2U and a sill along the edge
+            local ms = { 58, 70, 82 }
+            for m = 0, floor(l / 2 + 0.001) do
+                local s0 = min(l, m * 2)
+                local mx, my = (A[1] + dx / l * s0) * U, (A[2] + dy / l * s0) * U
+                local inDoor = false
+                for _, d in ipairs(ds) do if s0 > d[1] + 0.01 and s0 < d[2] - 0.01 then inDoor = true end end
+                H.box(gg2, mx - 3, my - 3, z0 + (inDoor and 110 or 0), mx + 3, my + 3, z0 + 200, ms[1], ms[2], ms[3], TS, 48)
+            end
+            H.box(gg2, min(A[1], B[1]) * U - 3, min(A[2], B[2]) * U - 3, z0, max(A[1], B[1]) * U + 3, max(A[2], B[2]) * U + 3, z0 + 5, ms[1], ms[2], ms[3], TS, 32)
+            for _, d in ipairs(ds) do
+                seg(pos, d[1], 0, 200, 0)
+                seg(d[1], d[2], 110, 200, 110 / 200)
+                pos = d[2]
+            end
+            seg(pos, l, 0, 200, 0)
+        end
+        tick()
+        if not CFG.interior then return end
+        local rects = lrects(lv, 1)
+        local zf, zc = z0 + 0.8, z0 + 199
+        -- light pool strength (0..1) at a point (U): panels sit on a 4U grid
+        local function pool(x, y)
+            local fx, fy = abs((x / 4) % 1 - 0.5) * 2, abs((y / 4) % 1 - 0.5) * 2
+            return max(0, 1 - sqrt((1 - fx) ^ 2 + (1 - fy) ^ 2) * 0.9)
+        end
+        for _, rc in ipairs(rects) do
+            -- floor and ceiling in 2U cells so the bake can carry warm pools under the panels
+            for cx = rc[1], rc[3] - 0.001, 2 do
+                local cw = min(2, rc[3] - cx)
+                for cy = rc[2], rc[4] - 0.001, 2 do
+                    local ch = min(2, rc[4] - cy)
+                    local w = pool(cx + cw / 2, cy + ch / 2)
+                    H.flat(gd, cx, cy, cx + cw, cy + ch, zf, 1, 2 * U, 58 + 70 * w, 54 + 52 * w, 60 + 26 * w)
+                    H.flat(gd, cx, cy, cx + cw, cy + ch, zc, -1, 2 * U, 200 + 55 * w, 160 + 54 * w, 110 + 40 * w)
+                end
+                tick()
+            end
+            -- light panels 2U x 0.5U on a 4U grid
+            for gx = math.ceil((rc[1] + 1) / 4) * 4, rc[3] - 1, 4 do
+                for gy = math.ceil((rc[2] + 0.25) / 4) * 4, rc[4] - 0.25, 4 do
+                    H.face(gl, (gx - 1) * U, (gy - 0.25) * U, zc - 0.6, 2 * U, 0, 0, 0, 0.5 * U, 0, 0, 0, -1, 1, 1, 0, 0, 255, 236, 190, 255, 236, 190)
+                end
+            end
+        end
+        -- columns every 8U
+        for _, cx in ipairs({ -16, -8, 0, 8, 16 }) do
+            for _, cy in ipairs({ -8, 5, 11 }) do
+                local inside = false
+                for _, rc in ipairs(rects) do if cx > rc[1] + 1 and cx < rc[3] - 1 and cy > rc[2] + 1 and cy < rc[4] - 1 then inside = true end end
+                if inside then H.box(gg2, cx * U - 8, cy * U - 8, zf, cx * U + 8, cy * U + 8, zc, 52, 62, 72, TS, 0) end
+            end
+        end
+        -- book stacks in the right half: rows along X, 130 u tall, 16 u deep, 6U long, aisles 3U
+        local pitch = 3 + 16 / U
+        local PAL = { { 150, 52, 44 }, { 52, 84, 150 }, { 56, 120, 70 }, { 190, 160, 96 }, { 110, 70, 130 }, { 200, 120, 60 }, { 96, 92, 96 }, { 170, 60, 80 } }
+        -- one row of book spines on a stack face (y = face plane, ny = outward side)
+        local function spines(xa, xb, y, ny, z)
+            local x = xa + 3
+            while x < xb - 6 do
+                local w = 6 + rng() * 8
+                if x + w > xb - 3 then w = xb - 3 - x end
+                local h = 20 + rng() * 9
+                local c = PAL[1 + floor(rng() * #PAL)]
+                local k = 0.9 + rng() * 0.5
+                H.face(gb, x, y + ny * 1.5, z, w, 0, 0, 0, 0, h, 0, ny, 0, w / 95, h / 130, x / 95, 0, c[1] * k, c[2] * k, c[3] * k, c[1] * k * 1.15, c[2] * k * 1.1, c[3] * k)
+                x = x + w + 0.6
+            end
+        end
+        local function stack(x0, y0)
+            local xa, xb, ya, yb = x0 * U, (x0 + 6) * U, y0 * U, y0 * U + 16
+            local c = { 96, 70, 48 }
+            H.face(gb, xa, yb, zf, xb - xa, 0, 0, 0, 0, 130, 0, 1, 0, 3, 1, 0, 0, c[1], c[2], c[3], c[1], c[2], c[3])
+            H.face(gb, xa, ya, zf, xb - xa, 0, 0, 0, 0, 130, 0, -1, 0, 3, 1, 0, 0, c[1], c[2], c[3], c[1], c[2], c[3])
+            H.face(gb, xa, ya, zf, 0, 16, 0, 0, 0, 130, -1, 0, 0, 0.17, 1, 0, 0, c[1] * 0.8, c[2] * 0.8, c[3] * 0.8, c[1] * 0.8, c[2] * 0.8, c[3] * 0.8)
+            H.face(gb, xb, ya, zf, 0, 16, 0, 0, 0, 130, 1, 0, 0, 0.17, 1, 0, 0, c[1] * 0.8, c[2] * 0.8, c[3] * 0.8, c[1] * 0.8, c[2] * 0.8, c[3] * 0.8)
+            H.face(gd, xa, ya, zf + 130, xb - xa, 0, 0, 0, 16, 0, 0, 0, 1, 3, 0.17, 0, 0, 90, 70, 50, 90, 70, 50)
+            for row = 0, 3 do
+                spines(xa, xb, yb, 1, zf + 4 + row * 32)
+                spines(xa, xb, ya, -1, zf + 4 + row * 32)
+            end
+        end
+        for k = 0, 3 do
+            for _, x0 in ipairs({ 6, 14 }) do
+                stack(x0, 2 + k * pitch)
+                stack(x0, -14 + k * pitch)
+            end
+        end
+        tick()
+        -- reading tables and a counter in the left-rear part
+        for tx = -21, -11, 5 do
+            for _, ty in ipairs({ 8, 11.5 }) do
+                local xa, ya = tx * U, ty * U
+                H.box(gd, xa, ya, zf + 28, xa + 3 * U, ya + 1.5 * U, zf + 32, 120, 90, 60, 2 * U, 0)
+                for _, lx in ipairs({ 6, 3 * U - 10 }) do for _, ly in ipairs({ 6, 1.5 * U - 10 }) do
+                    H.box(gd, xa + lx, ya + ly, zf, xa + lx + 4, ya + ly + 4, zf + 28, 80, 60, 45, 2 * U, 48)
+                end end
+            end
+        end
+        H.box(gd, -22 * U, 2 * U, zf, -12 * U, 3.2 * U, zf + 40, 140, 100, 70, 2 * U, 0)
+    end
+
+    -- Rear stair tower (open steel), pipes
+    function H.tower()
+        local g, gd, gl, fr = G.grille, G.deck, G.glow, G.frame
+        local x0, x1, y0, y1 = 0, 8 * U, 16 * U, 22 * U
+        local st = { 52, 66, 78 }
+        for _, c in ipairs({ { x0, y0 }, { x1 - 12, y0 }, { x0, y1 - 12 }, { x1 - 12, y1 - 12 }, { x1 / 2, y1 - 12 } }) do
+            H.box(g, c[1], c[2], -240, c[1] + 12, c[2] + 12, 900, st[1], st[2], st[3], TS, 0)
+        end
+        for i, p in ipairs(PADS) do
+            local z = p[2]
+            local px = p[1] * U
+            H.box(gd, px, y0, z - 6, px + U, y0 + 4 * U, z, 70, 76, 84, 2 * U, 0)
+            -- beams around the stair well at this level
+            H.box(g, x0, y1 - 8, z - 8, x1, y1, z, st[1], st[2], st[3], TS, 0)
+            H.box(g, x0, y0, z - 8, x0 + 8, y1, z, st[1], st[2], st[3], TS, 0)
+            H.box(g, x1 - 8, y0, z - 8, x1, y1, z, st[1], st[2], st[3], TS, 0)
+            -- lit landing window on the back
+            H.face(gl, 1 * U, y1 + 0.8, z + 70, 6 * U, 0, 0, 0, 0, 36, 0, 1, 0, 1, 1, 0, 0, 255, 205, 120, 255, 205, 120)
+            if i < 7 then
+                local za, zb = p[2], PADS[i + 1][2]
+                H.beam(g, (i % 2 == 1) and x0 or x1, y1 + 2, za, (i % 2 == 1) and x1 or x0, y1 + 2, zb, 4, 50, 62, 74)
+            end
+        end
+        -- flights
+        for k = 1, 6 do
+            local za, zb = PADS[k][2], PADS[k + 1][2]
+            local sgn = (k % 2 == 1) and 1 or -1
+            local xa, xb = (sgn == 1 and 1 or 7) * U, (sgn == 1 and 7 or 1) * U
+            local ylo = ((k % 2 == 1) and 16 or 18) * U
+            local dx, dz = xb - xa, zb - za
+            local l = sqrt(dx * dx + dz * dz)
+            local nxn, nzn = -dz / l * sgn, (dx * sgn) / l
+            H.face(gd, xa, ylo, za, dx, 0, dz, 0, 2 * U, 0, nxn, 0, nzn, l / (2 * U), 1, 0, 0, 78, 82, 90, 78, 82, 90)
+            H.face(gd, xa, ylo, za - 10, dx, 0, dz, 0, 2 * U, 0, -nxn, 0, -nzn, l / (2 * U), 1, 0, 0, 30, 34, 40, 30, 34, 40)
+            H.face(g, xa, ylo, za - 10, dx, 0, dz, 0, 0, 10, 0, -1, 0, 1, 0.1, 0, 0, 40, 46, 54, 40, 46, 54)
+            H.face(g, xa, ylo + 2 * U, za - 10, dx, 0, dz, 0, 0, 10, 0, 1, 0, 1, 0.1, 0, 0, 40, 46, 54, 40, 46, 54)
+            for _, y in ipairs({ ylo, ylo + 2 * U }) do
+                H.face(fr, xa, y, za, dx, 0, dz, 0, 0, 95, 0, 1, 0, l / (2 * U), 0.475, 0, 0, 150, 165, 175, 150, 165, 175)
+            end
+        end
+        -- fat pipes beside the tower
+        for _, px in ipairs({ -2 * U, -4 * U }) do
+            local pts, rad = { { px, y0 + 34, -240 }, { px, y0 + 34, 900 } }, { 30, 30 }
+            H.tube(g, pts, rad, 12, 74, 84, 92, 1, 1, 200, 2)
+            for z = -140, 860, 200 do
+                H.tube(g, { { px, y0 + 34, z }, { px, y0 + 34, z + 14 } }, { 35, 35 }, 12, 58, 66, 74, 1, 1, 200, 2)
+            end
+        end
+        H.tube(g, { { -2 * U, y0 + 34, 780 }, { -2 * U, y0 + 34, 800 }, { -3 * U, y0 + 34, 830 }, { -4 * U, y0 + 34, 800 } }, { 30, 30, 30, 30 }, 12, 74, 84, 92, 1, 1, 200, 2)
+    end
+
+    -- Roof: machinery, skylights, antennas, dish, porthole pod, planters on the terrace
+    function H.roof(rng)
+        local g, gl, fr, gd = G.grille, G.glow, G.frame, G.deck
+        local z = 850
+        -- vents and machine boxes
+        for i = 1, 4 do
+            local x = (-22 + (i - 1) * 2.8) * U
+            H.box(g, x, 9 * U, z, x + 2.4 * U, 12.5 * U, z + 60, 170, 190, 200, TS, 0)
+        end
+        for i = 1, 2 do H.box(g, (2 + (i - 1) * 3) * U, 9 * U, z, (4.6 + (i - 1) * 3) * U, 12.5 * U, z + 60, 170, 190, 200, TS, 0) end
+        for i = 1, 26 do
+            local x, y = rng(-22, 22), rng(-14, 14)
+            local inNotch = x > -16.5 and x < 0.5 and y < 0.5
+            local sky = x > 8.5 and x < 18.5 and y > -4.5 and y < 6.5
+            local pod = x < -15 and y < -11
+            if not inNotch and not sky and not pod then
+                local w, d, h = rng(0.6, 2.2) * U, rng(0.6, 2) * U, rng(30, 110)
+                local c = rng(70, 120)
+                H.box(g, x * U, y * U, z, x * U + w, y * U + d, z + h, c * 0.8, c, c * 1.1, TS, 32)
+            end
+        end
+        -- two lit skylights, right half
+        for _, sy in ipairs({ 2.5, -3.5 }) do
+            local xa, ya, xb, yb = 10 * U, sy * U, 18 * U, (sy + 3) * U
+            H.box(g, xa - 6, ya - 6, z, xb + 6, yb + 6, z + 14, 90, 104, 114, TS, 16)
+            H.face(gl, xa, ya, z + 12, xb - xa, 0, 0, 0, yb - ya, 0, 0, 0, 1, 1, 1, 0, 0, 255, 226, 160, 255, 226, 160)
+            H.face(fr, xa, ya, z + 13, xb - xa, 0, 0, 0, yb - ya, 0, 0, 0, 1, 4, 1.5, 0, 0, 150, 160, 170, 150, 160, 170)
+        end
+        -- four antennas with red tips
+        for i, x in ipairs({ -3.5, 2.4, 5.9, 9.3 }) do
+            local h = 150 + i * 30
+            local px, py = x * U, 9.5 * U
+            H.beam(g, px, py, z, px, py, z + h, 2.5, 150, 160, 168)
+            H.box(gl, px - 3, py - 3, z + h, px + 3, py + 3, z + h + 6, 255, 40, 30, 20 * U, 0)
+        end
+        -- dish
+        do
+            local cx, cy, cz = 14 * U, -8.5 * U, z + 90
+            H.beam(g, cx, cy, z, cx, cy, cz, 5, 120, 130, 138)
+            local ring = {}
+            for j = 0, 12 do
+                local a = j / 12 * 2 * pi
+                ring[j] = H.vert(g, cx + cos(a) * 62, cy + sin(a) * 40 - 10, cz + 55 + sin(a) * 18, 0, 0, 215, 222, 226)
+            end
+            local c = H.vert(g, cx, cy - 6, cz + 36, 0, 0, 160, 168, 172)
+            for j = 0, 11 do H.tri(g, c, ring[j], ring[j + 1]) end
+        end
+        -- porthole pod on the front-left corner
+        do
+            local px, py = -19.5 * U, -16 * U
+            H.box(g, -22 * U, -16 * U, z, -17 * U, -13 * U, z + 130, 74, 96, 110, TS, 0)
+            local cx, cy, cz = px, py - 6, z + 80
+            local ringP = {}
+            for j = 0, 15 do
+                local a = j / 15 * 2 * pi
+                local pts = { { cx + cos(a) * 52, cy, cz + sin(a) * 52 }, { cx + cos(a) * 60, cy - 8, cz + sin(a) * 60 } }
+                ringP[#ringP + 1] = pts
+            end
+            for j = 1, #ringP - 1 do
+                local a, b = ringP[j], ringP[j + 1]
+                H.beam(g, a[2][1], a[2][2], a[2][3], b[2][1], b[2][2], b[2][3], 7, 120, 130, 135)
+            end
+            local c = H.vert(gl, cx, cy - 1, cz, 0, 0, 255, 200, 120)
+            local prevv
+            for j = 0, 15 do
+                local a = j / 15 * 2 * pi
+                local v = H.vert(gl, cx + cos(a) * 52, cy - 1, cz + sin(a) * 52, 0, 0, 230, 170, 90)
+                if prevv then H.tri(gl, c, prevv, v) end
+                prevv = v
+            end
+        end
+        tick()
+    end
+
+    function H.terrace(rng)
+        local g, gd, bk = G.grille, G.deck, G.bark
+        -- planters along the back wall of the terrace and two bench groups
+        for _, x in ipairs({ -14.5, -2.5 }) do H.box(g, x * U, -2 * U, 0, (x + 2) * U, -0.5 * U, 38, 100, 112, 120, TS, 32) end
+        for _, p in ipairs({ { -12, -13 }, { -4.5, -12.5 } }) do
+            for j = 0, 1 do
+                local x, y = p[1] * U, (p[2] + j * 1.2) * U
+                H.box(gd, x, y, 20, x + 2 * U, y + 24, 26, 110, 80, 50, 2 * U, 0)
+                H.box(gd, x, y + 20, 20, x + 2 * U, y + 24, 50, 110, 80, 50, 2 * U, 0)
+                H.box(gd, x + 6, y + 4, 0, x + 12, y + 16, 20, 60, 50, 40, 2 * U, 48)
+                H.box(gd, x + 2 * U - 12, y + 4, 0, x + 2 * U - 6, y + 16, 20, 60, 50, 40, 2 * U, 48)
+            end
+        end
+    end
+
+    -- The tree in the courtyard notch
+    function H.tree(rng)
+        local gb, gl = G.bark, G.leaf
+        local Tx, Ty = -8 * U, -9 * U
+        local function trunkAt(z) return Tx + 28 * sin(z / 95), Ty - 0.15 * z + 20 * cos(z / 120) end
+        -- trunk with root flare, twisted
+        local pts, rads = {}, {}
+        for i = 0, 16 do
+            local z = i * 22
+            local x, y = trunkAt(z)
+            pts[#pts + 1] = { x, y, z }
+            rads[#rads + 1] = 55 + 55 * (1 - z / 352) + 120 * math.exp(-z / 45)
+        end
+        H.tube(gb, pts, rads, 22, 150, 128, 108, 0.75, 1.0, 260, 3, 0.07)
+        local top = pts[#pts]
+        tick()
+        -- buttress roots over the terrace
+        for k = 1, 9 do
+            local a = (k / 9) * 2 * pi + 0.3
+            local len = rng(180, 330)
+            local rp, rr = {}, {}
+            for i = 0, 7 do
+                local t = i / 7
+                local d = 90 + len * t
+                local x = max(-740, min(-30, Tx + cos(a) * d))
+                local y = max(-740, min(-30, Ty + sin(a) * d))
+                rp[#rp + 1] = { x + rng(-8, 8), y + rng(-8, 8), 55 * (1 - t) ^ 2 + 8 }
+                rr[#rr + 1] = 62 * (1 - t) + 7
+            end
+            H.tube(gb, rp, rr, 8, 140, 120, 100, 0.8, 0.7, 250, 1)
+        end
+        tick()
+        -- six roots over the front edge down to z -200
+        for k = 1, 6 do
+            local ox = (k - 3.5) * 70 + rng(-10, 10)
+            local x = max(-720, min(-60, Tx + ox))
+            local rp = {
+                { Tx + ox * 0.2, Ty - 90, 70 }, { Tx + ox * 0.6, Ty - 190, 24 }, { x, -740, 14 }, { x, -768, -10 },
+                { x + rng(-10, 10), -775, -90 }, { x + rng(-14, 14), -772, -200 } }
+            H.tube(gb, rp, { 55, 36, 26, 22, 16, 9 }, 8, 140, 120, 100, 0.8, 0.6, 250, 1)
+        end
+        tick()
+        -- limbs and canopy
+        local cc = { Tx - 90, Ty - 110, 470 }
+        local tips = {}
+        for k = 1, 7 do
+            local phi = (k / 7) * 2 * pi + 0.5
+            local el = rng(0.35, 0.7)
+            local bias = max(0, cos(phi) * -0.6 + sin(phi) * -0.8)
+            local L = 280 + 140 * bias
+            local lp, lr = { { top[1], top[2], top[3] - 10 } }, { 56 }
+            for i = 1, 7 do
+                local s = i / 7 * L
+                lp[#lp + 1] = { top[1] + cos(phi) * cos(el) * s + rng(-6, 6), top[2] + sin(phi) * cos(el) * s + rng(-6, 6),
+                    top[3] + sin(el) * s * (1 - 0.25 * i / 7) }
+                lr[#lr + 1] = 56 * (1 - i / 7) + 12
+            end
+            H.tube(gb, lp, lr, 8, 130, 112, 96, 0.85, 0.7, 250, 1)
+            tips[#tips + 1] = lp[#lp]
+        end
+        tick()
+        local function clump(x, y, z, size, n)
+            local low = z < 440
+            for i = 1, n do
+                local ax, ay, az = rng(-1, 1), rng(-1, 1), rng(-1, 1)
+                local l = sqrt(ax * ax + ay * ay + az * az) + 1e-3
+                ax, ay, az = ax / l, ay / l, az / l
+                local bx, by, bz = ay, -ax, 0
+                local bl = sqrt(bx * bx + by * by) + 1e-3
+                bx, by = bx / bl, by / bl
+                local px, py, pz = x + rng(-1, 1) * size, y + rng(-1, 1) * size, z + rng(-0.6, 0.6) * size
+                local lit = 0.7 + 0.5 * rng()
+                local r, g, b = 48 * lit, 82 * lit, 36 * lit
+                if low then r, g, b = r + 38 * (1 - (z - 300) / 140), g + 14, b - 4 end
+                H.leaf(gl, px, py, pz, ax, ay, az, bx, by, bz, 32 + 24 * rng(), r, g, b)
+            end
+        end
+        local nC = 36
+        for i = 1, nC do
+            local a = rng(0, 2 * pi)
+            local rho = 520 * sqrt(rng()) * 0.92
+            local x = max(-850, cc[1] + cos(a) * rho * 1.05)
+            local y = cc[2] + sin(a) * rho
+            local z = max(310, min(650, cc[3] + (rng() - 0.35) * 330 * (1 - rho / 620)))
+            clump(x, y, z, 105, 52)
+            if i % 4 == 0 then tick() end
+        end
+        for _, t in ipairs(tips) do clump(t[1], t[2], t[3] + 30, 90, 34) end
+        tick()
+        -- vine clumps hanging over the front-left roof edge down to z 500
+        for i = 1, 14 do
+            local x = rng(-1130, -780)
+            local y = -759 - 8 - rng() * 6
+            local zEnd = rng(500, 740)
+            H.tube(gb, { { x, y, 850 }, { x + rng(-12, 12), y - 3, (850 + zEnd) / 2 }, { x + rng(-14, 14), y - 2, zEnd } }, { 3.5, 3, 2 }, 4, 70, 90, 50, 1, 0.8, 200, 1)
+            for z = zEnd, 840, 70 do
+                H.leaf(gl, x, y - 6, z, 1, 0, 0, 0, 0, 1, 30 + rng(0, 14), 42 * (0.8 + rng() * 0.5), 78 * (0.8 + rng() * 0.5), 34)
+            end
+            if i % 3 == 0 then clump(x, y - 14, 880, 60, 10) end
+        end
+    end
+
+    ---------------------------------------------------------------------
+    -- Build, flush to meshes, holograms
+    ---------------------------------------------------------------------
+    local MAT = {}
+    local FL = { VCOL = 16, ALPHATEST = 256, NOCULL = 8192 }
+    local RTN = {}
+    local function rtName(n) return "skylib_" .. n end
+
+    local function makeMats()
+        for _, n in ipairs(MATS) do
+            local rt = rtName(n)
+            local ok = pcall(function() if not render.renderTargetExists(rt) then render.createRenderTarget(rt) end end)
+            local okm, m = pcall(material.create, "UnlitGeneric")
+            if ok and okm and m then
+                m:setTextureRenderTarget("$basetexture", rt)
+                m:setInt("$flags", FL.VCOL + FL.NOCULL + (ALPHA[n] and FL.ALPHATEST or 0))
+                m:recompute()
+                MAT[n] = m
+            end
+        end
+    end
+
+    local colCache = {}
+    local function col(r, g, b, al)
+        r, g, b = floor(max(0, min(255, r))), floor(max(0, min(255, g))), floor(max(0, min(255, b)))
+        local key = ((al * 256 + r) * 256 + g) * 256 + b
+        local c = colCache[key]
+        if not c then c = Color(r, g, b, al) colCache[key] = c end
+        return c
+    end
+
+    local MESHES, HOLOS = {}, {}
+    local function flush(name)
+        local g = G[name]
+        if g.nt == 0 then return end
+        local a, ix, vo = g.a, g.ix, g.vo
+        local CH = 20000
+        local part = 0
+        for t0 = 1, g.nt, CH do
+            local t1 = min(g.nt, t0 + CH - 1)
+            local T = {}
+            local n = 0
+            T.tag = name                    -- read by sfsim's mesh dump only
+            for t = t0, t1 do
+                for s = 1, 3 do
+                    local iv = ix[(t - 1) * 3 + s]
+                    local v = vo[iv]
+                    if not v then
+                        local o = (iv - 1) * 8
+                        v = { pos = Vector(a[o + 1], a[o + 2], a[o + 3]), u = a[o + 4], v = a[o + 5], color = col(a[o + 6], a[o + 7], a[o + 8], g.al) }
+                        vo[iv] = v
+                    end
+                    n = n + 1
+                    T[n] = v
+                end
+                if t % 25 == 0 then tick() end
+            end
+            local ok, m = pcall(mesh.createFromTable, T, true)
+            if ok and m then
+                MESHES[#MESHES + 1] = { mesh = m, mat = name }
+                SKYLIB.meshes = SKYLIB.meshes + 1
+                SKYLIB.tris = SKYLIB.tris + (t1 - t0 + 1)
+                SKYLIB.names[#SKYLIB.names + 1] = name
+            else
+                print("[sky library] mesh failed: " .. tostring(type(m) == "table" and m.message or m))
+            end
+            part = part + 1
+            tick()
+        end
+        g.a, g.ix, g.vo = {}, {}, {}
+    end
+
+    local function build()
+        local rng = mkrng(20260101)
+        makeMats()
+        H.keel() tick()
+        H.base() tick()
+        H.tiers(rng) tick()
+        H.storey("L0", 0, rng) tick()
+        H.storey("L2", 290, rng) tick()
+        H.tower() tick()
+        H.roof(rng) tick()
+        H.terrace(rng) tick()
+        if CFG.tree then H.tree(rng) end
+        tick()
+        for _, n in ipairs(MATS) do flush(n) end
+        -- one hologram per mesh
+        local o = SKYLIB.origin
+        for _, m in ipairs(MESHES) do
+            local h = hologram.create(o, Angle(0, 0, 0), "models/holograms/cube.mdl")
+            if not h then print("[sky library] hologram limit reached: part of the building is missing")
+            else
+                h:setMesh(m.mesh)
+                if MAT[m.mat] then h:setMeshMaterial(MAT[m.mat]) end
+                h:setRenderBounds(Vector(-1300, -1200, -560), Vector(1300, 1200, 1250))
+                HOLOS[#HOLOS + 1] = h
+            end
+            tick()
+        end
+        SKYLIB.ready = true
+    end
+
+    ---------------------------------------------------------------------
+    -- Textures (painted once into 1024 px render targets)
+    ---------------------------------------------------------------------
+    local PT = {}
+    local function setc(r, g, b, a) render.setRGBA(r, g, b, a or 255) end
+    local function rect(x, y, w, h) render.drawRect(x, y, w, h) end
+
+    function PT.grille(rng)
+        render.clear(Color(214, 220, 224, 255), true)
+        for py = 0, 3 do
+            for px = 0, 3 do
+                local br = 196 + rng() * 40
+                setc(br, br + 5, br + 8) rect(px * 256 + 4, py * 256 + 4, 248, 248)
+                if rng() < 0.75 then
+                    for sx = px * 256 + 12, px * 256 + 236, 9 do
+                        setc(110, 122, 132) rect(sx, py * 256 + 16, 3, 224)
+                        setc(240, 244, 246) rect(sx + 3, py * 256 + 16, 2, 224)
+                    end
+                else
+                    for sy = py * 256 + 14, py * 256 + 236, 24 do setc(120, 130, 140) rect(px * 256 + 10, sy, 236, 4) end
+                end
+                setc(70, 80, 90)
+                for _, c in ipairs({ { 8, 8 }, { 242, 8 }, { 8, 242 }, { 242, 242 } }) do rect(px * 256 + c[1], py * 256 + c[2], 5, 5) end
+            end
+            coroutine.yield()
+        end
+        setc(64, 74, 82)
+        for k = 0, 3 do rect(0, k * 256 - 2, 1024, 5) rect(k * 256 - 2, 0, 5, 1024) end
+        setc(255, 176, 70)
+        for i = 1, 14 do rect(floor(rng() * 1000), floor(rng() * 1000), 9, 5) end
+    end
+
+    function PT.frame(rng)
+        render.clear(Color(0, 0, 0, 0), true)
+        setc(172, 188, 198) rect(0, 0, 22, 1024) rect(0, 0, 1024, 16) rect(0, 1008, 1024, 16) rect(0, 404, 1024, 9)
+        setc(222, 230, 236) rect(22, 0, 5, 1024) rect(0, 16, 1024, 4)
+    end
+
+    function PT.books(rng)
+        render.clear(Color(52, 38, 30, 255), true)
+        local pal = { { 150, 52, 44 }, { 52, 84, 150 }, { 56, 120, 70 }, { 180, 150, 90 }, { 110, 70, 130 }, { 200, 120, 60 }, { 90, 90, 96 }, { 170, 60, 80 } }
+        for row = 0, 4 do
+            local y0 = row * 205
+            setc(92, 68, 46) rect(0, y0 + 190, 1024, 15)
+            local x = 6
+            while x < 1010 do
+                local w = 10 + floor(rng() * 14)
+                local h = 120 + floor(rng() * 60)
+                local c = pal[1 + floor(rng() * #pal)]
+                local s = 0.75 + rng() * 0.4
+                setc(c[1] * s, c[2] * s, c[3] * s) rect(x, y0 + 190 - h, w, h)
+                setc(220, 200, 150) rect(x + 2, y0 + 190 - h + 18, w - 4, 4)
+                x = x + w + 1
+            end
+            coroutine.yield()
+        end
+    end
+
+    function PT.deck(rng)
+        render.clear(Color(200, 202, 208, 255), true)
+        for gy = 0, 7 do
+            for gx = 0, 7 do
+                local b = 180 + rng() * 60
+                setc(b, b, b + 6) rect(gx * 128 + 3, gy * 128 + 3, 122, 122)
+            end
+            if gy % 2 == 1 then coroutine.yield() end
+        end
+        setc(120, 124, 132) for k = 0, 7 do rect(0, k * 128 - 2, 1024, 4) rect(k * 128 - 2, 0, 4, 1024) end
+    end
+
+    function PT.bark(rng)
+        render.clear(Color(170, 158, 146, 255), true)
+        for i = 1, 70 do
+            local x = rng() * 1024
+            local px, py = x, 0
+            local c = 60 + floor(rng() * 50)
+            setc(c, c * 0.8, c * 0.7)
+            for s = 1, 8 do
+                local nx = x + sin(s * 0.9 + i) * 14
+                local ny = s * 128
+                render.drawLine(px, py, nx, ny)
+                render.drawLine(px + 1, py, nx + 1, ny)
+                render.drawLine(px + 2, py, nx + 2, ny)
+                px, py = nx, ny
+            end
+            if i % 10 == 0 then coroutine.yield() end
+        end
+        setc(215, 205, 190)
+        for i = 1, 30 do local x = rng() * 1024 rect(x, 0, 3, 1024) end
+    end
+
+    function PT.leaf(rng)
+        render.clear(Color(0, 0, 0, 0), true)
+        for i = 1, 140 do
+            local cx, cy = 40 + rng() * 944, 40 + rng() * 944
+            local a = rng() * 2 * pi
+            local l, w = 38 + rng() * 26, 12 + rng() * 8
+            local dx, dy = cos(a), sin(a)
+            local s = 130 + rng() * 120
+            setc(s * 0.7, s, s * 0.55)
+            render.drawPoly({ { x = cx - dx * l, y = cy - dy * l }, { x = cx - dy * w, y = cy + dx * w }, { x = cx + dx * l, y = cy + dy * l }, { x = cx + dy * w, y = cy - dx * w } })
+            if i % 35 == 0 then coroutine.yield() end
+        end
+    end
+
+    function PT.glow(rng)
+        render.clear(Color(255, 255, 255, 255), true)
+    end
+
+    local jobs, jobN, texDone = {}, 0, false
+    for _, n in ipairs(MATS) do jobs[#jobs + 1] = n end
+    local cur
+    hook.add("renderoffscreen", "skylib_paint", function()
+        if texDone or not SKYLIB.origin or SKYLIB.denied then return end
+        if not cur then
+            local n = jobs[1]
+            if not n then texDone = true return end
+            local rt = rtName(n)
+            if not (render.renderTargetExists(rt) and MAT[n]) then return end   -- meshes/materials not made yet
+            cur = { name = n, rt = rt, co = coroutine.create(function() PT[n](mkrng(7 + #n)) end) }
+        end
+        render.selectRenderTarget(cur.rt)
+        local t0 = cpuUsed()
+        while cpuUsed() - t0 < 0.0004 and coroutine.status(cur.co) ~= "dead" do
+            local ok, err = pcall(coroutine.resume, cur.co)   -- SF resume is unprotected
+            if not ok then print("[sky library] paint failed: " .. tostring(type(err) == "table" and err.message or err)) texDone = true break end
+            if cpuAverage() > cpuMax() * 0.4 then break end
+        end
+        render.selectRenderTarget()
+        if coroutine.status(cur.co) == "dead" then table.remove(jobs, 1) cur = nil end
+    end)
+
+    ---------------------------------------------------------------------
+    -- Control
+    ---------------------------------------------------------------------
+    local PERMS = { "mesh", "material.create", "render.offscreen", "hologram.create" }
+    local co, started, hinted = nil, false, false
+    local function permsOK()
+        for _, p in ipairs(PERMS) do
+            local ok, has = pcall(hasPermission, p)
+            if ok and not has then return false end
+        end
+        return true
+    end
+    pcall(setupPermissionRequest, PERMS, "Sky Library needs to build its meshes on holograms.", true)
+
+    local function begin()
+        if started or not SKYLIB.origin then return end
+        if not permsOK() then
+            SKYLIB.denied = true
+            if not hinted then hinted = true print("[sky library] permissions not granted: press E on the chip or ask the admin") end
+            return
+        end
+        SKYLIB.denied = false
+        started = true
+        co = coroutine.create(build)
+    end
+
+    net.receive("skylib_origin", function()
+        SKYLIB.origin = net.readVector()
+        begin()
+    end)
+    hook.add("permissionrequest", "skylib_perm", function() begin() end)
+
+    hook.add("think", "skylib_think", function()
+        if not co or coroutine.status(co) == "dead" then return end
+        local ok, err = pcall(coroutine.resume, co)   -- SF resume is unprotected
+        if not ok then
+            print("[sky library] build failed: " .. tostring(type(err) == "table" and err.message or err))
+            co = nil
+        end
+    end)
+
+    hook.add("removed", "skylib_removed", function()
+        for _, h in ipairs(HOLOS) do if isValid(h) then h:remove() end end
+        for _, m in ipairs(MESHES) do pcall(m.mesh.destroy, m.mesh) end
+        HOLOS, MESHES = {}, {}
+    end)
+end

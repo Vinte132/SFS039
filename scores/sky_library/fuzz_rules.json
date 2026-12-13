@@ -1,0 +1,1 @@
+{"asserts": ["#L.SKYLIB.props <= 60", "#L.SKYLIB.props <= L.SKYLIB.want", "CL.SKYLIB.tris <= 90000", "CL.SKYLIB.meshes <= 12"]}

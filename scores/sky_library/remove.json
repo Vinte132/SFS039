@@ -19,5 +19,7 @@
   "asserts": [
    "return (function() local n=0 for _,e in ipairs(ents) do if e.model and string.find(e.model,'hunter/plates',1,true) then n=n+1 end end return n==0 end)()"
   ]
- }
+ },
+ "deferred_remove": false,
+ "screen": false
 }

@@ -117,5 +117,16 @@
   "GC/JIT cost in the real game",
   "entity interpolation of the cabin props at 10 Hz idle",
   "seated driving by a real player (the sim uses the mkdrive_titan.py seated copy)"
- ]
+ ],
+ "review_fixes": {
+  "calm_props": "owner forces a snapshot when calm/asleep flags change; server resets FOLLOW.next and dirty on calm rising edge so all cabin props are placed in the next update (score calm_props.json)",
+  "stale_players": "BX.ps records hold the player, pruned in scanPeople; greet/curious checks isValid (leave_stale.json)",
+  "mech_do_driving": "chat refused while DRIVE, driveBeh clears BEH.req (drive_req.json, seated copy)",
+  "hit_during_build": "BEH.hit and PPL.startle cleared before the build-time return (startle_build.json)",
+  "leave_safety": "filt() skips invalid players and rebuilds at once when a listed player turns invalid; net.send lists purged with isValid (verified with the leave hooks renamed: fuzz_8c9eaddb, fuzz_6177139f)",
+  "hooks": "PlayerDisconnect [SH] (networkid,name,player,reason,isbot) libs_sh/hook.lua:681; PlayerDisconnected [SV] (Player ply) libs_sh/hook.lua:103; confirmed with sfsim.py api --hook",
+  "server_cpu_driver_seated_public": "peak 32%, steady 32% of 1200us (drive_anim on the seated copy)",
+  "fuzz_after_fixes": "12 runs/60s, coverage 84.6%, 1 fail (cpu 100% on the coverage-instrumented run, flaky: 0/2 reproduce without coverage)",
+  "mech_do_chat_echo": "server mech_chat hook only handles exact !mech, !mech status, !mech recall/!mechhere; '!mech do' and '!mech mood' are NOT hidden"
+ }
 }

@@ -70,6 +70,21 @@ local CFG = {
     hatchSpeed = 110,     -- degrees per second
     doorRange = 80,       -- a player this close opens the sliding bulkhead
     serverHz = 33,        -- cabin prop updates per second while moving
+    -- v10: behaviour and animation layers (tuned by the optimizer)
+    breathAmp = 3,        -- breathing height range (u, peak to peak)
+    breathRate = 0.3,     -- breaths per second
+    leanPitch = 2.92,        -- degrees of pitch at full acceleration
+    leanRoll = 2.57,         -- degrees of roll at full side acceleration
+    leanSpring = 8.84,      -- lean spring stiffness (1/s)
+    bobAmp = 1.46,           -- gait bob (u)
+    squash = 12.4,          -- landing squash depth (u)
+    squashSpring = 6.56,    -- landing squash spring (1/s)
+    riderScale = 0.3,     -- lean and bob are scaled by this while the cabin holds riders
+    -- fixed design values
+    seeRange = 1400,      -- a person this close is watched, greeted, woken for
+    calmRange = 600,      -- a person this close (or in the cabin) keeps the body still
+    sleepAfter = 45,      -- seconds alone before it sleeps
+    behaviours = true,
 }
 
 local msqrt, mabs, mmin, mmax, msin, mcos, matan2, mexp, mpi, mfloor = math.sqrt, math.abs, math.min, math.max, math.sin, math.cos, math.atan2, math.exp, math.pi, math.floor
@@ -125,6 +140,7 @@ local function writeState(S)
     net.writeUInt(mclamp(mfloor(S.charge * 255), 0, 255), 8)
     net.writeBool(S.air) net.writeBool(S.crouch) net.writeBool(S.sprint) net.writeBool(S.drive)
     net.writeBool(S.light) net.writeBool(S.climb)
+    net.writeUInt(S.beh, 8) net.writeUInt(S.behT, 16) net.writeUInt(S.flags, 8)   -- v10: behaviour id, start (1/50 s, wrapped), flags (1 calm, 2 asleep, 4 hit)
 end
 local function readState()
     local S = {}
@@ -137,6 +153,7 @@ local function readState()
     S.charge = net.readUInt(8) / 255
     S.air, S.crouch, S.sprint, S.drive = net.readBool(), net.readBool(), net.readBool(), net.readBool()
     S.light, S.climb = net.readBool(), net.readBool()
+    S.beh, S.behT, S.flags = net.readUInt(8), net.readUInt(16), net.readUInt(8)
     return S
 end
 
@@ -345,6 +362,24 @@ if SERVER then
             if last and ply ~= OWNER then net.start("mech_st") writeState(last) net.send(ply) end
         end)
     end)
+    -- damage to the chip or the body: tell the owner's client (flags bit 4 of a normal mech_st message)
+    local hitT = 0
+    hook.add("EntityTakeDamage", "mech_hit", function(target)
+        if target ~= CHIP and target ~= ANCHOR then return end
+        local t = curtime()
+        if t < hitT or not last then return end
+        hitT = t + 0.25
+        local f = last.flags
+        last.flags = f + 4
+        net.start("mech_st") writeState(last) net.send(OWNER)
+        last.flags = f
+    end)
+    -- a player left: drop them from the send lists now (a stale player makes net.send throw)
+    hook.add("PlayerDisconnected", "mech_leave_ready", function(ply)
+        ready[ply] = nil
+        rebuildReady()
+        othersT = 0
+    end)
     hook.add("PlayerEnteredVehicle", "mech_enter", function(ply, veh)
         if not PILOT or veh ~= PILOT then return end
         if ply ~= OWNER then pcall(veh.ejectDriver, veh) return end
@@ -396,12 +431,13 @@ if SERVER then
     end)
 
     -- ---- follow: move the cabin with the body; hatch and door ------------------
-    local FOLLOW = { next = 0, lp = Vector(0, 0, 0), la = Angle(0, 0, 0), have = false, doorT = 0, parkT = nil }
-    local function moved()
+    local FOLLOW = { fullT = 0, dirty = false, si = 0, done = 0, anchorIt = nil, next = 0, lp = Vector(0, 0, 0), la = Angle(0, 0, 0), have = false, doorT = 0, parkT = nil }
+    local function moved(slow)
         local lp, la = FOLLOW.lp, FOLLOW.la
         local d = (POSEV.x - lp.x) ^ 2 + (POSEV.y - lp.y) ^ 2 + (POSEV.z - lp.z) ^ 2
         local da = mabs(POSEA.p - la.p) + mabs(POSEA.y - la.y) + mabs(POSEA.r - la.r)
-        if not FOLLOW.have or d > 0.0025 or da > 0.01 then
+        -- breathing only: move the cabin props in steps of ~0.8 u / 0.25 deg (every prop costs CPU; the engine interpolates)
+        if not FOLLOW.have or d > (slow and 0.64 or 0.0025) or da > (slow and 0.25 or 0.01) then
             lp.x, lp.y, lp.z, la.p, la.y, la.r, FOLLOW.have = POSEV.x, POSEV.y, POSEV.z, POSEA.p, POSEA.y, POSEA.r, true
             return true
         end
@@ -412,10 +448,12 @@ if SERVER then
         if t < FOLLOW.next or not ANCHOR then return end
         local dt = t - (FOLLOW.lastT or t)
         FOLLOW.lastT = t
-        FOLLOW.next = t + 1 / CFG.serverHz
+        -- full rate while driving or moving; 16 Hz for the fast behaviours (shake, wake, startle); 10 Hz otherwise (props are interpolated by the engine)
+        local S = last
+        local fast = S and (S.drive or S.air or (S.vx * S.vx + S.vy * S.vy + S.vz * S.vz) > 1)
+        FOLLOW.next = t + 1 / (fast and CFG.serverHz or ((S and (S.beh == 5 or S.beh == 10 or S.beh == 11)) and 16 or 10))
         if not poseAt(t - 0.08) then return end
         -- parked: unmanned, on level ground and still for a second -> hatch opens into a ramp
-        local S = last
         local still = S and not S.drive and not S.air and S.uz > 0.85 and (S.vx * S.vx + S.vy * S.vy + S.vz * S.vz) < 100
         if still then FOLLOW.parkT = FOLLOW.parkT or t else FOLLOW.parkT = nil end
         HATCH.target = (FOLLOW.parkT and t - FOLLOW.parkT > 1) and HATCH_OPEN or 0
@@ -448,8 +486,34 @@ if SERVER then
             doorLocal(DOOR.item)
             anim = true
         end
-        if moved() then
-            for _, it in ipairs(BUILT) do place(it) end
+        -- nobody near (not calm, not driving): only the parts that are seen (body, ramp, door) follow every update;
+        -- the invisible cabin props catch up twice a second. Near people they all follow, as in v9.
+        local far = S and not S.drive and (S.flags % 2) < 1
+        if not FOLLOW.anchorIt then
+            for _, it in ipairs(BUILT) do if it.kind == "anchor" then FOLLOW.anchorIt = it end end
+        end
+        local mv = moved(not far and not fast and not (S and S.beh ~= 1 and S.beh ~= 9))
+        if mv or FOLLOW.dirty then
+            if far then
+                if mv then
+                    if FOLLOW.anchorIt then place(FOLLOW.anchorIt) end
+                    if HATCH.item.e then place(HATCH.item) end
+                    if DOOR.item.e then place(DOOR.item) end
+                end
+                if t >= FOLLOW.fullT then                            -- the other props catch up, 8 per update (no CPU spike)
+                    local n = #BUILT
+                    for _ = 1, 8 do
+                        FOLLOW.si = FOLLOW.si % n + 1
+                        place(BUILT[FOLLOW.si])
+                        FOLLOW.done = FOLLOW.done + 1
+                    end
+                    if FOLLOW.done >= n then FOLLOW.done, FOLLOW.dirty, FOLLOW.fullT = 0, false, t + 0.5 end
+                end
+                if mv then FOLLOW.dirty = true end
+            else
+                for _, it in ipairs(BUILT) do place(it) end
+                FOLLOW.dirty, FOLLOW.done, FOLLOW.fullT = false, 0, t + 0.5
+            end
         elseif anim then
             if HATCH.item.e then place(HATCH.item) end
             if DOOR.item.e then place(DOOR.item) end
@@ -470,21 +534,26 @@ local DRIVE = false                 -- the owner is in the pilot seat (everyone 
 -- ---- the state everyone renders from ------------------------------------------
 local ST = { t = 0, px = 0, py = 0, pz = 0, ux = 0, uy = 0, uz = 1, fx = 1, fy = 0, fz = 0, vx = 0, vy = 0, vz = 0,
              lookY = 0, lookP = 0, charge = 0, air = false, crouch = false, sprint = false, drive = false, light = false,
-             climb = true, h = CFG.restH }
+             climb = true, h = CFG.restH, beh = 1, behT = 0, flags = 0 }
 MECH = ST                            -- global: lets tools inspect it
 
 -- ---- traces (the Titan's own props never count as ground) -------------------
-local FILTER, filterT = {}, -1
+local FILTER, filterT, LEFT = {}, -1, nil
 local function filt()
     local t = curtime()
     if t > filterT then
         filterT = t + 1.5
-        FILTER = find.allPlayers()
+        FILTER = {}
+        for _, p in ipairs(find.allPlayers()) do
+            if p ~= LEFT then FILTER[#FILTER + 1] = p end
+        end
         FILTER[#FILTER + 1] = CHIP
         for _, e in ipairs(MPROPS) do if isValid(e) then FILTER[#FILTER + 1] = e end end
     end
     return FILTER
 end
+-- a player left: the trace filter must not keep the stale entity
+hook.add("PlayerDisconnect", "mech_leave_filter", function(_, _, ply) LEFT, filterT = ply, -1 end)
 local TA, TB = Vector(0, 0, 0), Vector(0, 0, 0)
 local function ray(ax, ay, az, bx, by, bz)
     TA.x, TA.y, TA.z, TB.x, TB.y, TB.z = ax, ay, az, bx, by, bz
@@ -688,6 +757,7 @@ local function face4(L, p, n, c, emit, raw)
         v[k] = vtx(q[1], q[2], q[3], n[1], n[2], n[3], colr(L, q[1], q[2], q[3], n[1], n[2], n[3], c, emit, raw), u, w)
     end
     quad(L, v[1], v[2], v[3], v[4])
+    Y()                                              -- (only ever called inside the mesh coroutine)
 end
 local BOXF = {
     { { 1, 0, 0 }, { 1, -1, -1 }, { 1, 1, -1 }, { 1, 1, 1 }, { 1, -1, 1 } },
@@ -872,8 +942,8 @@ local function buildHull(OUT, INN, GLS, FUR)
                 end
                 quad(INN, q[1], q[2], q[3], q[4])
             end
+            Y()
         end
-        Y()
     end
     -- blue light lines along both flanks (glow, slightly outside the hull)
     for _, vb in ipairs({ { 1.925 * mpi, 1.935 * mpi }, { 1.065 * mpi, 1.075 * mpi } }) do
@@ -1077,6 +1147,7 @@ local function buildDetails(D, OUT)
                 q[k] = vtx(x, y, z, nx, ny, nz, sky(nx, ny, nz, { 200, 205, 215 }), x / 96, y / 96)
             end
             quad(D, q[1], q[2], q[3], q[4])
+            Y()
         end
     end
     for _, L in ipairs(LEGS) do
@@ -1106,6 +1177,7 @@ local function buildDetails(D, OUT)
                 q[k] = vtx(ex + r * msin(b), yy, EYE_PIVOT[3] + zz, msin(b), mcos(a) * mcos(b), msin(a) * mcos(b), sky(msin(b), mcos(a) * mcos(b), msin(a) * mcos(b), { 232, 234, 240 }))
             end
             quad(OUT, q[1], q[2], q[3], q[4])
+            Y()
         end
     end
 end
@@ -1239,7 +1311,7 @@ local function queueBuild()
     for _, p in ipairs(EYE) do
         Q[#Q + 1] = function()
             local h = newHolo(scaled(p, KE), H.eye)
-            if h and p[12] then H.iris[#H.iris + 1] = { h = h, kind = p[12] } end
+            if h and p[12] then H.iris[#H.iris + 1] = { h = h, kind = p[12], sx = p[8] * KE, sy = p[9] * KE, sz = p[10] * KE, w = 1 } end
         end
     end
     for _, pd in ipairs(PODS) do
@@ -1463,6 +1535,7 @@ end
 
 -- ---- remote: snapshots only drive the animation (the pose comes from the anchor) --
 local SNAP = { list = {}, clock = nil }
+local BEH = { hit = false, req = nil, init = false, nextPick = 0, last = nil, lastSeen = 0, endT = {}, wt = {}, wander = 0 }
 local function lerpN(a, b, t) return a + (b - a) * t end
 local function applySnap(S)
     for k, v in pairs(S) do if k ~= "t" then ST[k] = v end end
@@ -1494,7 +1567,10 @@ local function remoteUpdate(dt)
 end
 net.receive("mech_st", function()
     local S = readState()
-    if IS_OWNER then return end
+    if IS_OWNER then                                  -- the server sends the owner a state only to say the Titan was hit
+        if S.flags >= 4 then BEH.hit = true end
+        return
+    end
     local L = SNAP.list
     if L[#L] and S.t <= L[#L].t then return end
     L[#L + 1] = S
@@ -1539,60 +1615,14 @@ net.receive("mech_recall", function()
     ST.vx, ST.vy, ST.vz, ST.air = 0, 0, 0, false
 end)
 
--- owner: send snapshots (20 Hz while anything moves, 2 Hz at rest)
-local SEND = { t = 0, lastMove = -10 }
-local function sendSnap(t)
-    local moving = ST.drive or ST.air or (ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz) > 1
-    if moving then SEND.lastMove = t end
-    local every = (t - SEND.lastMove < 0.5) and (1 / 20) or 0.5
-    if t - SEND.t < every then return end
-    if net.getBytesLeft() < 400 then return end
-    SEND.t = t
-    ST.t = t
-    net.start("mech_st") writeState(ST) net.send(nil, true)
-end
-
--- ============================================================================
--- BEHAVIOUR (owner decides). The Titan does not turn in place on its own:
--- people may be walking around in the cabin.
--- ============================================================================
-local BEH = { nextFidget = 6, wander = 0 }
-local function nearestPerson(px, py, pz, range)
-    local best, bd = nil, range * range
-    for _, p in ipairs(find.allPlayers()) do
-        if isValid(p) and not (DRIVE and p == OWNER) then
-            local e = p:getEyePos()
-            local d = (e.x - px) ^ 2 + (e.y - py) ^ 2 + (e.z - pz) ^ 2
-            if d < bd then best, bd = e, d end
-        end
-    end
-    return best
-end
-local function ownerBehaviour(t, dt)
-    if ST.drive then return end
-    local e = nearestPerson(ST.px, ST.py, ST.pz, 1400)
-    local fx, fy, fz, ux, uy, uz = ST.fx, ST.fy, ST.fz, ST.ux, ST.uy, ST.uz
-    local lx, ly, lz = cross(ux, uy, uz, fx, fy, fz)
-    if e then
-        local dx, dy, dz = norm(e.x - ST.px, e.y - ST.py, e.z - ST.pz)
-        ST.lookY = matan2(dx * lx + dy * ly + dz * lz, dx * fx + dy * fy + dz * fz) * DEG
-        ST.lookP = -math.asin(mclamp(dx * ux + dy * uy + dz * uz, -1, 1)) * DEG
-    else
-        BEH.wander = BEH.wander + dt
-        ST.lookY = msin(BEH.wander * 0.31) * 26 + msin(BEH.wander * 0.83) * 8
-        ST.lookP = msin(BEH.wander * 0.47) * 8 + 4
-    end
-end
-
 -- ============================================================================
 -- POSE + LEGS (every client)
 -- ============================================================================
 local POSE = { x = 0, y = 0, z = 0, fx = 1, fy = 0, fz = 0, ux = 0, uy = 0, uz = 1, lx = 0, ly = 1, lz = 0,
                power = 0.3, eyeY = 0, eyeP = 0, anchored = false, ang = Angle(0, 0, 0) }
 MECHPOSE = POSE
-local GAIT = { fidgetLeg = nil, fidgetT = 0 }
 local FEET = {}
-for i, L in ipairs(LEGS) do FEET[i] = { x = 0, y = 0, z = 0, step = false, t0 = 0, dur = 0.4, fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0, init = false } end
+for i, L in ipairs(LEGS) do FEET[i] = { x = 0, y = 0, z = 0, step = false, t0 = 0, dur = 0.4, fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0, px = 0, py = 0, pz = 0, init = false } end
 local STEPS = { "npc/strider/strider_step1.wav", "npc/strider/strider_step2.wav", "npc/strider/strider_step3.wav",
                 "npc/strider/strider_step4.wav", "npc/strider/strider_step5.wav", "npc/strider/strider_step6.wav" }
 local SND = { t = 0, n = 0 }
@@ -1609,6 +1639,402 @@ local function toW(x, y, z)
     local P = POSE
     return P.x + P.fx * x + P.lx * y + P.ux * z, P.y + P.fy * x + P.ly * y + P.uy * z, P.z + P.fz * x + P.lz * y + P.uz * z
 end
+-- ============================================================================
+-- BEHAVIOUR + ANIMATION LAYERS (v10). The owner's client decides what the Titan does and
+-- sends only an id, a start time and flags; every client plays the same procedural motion.
+-- The Titan never walks or turns by itself: people may be standing in the cabin.
+-- Body offsets (height, pitch, roll, yaw) go through the snapshot to the server anchor,
+-- so shell, cabin and seats move together. Legs and eye are local.
+-- ============================================================================
+local MB = { act = "watch", actT = 0, seen = {}, calm = false, asleep = false }
+MECHBEH = MB
+local MA = { dz = 0, pitch = 0, roll = 0, stretch = 0, slide = 0 }
+MECHANIM = MA
+local BX = {                    -- behaviour tables: names (id = index), seconds, body ones (refused in calm), idle picks and weights, servo sounds
+    names = { "watch", "greet", "curious", "stretch", "shake", "drum", "shift", "scan", "sleep", "wake", "startle" }, id = {},
+    dur = { watch = 0, greet = 3.4, curious = 4.5, stretch = 5.5, shake = 1.3, drum = 3.6, shift = 5, scan = 5, sleep = 0, wake = 2.2, startle = 0.8 },
+    body = { greet = true, curious = true, stretch = true, shake = true, shift = true, scan = true, sleep = true, wake = true, startle = true },
+    pick = { "stretch", "shake", "drum", "shift", "scan" }, w = { stretch = 1, shake = 0.8, drum = 1, shift = 1, scan = 1.2 },
+    servo = { "npc/dog/dog_servo6.wav", "npc/dog/dog_servo8.wav", "npc/dog/dog_servo7.wav" },
+    -- small helpers: saccade state, blink, sync, a reused colour and size, per-person memory, "who is stepping"
+    sac = { y = 0, p = 0, ty = 0, tp = 0, next = 0 }, blink = { untilT = 0, nextT = 3 }, sync = { id = 1, q = 0 },
+    cc = Color(0, 0, 0), iv = Vector(0, 0, 0), stp = { false, false }, ps = {},
+}
+for i, n in ipairs(BX.names) do BX.id[n] = i end
+-- behaviour output (reset every frame): body offsets, eye and lens values; per-leg lift and forward swing (u)
+local BO = { dz = 0, pitch = 0, roll = 0, yaw = 0, iris = 1, irisW = 1, lens = 0, sweep = 0, sweepY = 0, fast = false }
+local LIFT, SWING = { 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0 }
+-- animation state: lagged yaw, lean springs, gait bob, landing squash, breathing
+local AN = { id = 1, bph = 0, calmK = 0, dz = 0, pitch = 0, roll = 0, yaw = 0, big = false, busy = false,
+             p = 0, pv = 0, r = 0, rv = 0, aF = 0, aL = 0, pvx = 0, pvy = 0, pvz = 0, bz = 0, br = 0,
+             sq = 0, sqv = 0, kick = 0, ant = 0, fall = 0, wasAir = false }
+local SEND = { t = 0, lastMove = -10, force = false }
+local GAIT = { n1 = 0, n2 = 0 }
+local function ease(x) if x <= 0 then return 0 elseif x >= 1 then return 1 end return x * x * (3 - 2 * x) end
+
+-- a behaviour begins (every client): count it, play its sound
+local function behStart(id, t0)
+    local name = BX.names[id] or "drive"
+    MB.act, MB.actT, AN.id = name, t0, id
+    MB.asleep = (name == "sleep")
+    if id == 0 then return end
+    MB.seen[name] = (MB.seen[name] or 0) + 1
+    if VIEW.d2 < 2600 * 2600 and H.body then
+        if name == "greet" then playAt(H.body, "npc/scanner/scanner_blip1.wav", 75, 140, 0.7)
+        elseif name == "scan" then playAt(H.body, "npc/scanner/scanner_blip1.wav", 75, 90, 0.7)
+        elseif name == "startle" then playAt(H.body, "npc/scanner/scanner_electric1.wav", 75, 110, 0.7)
+        elseif name == "shake" or name == "stretch" or name == "wake" or name == "shift" then
+            playAt(H.body, BX.servo[1 + mfloor(t0 * 7) % 3], 70, 100, 0.6)
+        end
+    end
+end
+-- the owner starts one now
+local function startBeh(name, t)
+    local q = mfloor(t * 50)
+    ST.beh, ST.behT = BX.id[name], q % 65536
+    behStart(BX.id[name], q / 50)
+    SEND.force = true
+    if name ~= "watch" then BEH.last = name end
+end
+-- every other client reads it from the snapshot
+local function remoteBeh(t)
+    if ST.beh ~= BX.sync.id or ST.behT ~= BX.sync.q then
+        BX.sync.id, BX.sync.q = ST.beh, ST.behT
+        local q = ST.behT + mfloor((t * 50 - ST.behT) / 65536 + 0.5) * 65536
+        behStart(ST.beh, q / 50)
+    end
+    local f = ST.flags
+    MB.calm = (f % 2) >= 1
+    MB.asleep = (f % 4) >= 2
+end
+
+-- the motion of one behaviour at time tau after its start (all clients, same formulas)
+local function runBeh(name, tau, calm)
+    local dur = BX.dur[name]
+    if not dur then return end
+    local e
+    if dur > 0 then
+        local ee = mmin(0.6, dur * 0.3)
+        e = ease(tau / ee) * ease((dur - tau) / ee)
+    else
+        e = ease(tau / 1.2)
+    end
+    local look = mclamp(ST.lookY * 0.22, -6, 6)
+    if name == "watch" then
+        BO.yaw = look * e
+    elseif name == "greet" then
+        BO.dz, BO.pitch, BO.yaw = 14 * e, -3 * e, look * e
+        LIFT[1] = 120 * e
+        SWING[1] = 55 * msin(mclamp((tau - 0.5) / 2.4, 0, 1) * 4 * mpi) * e
+        BO.iris = 1 + 0.6 * mmax(0, 1 - tau / 0.6)
+        BO.fast = true
+    elseif name == "curious" then
+        BO.pitch, BO.roll, BO.dz, BO.yaw = 7 * e, 4 * e, -4 * e, look * e
+        BO.irisW = 1 - 0.45 * e
+    elseif name == "stretch" then
+        local s = msin(2 * mpi * tau / dur)
+        local a, b = mmax(s, 0) * e, mmax(-s, 0) * e
+        BO.pitch, BO.dz = 8 * a - 6 * b, -5 * a + 5 * b
+        LIFT[1], LIFT[2], SWING[1], SWING[2] = 12 * a, 12 * a, 45 * a, 45 * a
+        LIFT[5], LIFT[6], SWING[5], SWING[6] = 8 * b, 8 * b, -40 * b, -40 * b
+    elseif name == "shake" then
+        local d = mexp(-3.2 * tau)
+        BO.roll, BO.pitch, BO.dz = 7 * d * msin(tau * 34.5), 1.6 * d * msin(tau * 25 + 1), 2 * d * msin(tau * 44)
+    elseif name == "drum" then
+        for i = 1, calm and 2 or 6 do
+            local k = tau - 0.15 - (i - 1) * 0.4
+            if k > 0 and k < 0.5 then LIFT[i] = 30 * mmax(0, msin(k * 8 * mpi)) end
+        end
+    elseif name == "shift" then
+        local s = msin(tau * 2.2)
+        BO.roll, BO.dz = 3.5 * s * e, -2 * mabs(s) * e
+        local ul, ur = ease((s - 0.3) / 0.5) * 26 * e, ease((-s - 0.3) / 0.5) * 26 * e
+        for i = 1, 6 do LIFT[i] = LEGS[i].side > 0 and ul or ur end
+    elseif name == "scan" then
+        BO.dz, BO.pitch = 10 * e, -2 * e
+        BO.sweep, BO.sweepY = e, -90 + 180 * ease((tau - 0.4) / 4.2)
+        BO.lens = (0.5 + 0.5 * msin(tau * 7)) * e
+        BO.fast = true
+    elseif name == "sleep" then
+        BO.dz, BO.iris, BO.irisW = -9 * e, 1 - 0.9 * e, 1 - 0.5 * e
+        local k = mfloor(tau / 11)
+        local ph = tau - k * 11 - 4
+        if tau > 6 and ph > 0 and ph < 0.5 then LIFT[1 + (k * 5) % 6] = 14 * msin(mpi * ph / 0.5) end
+    elseif name == "wake" then
+        local ramp = ease(tau)
+        BO.dz = -9 * mexp(-1.6 * tau) * mcos(3.4 * tau)
+        BO.iris = (0.1 + 0.9 * ramp) * ((tau < 1 and msin(tau * 38) <= 0) and 0.45 or 1)
+        BO.irisW = 0.5 + 0.5 * ramp
+        BO.fast = true
+    elseif name == "startle" then
+        local s = (tau < 0.12 and tau / 0.12 or mexp(-(tau - 0.12) * 3.5)) * ease((dur - tau) / 0.25)
+        BO.pitch, BO.dz, BO.roll, BO.iris = -9 * s, -14 * s, 3 * s, 1 + 0.6 * s
+        BO.fast = true
+    end
+end
+
+-- one animation frame (owner every frame, other clients when near): behaviour + breathing + drive layers.
+-- Fills AN.dz / pitch / roll / yaw (the body offsets) and the probe table MECHANIM.
+local function animStep(t, dt)
+    local S = ST
+    local drive = S.drive or DRIVE
+    BO.dz, BO.pitch, BO.roll, BO.yaw, BO.iris, BO.irisW, BO.lens, BO.sweep, BO.fast = 0, 0, 0, 0, 1, 1, 0, 0, false
+    for i = 1, 6 do LIFT[i], SWING[i] = 0, 0 end
+    local calm = MB.calm
+    AN.calmK = mclamp(AN.calmK + (calm and 1 or -1) * dt * 1.6, 0, 1)
+    local kc = 1 - AN.calmK
+    if not drive then
+        runBeh(MB.act, t - MB.actT, calm)
+        if MB.act ~= "drum" and kc < 1 then
+            for i = 1, 6 do LIFT[i], SWING[i] = LIFT[i] * kc, SWING[i] * kc end
+        end
+    end
+    -- breathing: always on, deeper and slower asleep, small in calm
+    local asleep = MB.asleep
+    AN.bph = AN.bph + dt * 2 * mpi * CFG.breathRate * (asleep and 0.45 or 1)
+    local bk = CFG.breathAmp * (asleep and 1.6 or 1) * (0.3 + 0.7 * kc) * (drive and 0.5 or 1)
+    local bdz, bp = bk * 0.5 * msin(AN.bph), 0.25 * (0.3 + 0.7 * kc) * msin(AN.bph + 0.9)
+    -- drive layers: lean (acceleration springs), gait bob, air pose, landing squash
+    local ux, uy, uz = S.ux, S.uy, S.uz
+    local lx, ly, lz = cross(ux, uy, uz, S.fx, S.fy, S.fz)
+    local rs = (HUDS.cabin or 0) > 0 and CFG.riderScale or 1
+    local ax, ay, az = (S.vx - AN.pvx) / dt, (S.vy - AN.pvy) / dt, (S.vz - AN.pvz) / dt
+    AN.pvx, AN.pvy, AN.pvz = S.vx, S.vy, S.vz
+    local lim = CFG.accel * 1.3
+    local kf = smoothK(14, dt)
+    AN.aF = AN.aF + (mclamp(ax * S.fx + ay * S.fy + az * S.fz, -lim, lim) - AN.aF) * kf
+    AN.aL = AN.aL + (mclamp(ax * lx + ay * ly + az * lz, -lim, lim) - AN.aL) * kf
+    local tp, tr, bz, br = 0, 0, 0, 0
+    local sp = msqrt(S.vx * S.vx + S.vy * S.vy + S.vz * S.vz)
+    if drive then
+        if S.air then
+            tp = mclamp((S.vx * ux + S.vy * uy + S.vz * uz) / -700, -1, 1) * 4
+        else
+            tp = (CFG.leanPitch * mclamp(AN.aF / (CFG.accel * 0.7), -1, 1) + (S.sprint and CFG.leanPitch * 0.5 or 0)) * rs
+            tr = -CFG.leanRoll * mclamp(AN.aL / (CFG.accel * 0.7), -1, 1) * rs
+            local spd = mclamp(sp / CFG.walkSpeed, 0, 1.6)
+            bz = -CFG.bobAmp * 0.4 * spd * (GAIT.n1 + GAIT.n2) * rs
+            br = CFG.bobAmp * 0.25 * spd * (GAIT.n1 - GAIT.n2) * rs
+        end
+    end
+    local w = CFG.leanSpring
+    AN.pv = AN.pv + (w * w * (tp - AN.p) - 1.6 * w * AN.pv) * dt
+    AN.p = AN.p + AN.pv * dt
+    AN.rv = AN.rv + (w * w * (tr - AN.r) - 1.6 * w * AN.rv) * dt
+    AN.r = AN.r + AN.rv * dt
+    local kb = smoothK(10, dt)
+    AN.bz, AN.br = AN.bz + (bz - AN.bz) * kb, AN.br + (br - AN.br) * kb
+    -- landing: a downward kick into a spring with one overshoot; anticipation while Space is held
+    if S.air then
+        local vn = -(S.vx * ux + S.vy * uy + S.vz * uz)
+        if vn > AN.fall then AN.fall = vn end
+        AN.wasAir = true
+    elseif AN.wasAir then
+        AN.wasAir = false
+        AN.kick = AN.kick + CFG.squash * CFG.squashSpring * 2.4 * mclamp(AN.fall / 650, 0.15, 1)
+        AN.fall = 0
+    end
+    local take = AN.kick * mmin(1, dt / 0.07)             -- the landing impact is spread over ~0.07 s (no velocity step)
+    AN.kick, AN.sqv = AN.kick - take, AN.sqv - take
+    local ws = CFG.squashSpring
+    AN.sqv = AN.sqv + (-ws * ws * AN.sq - 0.84 * ws * AN.sqv) * dt
+    AN.sq = AN.sq + AN.sqv * dt
+    AN.ant = AN.ant + (-S.charge * CFG.squash * 0.35 - AN.ant) * smoothK(12, dt)
+    -- totals
+    AN.yaw = AN.yaw + (BO.yaw * kc - AN.yaw) * smoothK(2.5, dt)
+    local dz = BO.dz * kc + bdz + AN.bz + AN.sq + AN.ant
+    local pitch = BO.pitch * kc + bp + AN.p
+    local roll = BO.roll * kc + AN.r + AN.br
+    dz, pitch, roll = mclamp(dz, -45, 28), mclamp(pitch, -14, 14), mclamp(roll, -12, 12)
+    AN.dz, AN.pitch, AN.roll = dz, pitch, roll
+    MA.dz, MA.pitch, MA.roll = dz, pitch, roll
+    AN.big = mabs(pitch) + mabs(roll) + mabs(AN.yaw) > 1.5 or mabs(dz) > 6
+    local a = MB.act
+    AN.busy = a == "shake" or a == "wake" or a == "startle" or mabs(AN.p) + mabs(AN.r) + mabs(AN.sq) + mabs(AN.ant) > 0.05
+end
+
+-- ---- owner: who is around (10 Hz), calm zone, triggers ---------------------------
+local PPL = { t = 0, has = false, any = false, ex = 0, ey = 0, ez = 0, enter = nil, curious = nil, startle = false }
+local function scanPeople(t)
+    local dtS = mmax(t - PPL.t, 0.02)
+    PPL.t = t
+    local cx, cy, cz = ST.px, ST.py, ST.pz
+    local see2, calm2, P = CFG.seeRange ^ 2, CFG.calmRange ^ 2, POSE
+    local best, bd = nil, see2
+    local any, calm, startle, curious = false, false, false, nil
+    for _, p in ipairs(find.allPlayers()) do
+        if isValid(p) then
+            local q = p:getPos()
+            local dx, dy, dz = q.x - cx, q.y - cy, q.z - cz
+            local d2 = dx * dx + dy * dy + dz * dz
+            local rec = BX.ps[p]
+            if not rec then rec = { x = q.x, y = q.y, z = q.z, still = 0, inR = false, greetT = -1e9, curT = -1e9, d = 1e9 } BX.ps[p] = rec end
+            local mv = msqrt((q.x - rec.x) ^ 2 + (q.y - rec.y) ^ 2 + (q.z - rec.z) ^ 2) / dtS
+            rec.x, rec.y, rec.z = q.x, q.y, q.z
+            rec.still = mv < 30 and rec.still + dtS or 0
+            local d = msqrt(d2)
+            local closing = (rec.d - d) / dtS
+            if closing > 350 and d < 700 and rec.d - d < 200 then startle = true end
+            rec.d = d
+            local inR = d2 < see2
+            if inR then
+                any = true
+                if d2 < bd then best, bd = p, d2 end
+                if not rec.inR and t - rec.greetT > 60 then PPL.enter = rec end
+                if rec.still > 4 and t - rec.curT > 30 then curious = rec end
+            elseif PPL.enter == rec then PPL.enter = nil end
+            rec.inR = inR
+            local bx = dx * P.fx + dy * P.fy + dz * P.fz
+            local by = dx * P.lx + dy * P.ly + dz * P.lz
+            local bz = dx * P.ux + dy * P.uy + dz * P.uz
+            if d2 < calm2 or (bx > CAB.x0 and bx < CAB.x1 and mabs(by) < CAB.y and bz > CAB.floor - 12 and bz < CAB.ceil) then calm = true end
+        end
+    end
+    PPL.any, PPL.startle, PPL.curious = any, startle, curious
+    PPL.has = best ~= nil
+    if best then
+        local e = best:getEyePos()
+        PPL.ex, PPL.ey, PPL.ez = e.x, e.y, e.z
+    end
+    MB.calm = calm
+end
+local function pickIdle(t)
+    local tot = 0
+    for _, n in ipairs(BX.pick) do
+        local w = 0
+        if n ~= BEH.last and (not MB.calm or n == "drum") and (n ~= "scan" or not PPL.any) then
+            local r = BEH.endT[n]
+            w = BX.w[n] * (r and mmin(1, 0.1 + 0.9 * (t - r) / 40) or 1)
+        end
+        BEH.wt[n] = w
+        tot = tot + w
+    end
+    if tot <= 0 then return nil end
+    local x = mrand(0, tot)
+    for _, n in ipairs(BX.pick) do
+        x = x - BEH.wt[n]
+        if x <= 0 and BEH.wt[n] > 0 then return n end
+    end
+    return BX.pick[1]
+end
+-- chat: "!mech do <name>" starts a behaviour, "!mech mood" prints the current one
+hook.add("PlayerChat", "mech_beh_chat", function(ply, text)
+    if not IS_OWNER or ply ~= OWNER then return end
+    local cmd = string.lower(string.trim(text))
+    if cmd == "!mech mood" then
+        print(string.format("[Lumen Titan] mood: %s for %.1f s%s%s", MB.act, curtime() - MB.actT, MB.calm and ", calm (someone is close)" or "", MB.asleep and ", asleep" or ""))
+    elseif string.sub(cmd, 1, 9) == "!mech do " then
+        BEH.req = string.trim(string.sub(cmd, 10))
+    end
+end)
+-- owner, unmanned: look at people, run the behaviour state machine
+local function ownerBehaviour(t, dt)
+    if t > PPL.t + 0.1 then scanPeople(t) end
+    local fx, fy, fz, ux, uy, uz = ST.fx, ST.fy, ST.fz, ST.ux, ST.uy, ST.uz
+    local lx, ly, lz = cross(ux, uy, uz, fx, fy, fz)
+    if MB.asleep then
+        ST.lookY, ST.lookP = 0, 12
+    elseif PPL.has then
+        local dx, dy, dz = norm(PPL.ex - ST.px, PPL.ey - ST.py, PPL.ez - ST.pz)
+        ST.lookY = matan2(dx * lx + dy * ly + dz * lz, dx * fx + dy * fy + dz * fz) * DEG
+        ST.lookP = -math.asin(mclamp(dx * ux + dy * uy + dz * uz, -1, 1)) * DEG
+    else
+        BEH.wander = BEH.wander + dt
+        ST.lookY = msin(BEH.wander * 0.31) * 26 + msin(BEH.wander * 0.83) * 8
+        ST.lookP = msin(BEH.wander * 0.47) * 8 + 4
+    end
+    if not CFG.behaviours or not MESH.built then return end       -- the show starts when the body is finished
+    if not BEH.init then BEH.init, BEH.nextPick, BEH.lastSeen = true, t + 3, t end
+    if PPL.any then BEH.lastSeen = t end
+    local calm, name = MB.calm, MB.act
+    if BEH.req then
+        local r = BEH.req
+        BEH.req = nil
+        if not BX.id[r] then print("[Lumen Titan] unknown behaviour '" .. r .. "'. Try: " .. table.concat(BX.names, ", "))
+        elseif calm and BX.body[r] then print("[Lumen Titan] someone is close, so the Titan stays calm and will not " .. r .. ".")
+        else startBeh(r, t) BEH.nextPick = t + mrand(2.5, 5) return end
+    end
+    -- hit, or someone rushing at it: flinch (not in the calm zone)
+    if (BEH.hit or PPL.startle) and not calm and name ~= "startle" then
+        BEH.hit = false
+        startBeh("startle", t)
+        return
+    end
+    BEH.hit = false
+    local dur = BX.dur[name]
+    if dur and dur > 0 and t - MB.actT > dur then
+        BEH.endT[name] = t
+        BEH.nextPick = t + mrand(2.5, 5)
+        if name == "wake" and not calm then startBeh("shake", t) else startBeh("watch", t) end
+        return
+    end
+    if name == "sleep" then
+        if PPL.any and t - MB.actT > 2.5 then startBeh("wake", t) end
+    elseif name == "watch" then
+        if PPL.enter and not calm then
+            local rec = PPL.enter
+            PPL.enter, rec.greetT = nil, t
+            startBeh("greet", t)
+        elseif PPL.curious and not calm then
+            PPL.curious.curT = t
+            PPL.curious = nil
+            startBeh("curious", t)
+        elseif not PPL.any and t - BEH.lastSeen > CFG.sleepAfter then
+            startBeh("sleep", t)
+        elseif t > BEH.nextPick then
+            BEH.nextPick = t + mrand(2.5, 5)
+            local n = pickIdle(t)
+            if n then startBeh(n, t) end
+        end
+    end
+end
+-- the owner is driving: behaviours stop (the body follows the pilot)
+local function driveBeh()
+    if ST.beh ~= 0 then
+        ST.beh, ST.behT = 0, 0
+        behStart(0, curtime())
+        MB.calm = false
+        SEND.force = true
+    end
+end
+local function endDrive(t)
+    if ST.beh == 0 then startBeh("watch", t) BEH.nextPick = t + mrand(2.5, 5) end
+end
+
+-- owner: send snapshots (20 Hz while driving, 16 Hz in a fast behaviour, 10 Hz in the others, 5 Hz for breathing). The body offsets
+-- (height, yaw, pitch, roll) are applied to the pose that goes to the server; the sim keeps its own.
+local function writeOffsetState(S)
+    local px, py, pz, ux, uy, uz, fx, fy, fz = S.px, S.py, S.pz, S.ux, S.uy, S.uz, S.fx, S.fy, S.fz
+    local lx, ly, lz = cross(ux, uy, uz, fx, fy, fz)
+    local a = AN.yaw / DEG
+    local cy, sy = mcos(a), msin(a)
+    local f1x, f1y, f1z = fx * cy + lx * sy, fy * cy + ly * sy, fz * cy + lz * sy
+    local l1x, l1y, l1z = lx * cy - fx * sy, ly * cy - fy * sy, lz * cy - fz * sy
+    a = AN.pitch / DEG
+    local cp, sp = mcos(a), msin(a)
+    local f2x, f2y, f2z = f1x * cp - ux * sp, f1y * cp - uy * sp, f1z * cp - uz * sp
+    local u2x, u2y, u2z = ux * cp + f1x * sp, uy * cp + f1y * sp, uz * cp + f1z * sp
+    a = AN.roll / DEG
+    local cr, sr = mcos(a), msin(a)
+    S.px, S.py, S.pz = px + ux * AN.dz, py + uy * AN.dz, pz + uz * AN.dz
+    S.fx, S.fy, S.fz = f2x, f2y, f2z
+    S.ux, S.uy, S.uz = u2x * cr - l1x * sr, u2y * cr - l1y * sr, u2z * cr - l1z * sr
+    writeState(S)
+    S.px, S.py, S.pz, S.ux, S.uy, S.uz, S.fx, S.fy, S.fz = px, py, pz, ux, uy, uz, fx, fy, fz
+end
+local function sendSnap(t)
+    local moving = ST.drive or ST.air or (ST.vx * ST.vx + ST.vy * ST.vy + ST.vz * ST.vz) > 1
+    if moving then SEND.lastMove = t end
+    local every = (t - SEND.lastMove < 0.5) and 0.05 or (AN.busy and 0.0625 or ((MB.act ~= "watch" and MB.act ~= "sleep") and 0.1 or 0.2))
+    if SEND.force then every = 0 end
+    if t - SEND.t < every then return end
+    if net.getBytesLeft() < 400 then return end
+    SEND.t, SEND.force = t, false
+    ST.t = t
+    ST.flags = (MB.calm and 1 or 0) + (MB.asleep and 2 or 0)
+    net.start("mech_st") writeOffsetState(ST) net.send(nil, true)
+end
+
 local function updatePose(t, dt)
     local P = POSE
     local S = ST
@@ -1631,9 +2057,21 @@ local function updatePose(t, dt)
         P.anchored = false
     end
     P.lx, P.ly, P.lz = cross(P.ux, P.uy, P.uz, P.fx, P.fy, P.fz)
-    local ke = smoothK(6, dt)
-    P.eyeY = P.eyeY + (mclamp(S.lookY, -28, 28) - P.eyeY) * ke
-    P.eyeP = P.eyeP + (mclamp(S.lookP, -20, 22) - P.eyeP) * ke
+    -- eye life: it leads the body (the body's yaw and pitch lean are taken off its target), with small fast saccades
+    local sw = BO.sweep
+    local ke = smoothK(sw > 0 and 10 or 6, dt)
+    if t > BX.sac.next then
+        BX.sac.next = t + mrand(0.45, 2.2)
+        local aw = MB.asleep and 0 or 1
+        BX.sac.ty, BX.sac.tp = mrand(-2.6, 2.6) * aw, mrand(-1.6, 1.6) * aw
+    end
+    local ks = smoothK(30, dt)
+    BX.sac.y, BX.sac.p = BX.sac.y + (BX.sac.ty - BX.sac.y) * ks, BX.sac.p + (BX.sac.tp - BX.sac.p) * ks
+    local lY = S.lookY - AN.yaw
+    lY = lY + (BO.sweepY - lY) * sw
+    local lim = 28 + 62 * sw
+    P.eyeY = P.eyeY + (mclamp(lY + BX.sac.y, -lim, lim) - P.eyeY) * ke
+    P.eyeP = P.eyeP + (mclamp(S.lookP - AN.pitch + BX.sac.p, -20, 22) - P.eyeP) * ke
 end
 local function snapFoot(i, ix, iy, iz)
     local P = POSE
@@ -1653,11 +2091,15 @@ local function updateLegs(t, dt, full)
     local P, S = POSE, ST
     local sp = msqrt(S.vx * S.vx + S.vy * S.vy + S.vz * S.vz)
     local thresh = S.sprint and CFG.stepSprint or CFG.stepWalk
-    local dur = mclamp(0.5 - sp * 0.0004, 0.24, 0.5)
+    local dur = mclamp(0.5 - sp * 0.0004, 0.24, 0.5) * (S.crouch and 1.25 or 1)
     local lead = mclamp(0.16 + sp * 0.0002, 0.16, 0.26)
     local spread = S.crouch and 1.1 or 1
-    local stepping = { false, false }
+    local stepping = BX.stp
+    stepping[1], stepping[2] = false, false
     for i = 1, #LEGS do if FEET[i].step then stepping[LEGS[i].g] = true end end
+    GAIT.n1, GAIT.n2 = stepping[1] and 1 or 0, stepping[2] and 1 or 0
+    local liftK = (S.sprint and 1.5 or 1) * (S.crouch and 1.6 or 1)       -- sprint: longer lift; sneak: careful high knees
+    local maxStretch, maxSlide = 0, 0
     local h = S.h
     for i, L in ipairs(LEGS) do
         local F = FEET[i]
@@ -1666,9 +2108,15 @@ local function updateLegs(t, dt, full)
         local rx, ry = L.rest[1] * spread, L.rest[2] * spread
         local ix, iy, iz = toW(rx, ry, -h)
         ix, iy, iz = ix + S.vx * lead, iy + S.vy * lead, iz + S.vz * lead
-        if not F.init then F.x, F.y, F.z = snapFoot(i, ix, iy, iz) F.init = true end
+        if not F.init then
+            F.x, F.y, F.z = snapFoot(i, ix, iy, iz)
+            F.px, F.py, F.pz = F.x, F.y, F.z
+            F.init = true
+        end
         if S.air then
-            local tx, ty, tz = toW(L.rest[1] * 0.6, L.rest[2] * 0.62, -h * 0.45)
+            -- tuck, then reach for the ground as the fall gets faster
+            local rk = mclamp((-(S.vx * S.ux + S.vy * S.uy + S.vz * S.uz) - 80) / 420, 0, 1)
+            local tx, ty, tz = toW(L.rest[1] * (0.6 + 0.4 * rk), L.rest[2] * (0.62 + 0.38 * rk), -h * (0.45 + 0.55 * rk))
             local k = smoothK(7, dt)
             F.x, F.y, F.z = F.x + (tx - F.x) * k, F.y + (ty - F.y) * k, F.z + (tz - F.z) * k
             F.step, F.air = false, true
@@ -1681,37 +2129,38 @@ local function updateLegs(t, dt, full)
             local dx, dy, dz = F.x - ix, F.y - iy, F.z - iz
             local d2 = dx * dx + dy * dy + dz * dz
             local other = stepping[3 - L.g]
-            local fidget = (GAIT.fidgetLeg == i)
-            if not F.step and not fidget and ((d2 > thresh * thresh and not other) or d2 > (thresh * 2.4) ^ 2 or (sp < 5 and d2 > 600 and not other and not stepping[L.g])) then
+            local lifted = LIFT[i] ~= 0 or SWING[i] ~= 0
+            -- (while the body is posed far from its rest, a still Titan does not re-centre its feet)
+            if not F.step and not lifted and ((d2 > thresh * thresh and not other) or d2 > (thresh * 2.4) ^ 2 or (sp < 5 and not AN.big and d2 > 600 and not other and not stepping[L.g])) then
                 F.step, F.t0, F.dur = true, t, dur
                 F.fx, F.fy, F.fz = F.x, F.y, F.z
                 F.tx, F.ty, F.tz = snapFoot(i, ix + S.vx * dur * 0.5, iy + S.vy * dur * 0.5, iz + S.vz * dur * 0.5)
                 stepping[L.g] = true
             end
             if F.step then
+                -- fast lift, soft plant
                 local u = mclamp((t - F.t0) / F.dur, 0, 1)
-                local e = u * u * (3 - 2 * u)
-                local liftH = (6 + mmin(sp, 600) * 0.025) * T.k * msin(mpi * u)
+                local e = 1 - (1 - u) * (1 - u)
+                local liftH = (6 + mmin(sp, 600) * 0.025) * T.k * liftK * msin(mpi * u ^ 0.65)
                 F.x = F.fx + (F.tx - F.fx) * e + P.ux * liftH
                 F.y = F.fy + (F.ty - F.fy) * e + P.uy * liftH
                 F.z = F.fz + (F.tz - F.fz) * e + P.uz * liftH
                 if u >= 1 then
                     F.step = false
                     F.x, F.y, F.z = F.tx, F.ty, F.tz
+                    F.px, F.py, F.pz = F.tx, F.ty, F.tz
                     if full and VIEW.d2 < 2600 * 2600 then
                         playAt(H.legs[i] and H.legs[i].claw, STEPS[1 + (i % 6)], 80, 95 + mrand(-8, 8), 0.45)
                     end
                 end
-            end
-            if fidget then
-                local ft = (t - GAIT.fidgetT) / 2
-                if ft >= 1 then GAIT.fidgetLeg = nil
-                else
-                    local raise = msin(mpi * mclamp(ft * 1.15, 0, 1))
-                    local tap = mmax(0, msin(ft * mpi * 6)) * (ft > 0.35 and 1 or 0)
-                    local ax, ay, az = toW(L.rest[1] * 0.8, L.rest[2] * 0.75, -h + 120 * raise - tap * 46 * raise)
-                    local k = smoothK(8, dt)
-                    F.x, F.y, F.z = F.x + (ax - F.x) * k, F.y + (ay - F.y) * k, F.z + (az - F.z) * k
+            else
+                -- planted: exactly on the plant point, plus the behaviour's lift (a leg that is lifted is not planted)
+                local l, sw = LIFT[i], SWING[i]
+                F.x, F.y, F.z = F.px + P.ux * l + P.fx * sw, F.py + P.uy * l + P.fy * sw, F.pz + P.uz * l + P.fz * sw
+                if not lifted then
+                    local ex, ey, ez = F.x - F.px, F.y - F.py, F.z - F.pz
+                    local sl = msqrt(ex * ex + ey * ey + ez * ez)
+                    if sl > maxSlide then maxSlide = sl end
                 end
             end
         end
@@ -1728,6 +2177,7 @@ local function updateLegs(t, dt, full)
             local dist = msqrt(dx * dx + dy * dy + dz * dz)
             local dnx, dny, dnz = dx / dist, dy / dist, dz / dist
             local a, b = T.a, T.b
+            if dist / (a + b - 0.5) > maxStretch then maxStretch = dist / (a + b - 0.5) end
             dist = mclamp(dist, mabs(a - b) + 1, a + b - 0.5)
             local ox, oy, oz = -inx, -iny, -inz
             local px, py, pz = P.ux + ox * T.pole, P.uy + oy * T.pole, P.uz + oz * T.pole
@@ -1753,6 +2203,7 @@ local function updateLegs(t, dt, full)
             setFrame(leg.claw, tex, tey, tez, cx, cy, cz, u3x, u3y, u3z)
         end
     end
+    if full then MA.stretch, MA.slide = maxStretch, maxSlide end
 end
 
 -- ============================================================================
@@ -1790,16 +2241,26 @@ local function updateBody(t, full)
         if H.globe[2] then GA.p, GA.y = 70, (t * -65) % 360 H.globe[2].h:setLocalAngles(GA) end
     end
     if t > GLOW.t then
-        GLOW.t = t + 0.1
+        GLOW.t = t + (BO.fast and 0.04 or 0.1)
         local pw = P.power * (0.86 + 0.14 * msin(t * 3.1))
         local scan = (t - (HUDS and HUDS.scanT or -10)) < 1 and 1.25 or 1
+        -- blink: the iris dims for ~0.12 s every 3-7 s (not while asleep)
+        if t > BX.blink.nextT then BX.blink.nextT, BX.blink.untilT = t + mrand(3, 7), t + 0.12 end
+        local blink = (t < BX.blink.untilT and not MB.asleep) and 0.12 or 1
+        local k = mmin(1, (0.35 + 0.65 * pw) * scan) * BO.iris * blink
         for _, it in ipairs(H.iris) do
             local base = PAL[it.kind == "iris" and "blue" or (it.kind == "ring" and "blueHi" or "core")][1]
-            local k = mmin(1, (0.35 + 0.65 * pw) * scan)
-            pcall(it.h.setColor, it.h, Color(base.r * k, base.g * k, base.b * k))
+            BX.cc.r, BX.cc.g, BX.cc.b = mmin(255, base.r * k), mmin(255, base.g * k), mmin(255, base.b * k)
+            pcall(it.h.setColor, it.h, BX.cc)
+            if it.kind == "iris" and mabs(it.w - BO.irisW) > 0.02 then       -- the iris narrows (curious, asleep)
+                it.w = BO.irisW
+                BX.iv.x, BX.iv.y, BX.iv.z = it.sx * it.w, it.sy * it.w, it.sz
+                pcall(it.h.setSize, it.h, BX.iv)
+            end
         end
-        local lk = 0.4 + 0.6 * P.power
-        for _, l in ipairs(H.lenses) do pcall(l.setColor, l, Color(CFG.eyeR * lk, CFG.eyeG * lk, CFG.eyeB * lk)) end
+        local lk = (0.4 + 0.6 * P.power) * (1 + 0.8 * BO.lens)
+        BX.cc.r, BX.cc.g, BX.cc.b = mmin(255, CFG.eyeR * lk), mmin(255, CFG.eyeG * lk), mmin(255, CFG.eyeB * lk)
+        for _, l in ipairs(H.lenses) do pcall(l.setColor, l, BX.cc) end
     end
     if VIEW.d2 < 4000 * 4000 then
         local ex, ey, ez, dx, dy, dz = eyeWorld()
@@ -1809,7 +2270,7 @@ local function updateBody(t, full)
         end
         if GLOW.lt then
             pcall(GLOW.lt.setPos, GLOW.lt, Vector(ex + dx * 40, ey + dy * 40, ez + dz * 40))
-            pcall(GLOW.lt.setBrightness, GLOW.lt, 0.5 + 1.5 * P.power)
+            pcall(GLOW.lt.setBrightness, GLOW.lt, (0.5 + 1.5 * P.power) * mmin(BO.iris, 1.3))
             pcall(GLOW.lt.draw, GLOW.lt)
         end
         if ST.light then
@@ -2099,26 +2560,27 @@ hook.add("think", "mech_think", function()
         readInput()
         ST.crouch, ST.sprint = INP.crouch, INP.sprint and (INP.fw ~= 0 or INP.rt ~= 0)
         if ST.drive then
+            driveBeh()
             local cfx, cfy, cfz = camForward()
             local lx, ly, lz = cross(ST.ux, ST.uy, ST.uz, ST.fx, ST.fy, ST.fz)
             ST.lookY = matan2(cfx * lx + cfy * ly + cfz * lz, cfx * ST.fx + cfy * ST.fy + cfz * ST.fz) * DEG
             ST.lookP = -math.asin(mclamp(cfx * ST.ux + cfy * ST.uy + cfz * ST.uz, -1, 1)) * DEG
             if t > HUDS.cabT then HUDS.cabT = t + 0.5 countCabin() end
         else
+            endDrive(t)
             ownerBehaviour(t, dt)
         end
         if ST.drive or VIEW.d2 < 4000 * 4000 then simStep(dt, INP) end
+        animStep(t, dt)
         sendSnap(t)
     else
         remoteUpdate(dt)
-    end
-    if not (ST.drive or DRIVE) and not ST.air and t > BEH.nextFidget then
-        BEH.nextFidget = t + mrand(6, 12)
-        if mrand(0, 1) < 0.6 then GAIT.fidgetLeg, GAIT.fidgetT = (mrand(0, 1) < 0.5) and 1 or 2, t end
+        remoteBeh(t)
     end
     LOOP.frame = LOOP.frame + 1
     local every = (VIEW.d2 < 4000 * 4000) and 1 or ((VIEW.d2 < 9000 * 9000) and 3 or 10)
     local full = (LOOP.frame % every == 0)
+    if not IS_OWNER and full then animStep(t, dt * every) end
     updatePose(t, dt)
     updateLegs(t, dt, full)
     if full then updateBody(t, true) end

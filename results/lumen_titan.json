@@ -1,0 +1,121 @@
+{
+ "chip": "chips/lumen_crawler/lumen_titan.txt",
+ "version": "v10 alive",
+ "spec": "specs/lumen_titan_alive.md",
+ "tune": {
+  "scenario": "scores/lumen_titan/tune.json (run on the mkdrive_titan.py seated copy)",
+  "runs": 205,
+  "best_cfg": {
+   "leanPitch": 2.92,
+   "leanRoll": 2.57,
+   "leanSpring": 8.84,
+   "bobAmp": 1.46,
+   "squash": 12.4,
+   "squashSpring": 6.56
+  },
+  "optimizer_best_score": 4.62,
+  "final_score_on_chip": 4.701,
+  "lean_reached": {
+   "pitch_deg": 2.51,
+   "roll_deg": 2.06,
+   "squash_u": 14.19
+  },
+  "not_tuned": {
+   "breathAmp": 3,
+   "breathRate": 0.3,
+   "riderScale": 0.3,
+   "note": "not exercised by the drive score (no riders in sfsim; breathing is half-scaled while driving): kept at the spec defaults"
+  }
+ },
+ "scenarios": {
+  "idle_alive": "pass",
+  "each": "pass",
+  "sleep_wake": "pass",
+  "calm": "pass",
+  "startle": "pass",
+  "drive_anim": "pass",
+  "remote": "pass",
+  "full": "pass",
+  "fuzz_8c9eaddb": "pass",
+  "fuzz_6177139f": "pass",
+  "titan_idle": "pass",
+  "titan_park": "pass",
+  "titan_legs": "pass",
+  "titan_drive": "pass"
+ },
+ "cpu_public_profile_full_json": {
+  "method": "sfsim run scores/lumen_titan/full.json, cpu_profile public, gm_graveltown, 6 runs each, run serially; steady = peak 100-tick average after t=25 s (after the build); whole = peak over the run; CPU is wall-clock on this machine so runs differ by several points",
+  "v9": {
+   "steady_peak_pct": {
+    "server": "2.9-3.9",
+    "owner": "8.2-10.0",
+    "viewer": "8.6-10.2",
+    "max_any": 10.2
+   },
+   "whole_run_peak_pct": {
+    "server": "6.4-11.6",
+    "owner": "17.7-40.7",
+    "viewer": "52.0-91.7",
+    "max_any_range": "52.0-91.7"
+   },
+   "note": "v9 itself dies on the viewer CPU quota in some runs (build window); the v9 run fails the new MECHBEH asserts"
+  },
+  "v10": {
+   "steady_peak_pct": {
+    "server": "9.7-11.9",
+    "owner": "8.6-10.4",
+    "viewer": "10.0-11.0",
+    "max_any": 11.9
+   },
+   "whole_run_peak_pct": {
+    "server": "12.7-18.1",
+    "owner": "16.2-29.3",
+    "viewer": "30.6-38.7",
+    "max_any_range": "30.6-38.7"
+   }
+  },
+  "limits": {
+   "steady_v10_le_v9_plus_10": "pass (11.9 <= 10.2 + 10); server 11.9 vs v9 server 3.9",
+   "whole_run_le_60": "pass (max 38.7 in 6 runs; 12 further viewer-only runs 28-39)"
+  }
+ },
+ "snapshot_bytes": {
+  "mech_st_per_message": {
+   "v9": 56,
+   "v10": 60,
+   "delta": 4
+  },
+  "full_json_totals": {
+   "v9": "194 msgs 10864 B",
+   "v10": "810 msgs 48600 B"
+  },
+  "note": "fields added: behaviour id u8, start u16, flags u8. Send rate at rest 2 Hz -> 5 Hz (breathing moves the pose), 10 Hz in slow behaviours, 16 Hz in shake/wake/startle, 20 Hz driving"
+ },
+ "fuzz": {
+  "seeds": [
+   "startle",
+   "calm",
+   "sleep_wake"
+  ],
+  "time_s": 207,
+  "runs": 114,
+  "coverage_pct": 87.1,
+  "coverage_seeds_alone_pct": 82.6,
+  "real_fails_found_first_session": [
+   "PlayerLeave: stale player in server net.send list (v9 bug)",
+   "PlayerLeave: stale player in the client trace filter (v9 bug)"
+  ],
+  "real_fails_after_fix": 0,
+  "flaky_cpu_fails": 28,
+  "flaky_note": "every remaining fail is a CPU quota kill that appears only with coverage instrumentation (0/2 repro without coverage)",
+  "rules": "scores/lumen_titan/fuzz_rules.json"
+ },
+ "not_checked_by_sfsim": [
+  "real sound files/volume",
+  "visual feel of the poses and leg motion (no 3D render of the new motion)",
+  "real gm_graveltown prop collision with a body that tilts and rises while idle",
+  "GC/JIT cost in the real game",
+  "entity interpolation of the cabin props at 10 Hz idle",
+  "seated driving by a real player (the sim uses the mkdrive_titan.py seated copy)"
+ ]
+}

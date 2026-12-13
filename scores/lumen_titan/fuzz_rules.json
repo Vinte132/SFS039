@@ -1,0 +1,1 @@
+{"asserts": ["CG.MECHANIM.stretch <= 1.0", "CG.MECHANIM.slide <= 1.0", "math.abs(CG.MECHANIM.dz) < 50 and math.abs(CG.MECHANIM.pitch) < 15 and math.abs(CG.MECHANIM.roll) < 13"]}

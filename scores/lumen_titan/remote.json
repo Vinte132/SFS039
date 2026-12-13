@@ -361,14 +361,13 @@
   },
   {
    "t": 18.5,
-   "lua": "MECHT_r = MECHBEH.act",
+   "lua": "print('MECHR ' .. MECHBEH.act)",
    "realm": "client"
   }
  ],
  "expect": {
   "asserts": [
-   "CG.MECHT_r == 'stretch'",
-   "C2G.MECHT_r == 'stretch'"
+   "return (function() local n = 0 for _, p in ipairs(prints) do if p:find('MECHR stretch', 1, true) then n = n + 1 end end return n end)() == 2"
   ],
   "max_errors": 0,
   "max_warnings": 0

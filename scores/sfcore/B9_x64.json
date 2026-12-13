@@ -1,0 +1,5 @@
+{"cpu_profile": "x64", "world": {"map": "gm_graveltown", "map_offset": 0}, "chip_pos": [-2617, -13294, -263.7], "duration": 12, "players": 2, "seed": 1,
+ "cfg": {"cleanOnRemove": false},
+ "probes": {"puffs": "G.BENCHB9.puffs", "removed": "G.BENCHB9.removed", "alive": "G.BENCHB9.alive", "created": "G.BENCHB9.created", "miss": "G.BENCHB9.miss", "holoPeak": "maxv(track.nh)", "holosEnd": "#holos"},
+ "track": {"cpu": "cpu", "nh": "#holos"},
+ "expect": {"max_errors": 0}}

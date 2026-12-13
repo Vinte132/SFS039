@@ -1,0 +1,23 @@
+--@name B1_opt
+--@server
+--@include ../sfcore.txt
+require("../sfcore.txt")
+-- B1 optimized: same 120 holograms queued through K.ent.holo, built by the K.job runner (budget cpuMax()*jobFrac, canSpawn gate).
+local CFG = { count = 120, startTick = 30, jobFrac = 0.25, spawnPerTick = 99, cleanOnRemove = false }
+for k in pairs(K.cfg) do if CFG[k] ~= nil then K.cfg[k] = CFG[k] end end
+BENCHB1 = { built = 0, tick = 0, startTick = -1, doneTick = -1 }
+local X = BENCHB1
+local base = chip():getPos()
+hook.add("think", "b1", function()
+    X.tick = X.tick + 1
+    if X.tick ~= CFG.startTick then return end
+    X.startTick = X.tick
+    for i = 1, CFG.count do
+        local a = i / CFG.count * 6.2832
+        K.ent.holo("b1", base + Vector(math.cos(a) * 80, math.sin(a) * 80, 40 + (i % 5) * 6), Angle(0, 0, 0),
+            "models/holograms/cube.mdl", Vector(0.3, 0.3, 0.3), function(h)
+                X.built = X.built + 1
+                if X.built == CFG.count then X.doneTick = X.tick end
+            end)
+    end
+end)

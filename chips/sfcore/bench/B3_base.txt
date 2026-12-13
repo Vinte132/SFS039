@@ -1,0 +1,40 @@
+--@name B3_base
+--@server
+-- B3 baseline: root + 50 child holos; every tick each child gets setPos+setAngles computed from the root's motion.
+local CFG = { n = 50 }
+B3X = { ticks = 0 }
+local base = chip():getPos()
+local root, hs, off = nil, {}, {}
+local V, A = Vector(), Angle()
+local cos, sin, rad = math.cos, math.sin, math.rad
+local function work()
+    local t = B3X.ticks + 1
+    B3X.ticks = t
+    local yaw = (t * 2) % 360
+    local rx, ry, rz = base.x + 60 * cos(rad(t)), base.y + 60 * sin(rad(t)), base.z + 60
+    V.x, V.y, V.z = rx, ry, rz
+    A.p, A.y, A.r = 0, yaw, 0
+    root:setPos(V) root:setAngles(A)
+    local c, s = cos(rad(yaw)), sin(rad(yaw))
+    for i = 1, CFG.n do
+        local o = off[i]
+        V.x, V.y, V.z = rx + o.x * c - o.y * s, ry + o.x * s + o.y * c, rz + o.z
+        hs[i]:setPos(V) hs[i]:setAngles(A)
+    end
+end
+local function offset(i) return Vector((i % 10) * 8 - 36, math.floor((i - 1) / 10) * 8 - 16, 10) end
+timer.create("b3spawn", 0.015, 0, function()
+    if #hs >= CFG.n then
+        timer.remove("b3spawn")
+        hook.add("tick", "b3work", work)
+        return
+    end
+    if not hologram.canSpawn() then return end
+    if not root then
+        root = hologram.create(base + Vector(0, 0, 60), Angle(), "models/holograms/cube.mdl", Vector(0.5, 0.5, 0.5))
+        return
+    end
+    local i = #hs + 1
+    off[i] = offset(i)
+    hs[i] = hologram.create(base + Vector(0, 0, 60) + off[i], Angle(), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+end)

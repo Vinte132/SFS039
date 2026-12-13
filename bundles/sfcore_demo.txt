@@ -1,0 +1,474 @@
+--@name sfcore_demo
+--@shared
+-- sfcore: small shared StarfallEx library. One global table K. Include with the include directive, then require("sfcore.txt").
+-- API (S = server only, C = client only, no mark = both):
+--  K.cfg                                   CFG table (jobFrac avgFrac stepEvery spawnPerTick netMax netHz netFull eps cleanOnRemove)
+--  K.configure(t)                          copy known keys of t into K.cfg (call before the first job/net use)
+--  K.err.msg(e) -> string                  decode pcall error (library errors are tables)
+--  K.err.try(fn, ...) -> ok, result|msg    pcall + decode
+--  K.err.note(code, msg)                   rate-limited (10 s per code) print + ring K.err.ring (32)
+--  K.job.add(name, fn, onDone)             coroutine job, resumed in Think while cpuUsed() < cpuMax()*jobFrac
+--  K.job.step(n)                           inside a job: yield when over budget (checked every stepEvery ops)
+--  K.job.wait()                            inside a job: yield until the next tick
+--  K.job.every(name, hz, fn, visibleFn)    one timer per name; fn runs only if visibleFn() is true (or nil)
+--  K.job.count() -> n                      jobs alive
+--  K.ent.holo(tag, pos, ang, model, scale, cb)   queue a hologram spawn (gated by canSpawn, spawnPerTick)
+--  K.ent.prop(tag, pos, ang, model, frozen, cb)  S: queue a prop spawn
+--  K.ent.v(e) -> e|nil                     entity only if valid
+--  K.ent.list(tag) -> table                registered entities of a tag, invalid ones pruned in place
+--  K.ent.get(tag) -> e|nil / K.ent.put(e)  pool: put hides with alpha 0 and pools; get takes one back
+--  K.ent.clean()                           remove every registered entity (also run in removed when cleanOnRemove)
+--  K.ent.pending() -> n                    spawn requests not yet done
+--  K.set.pos(h,x,y,z) / ang(h,p,y,r) / col(h,r,g,b,a)   write only on change > eps; return true when written
+--  K.set.rig(root, kids)                   parent kids to root (skips kids already on that root; re-parents to a new root)
+--  K.set.raw(h)                            opt out of caching for h (always writes)
+--  K.net.def(name, fields, opts)           fields {{key,'i'|'u'|'b',bits,scale}}; opts.hz; S pump / C reader
+--  K.net.set(name, key, val)               S: mark dirty on change
+--  K.net.on(name, fn(vals, ply))           C: called after each received message
+--  K.net.vals(name) -> table               current values (S: sent, C: received)
+--  K.net.ready() -> {ply,...}              S: players whose client initialized, pruned
+--  K.net.recv(name, fn(len, ply))          S: net.receive that ignores senders not ready/valid
+--  K.net.blob(name, str, targets)          send a string, writeStream above netMax bytes; K.net.onblob(name, fn(str, ply))
+--  K.bake.rt(name, w, h, drawFn(x,y,w,h))  C: widget in a 1024x1024 atlas RT, redrawn only when widget.dirty
+--  K.bake.blit(widget, x, y)               C: draw the cached widget (one textured rect)
+K = K or {}
+local K = K
+local CFG = {
+    jobFrac = 0.15,      -- fraction of cpuMax() the job runner may use per tick
+    avgFrac = 0.5,       -- no new job starts while cpuAverage() is above this fraction
+    stepEvery = 16,      -- K.job.step checks cpuUsed every N ops (4 cost ~7x inline in sfsim; recalibrate in game)
+    spawnPerTick = 1,    -- hologram/prop creations per tick
+    netMax = 7000,       -- bytes: blobs above this go through writeStream
+    netHz = 10,          -- net pump rate
+    netFull = 2,         -- seconds between full-state refreshes (unreliable sends can drop)
+    eps = 0.01,          -- K.set change threshold
+    cleanOnRemove = true,-- remove registered entities in the removed hook
+}
+K.cfg = CFG
+function K.configure(t) for k, v in pairs(t) do if CFG[k] ~= nil then CFG[k] = v end end end
+local tick = 0
+local now = timer.curtime
+local abs, floor = math.abs, math.floor
+
+-- K.err ---------------------------------------------------------------------
+local E = { ring = {}, last = {} }
+K.err = E
+function E.msg(e) return type(e) == "table" and (e.message or "error table") or tostring(e) end
+function E.try(fn, ...)
+    local ok, r = pcall(fn, ...)
+    if ok then return true, r end
+    return false, E.msg(r)
+end
+function E.note(code, msg)
+    local t = now()
+    if E.last[code] and t - E.last[code] < 10 then return end
+    E.last[code] = t
+    local ring = E.ring
+    ring[#ring + 1] = code .. ": " .. msg
+    if #ring > 32 then table.remove(ring, 1) end
+    if printSizeLeft() > 200 then print("[sfcore] " .. code .. ": " .. msg) end
+end
+
+-- K.job ---------------------------------------------------------------------
+local J = {}
+K.job = J
+local jobs, rr, cur = {}, 1, nil
+local hooked, onThink = false, nil
+function J.add(name, fn, onDone)
+    jobs[#jobs + 1] = { n = name, co = coroutine.create(fn), done = onDone, wake = 0 }
+    if not hooked then hooked = true hook.add("think", "sfcore_job", onThink) end -- hook only once a job exists
+end
+function J.count() return #jobs end
+local ops = 0
+function J.step(n)
+    if not cur then return end
+    ops = ops + (n or 1)
+    if ops >= CFG.stepEvery then
+        ops = 0
+        if cpuUsed() > cpuMax() * CFG.jobFrac then coroutine.yield() end
+    end
+end
+function J.wait()
+    if cur then cur.wake = tick + 1 coroutine.yield() end
+end
+local function runJobs()
+    if #jobs == 0 then return end
+    local budget = cpuMax() * CFG.jobFrac
+    for _ = 1, #jobs * 16 do
+        if #jobs == 0 or cpuUsed() >= budget then break end
+        if rr > #jobs then rr = 1 end
+        local j = jobs[rr]
+        if j.wake > tick or (not j.started and cpuAverage() > cpuMax() * CFG.avgFrac) then
+            rr = rr + 1
+        else
+            j.started, cur = true, j
+            -- SF coroutine.resume is not protected: wrap it
+            local ok, err = pcall(coroutine.resume, j.co)
+            cur = nil
+            if not ok then
+                E.note("job:" .. j.n, E.msg(err))
+                table.remove(jobs, rr)
+            elseif coroutine.status(j.co) == "dead" then
+                table.remove(jobs, rr)
+                if j.done then j.done() end
+            else
+                rr = rr + 1
+            end
+        end
+    end
+end
+function onThink() tick = tick + 1 runJobs() end
+local rates = {}
+function J.every(name, hz, fn, visible)
+    local r = rates[name]
+    if not r then
+        r = {}
+        rates[name] = r
+        timer.create("sfcore_" .. name, 1 / hz, 0, function()
+            for i = 1, #r do
+                if not r[i][2] or r[i][2]() then r[i][1]() end
+            end
+        end)
+    end
+    r[#r + 1] = { fn, visible }
+end
+
+-- K.ent ---------------------------------------------------------------------
+local N = { }
+K.ent = N
+local reg, pool, tagOf, queue, qh, qt = {}, {}, setmetatable({}, { __mode = "k" }), {}, 1, 0
+function N.v(e) if isValid(e) then return e end end
+local function listOf(tag) local l = reg[tag] if not l then l = {} reg[tag] = l end return l end
+function N.list(tag)
+    local l, n = listOf(tag), 0
+    for i = 1, #l do
+        if isValid(l[i]) then n = n + 1 l[n] = l[i] end
+    end
+    for i = #l, n + 1, -1 do l[i] = nil end
+    return l
+end
+function N.pending() return qt - qh + 1 end
+local spawned, spawnTick = 0, -1
+local function spawnJob()
+    while qh <= qt do
+        if spawnTick ~= tick then spawnTick, spawned = tick, 0 end
+        local r = queue[qh]
+        if spawned >= CFG.spawnPerTick or (r.holo and not hologram.canSpawn()) or (not r.holo and not prop.canSpawn()) then
+            J.wait()
+        else
+            local e
+            if r.holo then e = hologram.create(r.pos, r.ang, r.model, r.scale)
+            else e = prop.create(r.pos, r.ang, r.model, r.frozen) end
+            queue[qh] = nil
+            qh = qh + 1
+            spawned = spawned + 1
+            if e then
+                local l = listOf(r.tag)
+                l[#l + 1] = e
+                tagOf[e] = r.tag
+                if r.cb then r.cb(e) end
+            end
+        end
+    end
+    queue, qh, qt = {}, 1, 0
+end
+local function enqueue(r)
+    qt = qt + 1
+    queue[qt] = r
+    if qt == qh then J.add("sfcore_spawn", spawnJob) end
+end
+function N.holo(tag, pos, ang, model, scale, cb)
+    enqueue({ holo = true, tag = tag, pos = pos, ang = ang, model = model, scale = scale, cb = cb })
+end
+function N.prop(tag, pos, ang, model, frozen, cb)
+    enqueue({ tag = tag, pos = pos, ang = ang, model = model, frozen = frozen, cb = cb })
+end
+local HIDE = Color(0, 0, 0, 0)
+function N.put(e)
+    if not isValid(e) then return end
+    local tag = tagOf[e]
+    if not tag then return end
+    e:setColor(HIDE)               -- alpha 0, never server setNoDraw (stops networking)
+    local p = pool[tag] or {}
+    pool[tag] = p
+    p[#p + 1] = e
+end
+function N.get(tag)
+    local p = pool[tag]
+    while p and #p > 0 do
+        local e = table.remove(p)
+        if isValid(e) then return e end
+    end
+end
+function N.clean()
+    for _, l in pairs(reg) do
+        for i = 1, #l do if isValid(l[i]) then l[i]:remove() end l[i] = nil end
+    end
+end
+hook.add("removed", "sfcore_clean", function() if CFG.cleanOnRemove then N.clean() end end)
+
+-- K.set ---------------------------------------------------------------------
+local S = {}
+K.set = S
+local cache = setmetatable({}, { __mode = "k" })
+local V, A, C = Vector(), Angle(), Color(0, 0, 0, 255)
+local BIG = 1e30
+local function cacheOf(h)
+    local c = cache[h]
+    if not c then c = { x = BIG, y = BIG, z = BIG, p = BIG, w = BIG, r = BIG, cr = -1, cg = -1, cb = -1, ca = -1 } cache[h] = c end
+    return c
+end
+function S.raw(h) cacheOf(h).raw = true end
+function S.pos(h, x, y, z)
+    local c, e = cache[h] or cacheOf(h), CFG.eps
+    if not c.raw and abs(x - c.x) <= e and abs(y - c.y) <= e and abs(z - c.z) <= e then return false end
+    c.x, c.y, c.z = x, y, z
+    V.x, V.y, V.z = x, y, z
+    h:setPos(V)
+    return true
+end
+function S.ang(h, p, yw, r)
+    local c, e = cache[h] or cacheOf(h), CFG.eps
+    if not c.raw and abs(p - c.p) <= e and abs(yw - c.w) <= e and abs(r - c.r) <= e then return false end
+    c.p, c.w, c.r = p, yw, r
+    A.p, A.y, A.r = p, yw, r
+    h:setAngles(A)
+    return true
+end
+function S.col(h, r, g, b, a)
+    local c = cache[h] or cacheOf(h)
+    if not c.raw and r == c.cr and g == c.cg and b == c.cb and a == c.ca then return false end
+    c.cr, c.cg, c.cb, c.ca = r, g, b, a
+    C.r, C.g, C.b, C.a = r, g, b, a
+    h:setColor(C)
+    return true
+end
+function S.rig(root, kids)
+    if not isValid(root) then return end
+    for i = 1, #kids do
+        local k = kids[i]
+        if isValid(k) then
+            local c = cache[k] or cacheOf(k)
+            if c.parent ~= root then k:setParent(root) c.parent = root end
+        end
+    end
+end
+
+-- K.net ---------------------------------------------------------------------
+local T = {}
+K.net = T
+local schemas, readyset = {}, {}
+local startNet
+function T.vals(name) return schemas[name].vals end
+function T.ready()
+    local out = {}
+    for p in pairs(readyset) do
+        if isValid(p) then out[#out + 1] = p else readyset[p] = nil end
+    end
+    return out
+end
+if SERVER then
+    local function markAll(s) for i = 1, #s.f do local k = s.f[i][1] if s.vals[k] ~= nil then s.dirty[k] = true end end end
+    hook.add("clientinitialized", "sfcore_net", function(ply)
+        readyset[ply] = true
+        for _, s in pairs(schemas) do markAll(s) end
+    end)
+    hook.add("playerdisconnected", "sfcore_net", function(ply) readyset[ply] = nil end)
+    function T.set(name, key, val)
+        local s = schemas[name]
+        if s.vals[key] ~= val then s.vals[key] = val s.dirty[key] = true end
+    end
+    local function pump(s)
+        local mask, bits, n = 0, #s.f, 0
+        for i = 1, #s.f do
+            local f = s.f[i]
+            if s.dirty[f[1]] then mask = mask + 2 ^ (i - 1) bits = bits + f[3] n = n + 1 end
+        end
+        if n == 0 or net.getBitsLeft() < bits + 64 then return end
+        local to = T.ready()
+        if #to == 0 then return end
+        net.start(s.name)
+        net.writeUInt(mask, #s.f)
+        for i = 1, #s.f do
+            local f = s.f[i]
+            if s.dirty[f[1]] then
+                local v = s.vals[f[1]]
+                if f[2] == "b" then net.writeBit(v and 1 or 0)
+                elseif f[2] == "u" then net.writeUInt(math.clamp(floor(v / f[4] + 0.5), 0, 2 ^ f[3] - 1), f[3])
+                else net.writeInt(math.clamp(floor(v / f[4] + 0.5), -2 ^ (f[3] - 1), 2 ^ (f[3] - 1) - 1), f[3]) end
+            end
+        end
+        net.send(to, true)
+        s.dirty = {}
+    end
+    function T.recv(name, fn)
+        net.receive(name, function(len, ply)
+            if readyset[ply] and isValid(ply) then fn(len, ply) end
+        end)
+    end
+    function T.blob(name, str, targets)
+        net.start(name)
+        local big = #str > CFG.netMax
+        net.writeBit(big and 1 or 0)
+        if big then net.writeStream(str) else net.writeString(str) end
+        net.send(targets)
+    end
+    startNet = function()
+        J.every("net", CFG.netHz, function()
+            local t = now()
+            for _, s in pairs(schemas) do
+                if t - s.full > CFG.netFull then s.full = t markAll(s) end
+                pump(s)
+            end
+        end)
+    end
+else
+    function T.on(name, fn) schemas[name].cb = fn end
+    local function reader(s)
+        net.receive(s.name, function(_, ply)
+            local mask = net.readUInt(#s.f)
+            for i = 1, #s.f do
+                if floor(mask / 2 ^ (i - 1)) % 2 == 1 then
+                    local f = s.f[i]
+                    if f[2] == "b" then s.vals[f[1]] = net.readBit() == 1
+                    elseif f[2] == "u" then s.vals[f[1]] = net.readUInt(f[3]) * f[4]
+                    else s.vals[f[1]] = net.readInt(f[3]) * f[4] end
+                end
+            end
+            if s.cb then s.cb(s.vals, ply) end
+        end)
+    end
+    T.reader = reader
+    function T.onblob(name, fn)
+        net.receive(name, function(_, ply)
+            if net.readBit() == 1 then net.readStream(function(str) fn(str, ply) end)
+            else fn(net.readString(), ply) end
+        end)
+    end
+end
+function T.def(name, fields, opts)
+    assert(#fields <= 32, "sfcore net: max 32 fields")
+    for _, f in ipairs(fields) do f[3] = f[2] == "b" and 1 or f[3] f[4] = f[4] or 1 end
+    local s = { name = name, f = fields, vals = {}, dirty = {}, full = -1e9 }
+    schemas[name] = s
+    if startNet then local f = startNet startNet = nil f() end -- net timer only once a schema exists
+    if CLIENT then T.reader(s) end
+end
+
+-- K.bake (client) -------------------------------------------------------------
+if CLIENT then
+    local B = {}
+    K.bake = B
+    local CLR = Color(0, 0, 0, 0)
+    local RT, ws, cx, cy, rowh = "sfcore_atlas", {}, 0, 0, 0
+    if not render.renderTargetExists(RT) then render.createRenderTarget(RT) end
+    function B.rt(name, w, h, drawFn)
+        if cx + w > 1024 then cx, cy, rowh = 0, cy + rowh, 0 end
+        assert(cy + h <= 1024, "sfcore bake: atlas full")
+        local wd = { name = name, x = cx, y = cy, w = w, h = h, draw = drawFn, dirty = true }
+        cx, rowh = cx + w, math.max(rowh, h)
+        ws[#ws + 1] = wd
+        return wd
+    end
+    hook.add("renderoffscreen", "sfcore_bake", function()
+        local sel = false
+        for i = 1, #ws do
+            local w = ws[i]
+            if w.dirty then
+                if not sel then render.selectRenderTarget(RT) sel = true end
+                w.dirty = false
+                render.enableScissorRect(w.x, w.y, w.x + w.w, w.y + w.h)
+                render.clear(CLR)
+                w.draw(w.x, w.y, w.w, w.h)
+                render.disableScissorRect()
+            end
+        end
+        if sel then render.selectRenderTarget() end
+    end)
+    function B.blit(w, x, y)
+        render.setRenderTargetTexture(RT)
+        render.setRGBA(255, 255, 255, 255)
+        render.drawTexturedRectUV(x, y, w.w, w.h, w.x / 1024, w.y / 1024, (w.x + w.w) / 1024, (w.y + w.h) / 1024)
+        render.setRenderTargetTexture()
+    end
+end
+-- Self-test: 120 holos through K.job + K.ent, animated with K.set, 16 values synced with K.net, one K.bake widget.
+local CFG = {
+    count = 120, moving = 12, anim = 20,
+    cleanOnRemove = true, jobFrac = 0.15, spawnPerTick = 1,   -- same names as K.cfg: copied below
+}
+for k in pairs(K.cfg) do if CFG[k] ~= nil then K.cfg[k] = CFG[k] end end
+DEMOX = { built = 0, moved = 0, writes = 0, rx = 0 }
+
+K.net.def("dm", {
+    { "a", "i", 16, 0.25 }, { "b", "i", 16, 0.25 }, { "c", "i", 16, 0.25 }, { "d", "i", 16, 0.25 },
+    { "e", "i", 16, 0.25 }, { "f", "i", 16, 0.25 }, { "g", "i", 16, 0.25 }, { "h", "i", 16, 0.25 },
+    { "i", "i", 16, 0.25 }, { "j", "i", 16, 0.25 }, { "k", "i", 16, 0.25 }, { "l", "i", 16, 0.25 },
+    { "m", "u", 7 }, { "n", "u", 7 }, { "o", "u", 7 }, { "p", "b" },
+})
+
+if SERVER then
+    local base = chip():getPos()
+    local hs = {}
+    -- build job: queues spawns and yields when over budget
+    K.job.add("build", function()
+        for i = 1, CFG.count do
+            local a = i / CFG.count * 6.2832
+            K.ent.holo("demo", base + Vector(math.cos(a) * 80, math.sin(a) * 80, 40 + (i % 5) * 6), Angle(0, 0, 0),
+                "models/holograms/cube.mdl", Vector(0.3, 0.3, 0.3), function(h) hs[#hs + 1] = h DEMOX.built = #hs end)
+            K.job.step()
+        end
+    end)
+    -- animation at 20 Hz: only the first N holos move, the rest are written once
+    K.job.every("anim", CFG.anim, function()
+        local t = timer.curtime()
+        for i, h in ipairs(hs) do
+            if isValid(h) then
+                local a = i / CFG.count * 6.2832 + (i <= CFG.moving and t or 0)
+                local w = K.set.pos(h, base.x + math.cos(a) * 80, base.y + math.sin(a) * 80, base.z + 40 + (i % 5) * 6)
+                K.set.ang(h, 0, math.deg(a), 0)
+                K.set.col(h, 255, 128 + (i % 100), 0, 255)
+                if w then DEMOX.writes = DEMOX.writes + 1 end
+            end
+        end
+        DEMOX.moved = DEMOX.moved + 1
+    end)
+    -- net: 16 values at 10 Hz
+    K.job.every("vals", 10, function()
+        local t = timer.curtime()
+        for i, k in ipairs({ "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l" }) do
+            K.net.set("dm", k, i <= 2 and math.sin(t + i) * 100 or i * 1.5)
+        end
+        K.net.set("dm", "m", math.floor(t) % 100)
+        K.net.set("dm", "n", 5)
+        K.net.set("dm", "o", 9)
+        K.net.set("dm", "p", math.floor(t) % 2 == 0)
+    end)
+    -- pool: recycle one holo once the build is done
+    timer.create("dm_pool", 4, 1, function()
+        local l = K.ent.list("demo")
+        K.ent.put(l[#l])
+        DEMOX.pooled = K.ent.get("demo") ~= nil
+    end)
+    -- rig: parent 10 holos to the last one
+    timer.create("dm_rig", 3, 1, function()
+        local l = K.ent.list("demo")
+        local kids = {}
+        for i = 1, 10 do kids[i] = l[i] end
+        K.set.rig(l[#l], kids)
+        DEMOX.rigged = #kids
+    end)
+    K.net.recv("dm_ping", function(_, ply) DEMOX.ping = (DEMOX.ping or 0) + 1 end)
+    -- error helper exercise
+    DEMOX.errmsg = select(2, K.err.try(function() hologram.create(nil) end))
+else
+    local W = K.bake.rt("dm", 256, 64, function(x, y, w, h)
+        render.setRGBA(20, 30, 60, 255)
+        render.drawRectFast(x, y, w, h)
+        render.setRGBA(255, 255, 255, 255)
+        render.drawSimpleText(x + 4, y + 4, "a=" .. tostring(K.net.vals("dm").a))
+    end)
+    K.net.on("dm", function(v) DEMOX.rx = DEMOX.rx + 1 W.dirty = true end)
+    timer.create("dm_ping", 2, 1, function() net.start("dm_ping") net.send() end)
+    hook.add("drawhud", "dm_hud", function() K.bake.blit(W, 20, 20) end)
+end

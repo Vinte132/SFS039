@@ -1,0 +1,5 @@
+{"cpu_profile": "public", "world": {"map": "gm_graveltown", "map_offset": 0}, "chip_pos": [-2617, -13294, -263.7], "duration": 12, "players": 2, "seed": 1,
+ "cfg": {"cleanOnRemove": false},
+ "probes": {"built": "G.BENCHB1.built", "startTick": "G.BENCHB1.startTick", "doneTick": "G.BENCHB1.doneTick", "holos": "#holos"},
+ "track": {"cpu": "cpu"},
+ "expect": {"max_errors": 0, "holograms": 120}}

@@ -1,0 +1,224 @@
+{
+ "chip": "chips/sfcore/sfcore.txt",
+ "lines": 394,
+ "sources": [
+  "bench agent results",
+  "verifier re-runs after fix stage (final verdict)",
+  "results/sfcore.json"
+ ],
+ "verdicts_legend": "PROVEN = holds in sfsim on public and x64 with same observable state; REFUTED = fails in sfsim over repeats; NEEDS_IN_GAME = sim cannot charge the deciding cost; NOT_RUN = no numbers",
+ "benchmarks": [
+  {
+   "id": "B2A",
+   "claim": "Dirty writers (K.set.pos/ang/col) save >=60% of the hot hook cost when 10% of 100 holos change per tick",
+   "files": [
+    "chips/sfcore/bench/B2_base.txt",
+    "chips/sfcore/bench/B2_opt.txt",
+    "scores/sfcore/B2A_public.json",
+    "scores/sfcore/B2A_public_nq.json",
+    "scores/sfcore/B2A_x64.json",
+    "scores/sfcore/B2A_x64_nq.json"
+   ],
+   "command": "cd /home/user/SFS039; python3 sfsim-iterate/scripts/sfsim.py run chips/sfcore/bench/B2_{base,opt}.txt --root chips/sfcore -s scores/sfcore/B2A_{public,public_nq,x64,x64_nq}.json --no-frames --no-story",
+   "numbers": {
+    "public_nq": "tick avg/max us. Bench agent, 4 runs: base 592/7665, 741/9177, 1027/11768, 796/10703; opt 182/725, 191/566, 263/880, 186/583 (x692 ticks). Verifier after fixes: base 787/9908, opt 166/539.",
+    "public_real_quota_1200us": "base DEAD (bench t=4.182 s peak 105.4%; verifier t=4.712 s peak 103.7%, 'CPU usage exceeded! (1230us, 102%)'); opt PASS errors 0, peak 19.6% (bench) / 16.9% = 203/1200 us (verifier)",
+    "x64_nq": "base 4451, 3952, 4654, 4671 us avg; opt 822, 716, 733, 937 us avg (bench). Verifier: base 4070, opt 684.",
+    "x64_real_quota_5000us": "base DEAD t=4.95 s (peak 101.4%); opt PASS peak 19.6% (981/5000 us)",
+    "same_state": "chk equal per profile (public -1.576e+06, x64 -1.575e+06); writes 207600 vs 21030 (public), 209700 vs 21240 (x64)"
+   },
+   "ratio": "opt/base tick avg: public 0.21-0.31 (saves 69-79%); x64 0.16-0.20 (saves 80-84%)",
+   "bench_verdict": "PROVEN",
+   "verdict": "PROVEN",
+   "caveat": "sim wall time x lua_scale, noisy (base avg 592-1027 us). Public setPos/setAngles charges are negative and unclamped; this lowers base more than opt, so the ratio is conservative. Opt one-time main 2.0-2.2 ms on public (load cost, outside the claim). Not run in game."
+  },
+  {
+   "id": "B2B",
+   "claim": "Dirty writers cost <=10% extra when 100% of 100 holos change every tick",
+   "files": [
+    "chips/sfcore/bench/B2_base.txt",
+    "chips/sfcore/bench/B2_opt.txt",
+    "scores/sfcore/B2B_public.json",
+    "scores/sfcore/B2B_public_nq.json",
+    "scores/sfcore/B2B_x64.json",
+    "scores/sfcore/B2B_x64_nq.json"
+   ],
+   "command": "cd /home/user/SFS039; python3 sfsim-iterate/scripts/sfsim.py run chips/sfcore/bench/B2_{base,opt}.txt --root chips/sfcore -s scores/sfcore/B2B_{public,public_nq,x64,x64_nq}.json --no-frames --no-story",
+   "numbers": {
+    "public_nq": "Verifier after fixes, 5 runs tick avg: base 843/907/815/796/1101 us (mean 892, median 843); opt 1061/965/817/1178/945 us (mean 993, median 965). Before fixes (bench, 4 runs): ratios 1.08, 1.23, 1.20, 1.25. Fix stage single run 845/864 us (+2%) did not hold up.",
+    "x64_nq": "Verifier, 5 runs: base 4444/4842/4830/4258/4313 us (mean 4537); opt 5183/5667/4883/5506/5321 us (mean 5312)",
+    "real_quota": "all 20 verifier runs DEAD on CPU quota (base and opt, public and x64); public opt tick avg 1065-1235 us vs base 824-1041 us",
+    "same_state": "writes 207600 both (public), 209700 both (x64); chk equal"
+   },
+   "ratio": "opt/base mean tick: public +11% (median +14%); x64 +17% (5 of 5 opt runs above base median)",
+   "bench_verdict": "PARTIAL",
+   "verdict": "REFUTED",
+   "caveat": "Difference is Lua wrapper cost only (same 300 engine calls per tick). Neither version fits the 1200 us public quota at 100 holos x 3 setters per tick. Use K.set.raw or direct setters for always-changing parts. Not run in game."
+  },
+  {
+   "id": "B3",
+   "claim": "Parenting (K.set.rig once, root-only setters per tick) replaces 50 per-tick child setPos+setAngles pairs",
+   "files": [
+    "chips/sfcore/bench/B3_base.txt",
+    "chips/sfcore/bench/B3_opt.txt",
+    "scores/sfcore/B3_public.json",
+    "scores/sfcore/B3_public_nq.json",
+    "scores/sfcore/B3_x64.json",
+    "scores/sfcore/B3_x64_nq.json"
+   ],
+   "command": "cd /home/user/SFS039; python3 sfsim-iterate/scripts/sfsim.py run chips/sfcore/bench/B3_{base,opt}.txt --root chips/sfcore -s scores/sfcore/B3_{public,public_nq,x64,x64_nq}.json --no-frames --no-story",
+   "numbers": {
+    "x64_nq": "tick avg: base 224, 252, 268, 240 us; opt 23, 20, 22, 20 us (bench). Verifier: base 302, opt 24.",
+    "x64": "base 240 avg (peak 5.1%), opt 21 avg (peak 3.1%) (bench); verifier base 502 peak 11%, opt 21 peak 3.1%",
+    "public": "INVALID: base avg negative (-5 to -24 us) because public setPos/setAngles charges are negative and unclamped; opt 4-6 us",
+    "same_state": "chk equal (public -799259, x64 -798378); child 6 world pos/yaw identical; par6='5' opt vs nil base; errors 0, holos 51"
+   },
+   "ratio": "x64 opt/base tick avg ~0.08-0.10 (Lua side only); public not measurable",
+   "bench_verdict": "NEEDS_IN_GAME",
+   "verdict": "NEEDS_IN_GAME",
+   "caveat": "Entity:setParent and engine movement of parented children are not charged by sfsim, so the comparison is unfair for engine cost. chk checks only child yaw, not full angles. Opt one-time main 3.0 ms public, 6.1-6.7 ms x64. Not run in game."
+  },
+  {
+   "id": "B6",
+   "claim": "RT-cached static UI (K.bake.rt, redrawn on dirty 1/s + one drawTexturedRectUV per frame) cuts client frame cost 45-82% on the Lua side vs 200 drawRect + 40 drawSimpleText per frame",
+   "files": [
+    "chips/sfcore/bench/B6_base.txt",
+    "chips/sfcore/bench/B6_opt.txt",
+    "scores/sfcore/B6_public.json",
+    "scores/sfcore/B6_x64.json"
+   ],
+   "command": "cd /home/user/SFS039/chips/sfcore && python3 /home/user/SFS039/sfsim-iterate/scripts/sfsim.py run bench/B6_{base,opt}.txt --root /home/user/SFS039/chips/sfcore -s /home/user/SFS039/scores/sfcore/B6_{public,x64}.json --no-frames --no-story",
+   "numbers": {
+    "public": "client:Player2. Base render avg 773, 802, 938 us (bench); 1078, 1014, 1105 us (verifier), peak 36-53%. Opt render 4-5 us + renderoffscreen 16-25 us avg, peak 0.5-0.8%; opt one-time main 1679-2788 us.",
+    "x64": "Base render avg 2228, 2662, 2567 us (bench, 2 of 3 DEAD); 3148, 2519, 2451 us (verifier, 3 of 3 DEAD at t=9.3-9.47). Opt render 11-13 + renderoffscreen 49-56 us avg, peak 1.4-1.6%; main 5012-5619 us.",
+    "same_state": "frames=718, value=11 both; redraws 718 base vs 12 opt; errors 0 except base CPU deaths"
+   },
+   "ratio": "per-frame cost about 97-98% less in sim on both profiles",
+   "bench_verdict": "NEEDS_IN_GAME",
+   "verdict": "NEEDS_IN_GAME",
+   "caveat": "render.* has no game-calibrated charge; cost is sfsim's own render time x lua_scale. GPU cost of blit and redraw not modelled. Client quota is sim default 6000 us. The 45-82% in-game claim is not proven here. Bench needed an opaque background in drawPanel (ghosting bug, since fixed by scissor+clear)."
+  },
+  {
+   "id": "B10-overhead",
+   "claim": "Core overhead of K.job (resume/yield, cpuUsed check every 1/4/16 ops, compiled closures) is <=10% vs hand-inlined code",
+   "files": [
+    "chips/sfcore/bench/B10_base.txt",
+    "chips/sfcore/bench/B10_opt.txt",
+    "chips/sfcore/bench/B10_opt_direct.txt",
+    "scores/sfcore/B10_public.json",
+    "scores/sfcore/B10_x64.json"
+   ],
+   "command": "cd /home/user/SFS039/chips/sfcore && S=/home/user/SFS039/sfsim-iterate/scripts/sfsim.py; python3 $S run bench/B10_base.txt --root . -s /home/user/SFS039/scores/sfcore/B10_public.json --no-frames --no-story --set mode=inline; python3 $S run bench/B10_opt_direct.txt ...; python3 $S run bench/B10_opt.txt ... --set stepEvery=1|4|16; repeat with B10_x64.json",
+   "numbers": {
+    "public_us_per_op": "A inline 0.125-0.136 (bench), 0.139/0.285 (verifier); C0 closures 0.156-0.174; C1 1.88-2.07; C4 0.87-0.98 (verifier 1.47 with --set, 0.91 without); C16 0.56-0.63",
+    "x64_us_per_op": "A 0.014-0.073; C0 0.10-0.31; C1 4.87-5.23; C4 2.00-2.08; C16 1.11-1.33",
+    "throughput_12s_public": "inline 628000 ops; K.job at jobFrac 0.15: C1 ~61k, C4 ~121k, C16 ~182k (bench), C16 200463 (verifier)"
+   },
+   "ratio": "public K.job per op vs inline: ~15x (step 1), ~7x (step 4), ~4.7x (step 16) (bench); verifier C16 2-4x public, 40-60x x64",
+   "bench_verdict": "NEEDS_IN_GAME",
+   "verdict": "NEEDS_IN_GAME",
+   "caveat": "Refuted in every sim run, but cpuUsed and coroutine.resume are not charged in sfsim (wall time x lua_scale), the inline baseline moved 2x between runs, and job runs do less total work by design. Needs cpu_probe rows for cpuUsed and coroutine_resume in game. The bench chip hard-codes stepEvery=4; sfcore default is now 16 (uncalibrated)."
+  },
+  {
+   "id": "B10-spec",
+   "claim": "Interpreted specs (pairs() over a spec with string dispatch) are clearly slower than the spec compiled to a closure array",
+   "files": [
+    "chips/sfcore/bench/B10_base.txt",
+    "chips/sfcore/bench/B10_opt_direct.txt",
+    "scores/sfcore/B10_public.json",
+    "scores/sfcore/B10_x64.json"
+   ],
+   "command": "cd /home/user/SFS039/chips/sfcore && python3 /home/user/SFS039/sfsim-iterate/scripts/sfsim.py run bench/B10_base.txt --root . -s /home/user/SFS039/scores/sfcore/B10_public.json --no-frames --no-story --set mode=spec; same for bench/B10_opt_direct.txt; repeat with B10_x64.json",
+   "numbers": {
+    "public": "think avg spec vs closures (verifier): 134 vs 112, 183 vs 186, 214 vs 113 us; bench spec 0.184/0.315/0.189 us/op vs C0 0.156-0.174",
+    "x64": "verifier: 100 vs 55, 93 vs 101, 56 vs 48 us",
+    "same_state": "ops 628000 / acc 636346 (public), ops 634000 / acc 4401 (x64), errors 0"
+   },
+   "ratio": "spec/closures 0.92-1.89 on both profiles (noise as large as the effect)",
+   "bench_verdict": "NEEDS_IN_GAME",
+   "verdict": "NEEDS_IN_GAME",
+   "caveat": "sfsim runs chip code with the JIT off; in game LuaJIT may abort traces on pairs(), so the gap may be larger there. Not 'clearly slower' in sim."
+  },
+  {
+   "id": "B1",
+   "claim": "K.job keeps per-tick spend under cpuMax()*jobFrac with the same code on public/dedicated/x64, finishing a 120-holo build in ~theoretical ticks",
+   "files": [
+    "chips/sfcore/bench/B1_base.txt",
+    "chips/sfcore/bench/B1_opt.txt",
+    "scores/sfcore/B1_public.json",
+    "scores/sfcore/B1_x64.json"
+   ],
+   "command": "cd /home/user/SFS039; python3 sfsim-iterate/scripts/sfsim.py run chips/sfcore/bench/B1_{base,opt}.txt --root chips/sfcore -s scores/sfcore/B1_{public,x64}.json --no-frames --no-story",
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "Bench chips and scenarios exist, but no results reached this stage. Any rule that leans on this benchmark is unproven."
+  },
+  {
+   "id": "B4",
+   "claim": "find.byClass snapshot + Lua radius beats per-consumer find.inSphere 3.5x dedicated / 8.8x x64, and the ratio holds as entity count grows",
+   "files": [],
+   "command": null,
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "No bench chip written. Any rule that leans on this benchmark is unproven."
+  },
+  {
+   "id": "B5",
+   "claim": "trace.line + pruned filter is ~2x cheaper than trace.hull and removes the stale-entity crash",
+   "files": [],
+   "command": null,
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "No bench chip written. Any rule that leans on this benchmark is unproven."
+  },
+  {
+   "id": "B7",
+   "claim": "Compiled schema delta uses <=25% of writeTable bits and allows 20 Hz sync of 16 entities with 0 burst errors",
+   "files": [],
+   "command": null,
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "No bench chip written. Any rule that leans on this benchmark is unproven."
+  },
+  {
+   "id": "B8",
+   "claim": "Ready registry eliminates early-send loss and sends to departed players",
+   "files": [],
+   "command": null,
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "No bench chip written. Any rule that leans on this benchmark is unproven."
+  },
+  {
+   "id": "B9",
+   "claim": "Pooled holograms beat create/remove for transient effects (~5.8 ms/s -> ~0.1 ms/s)",
+   "files": [
+    "chips/sfcore/bench/B9_base.txt",
+    "chips/sfcore/bench/B9_opt.txt",
+    "scores/sfcore/B9_public.json",
+    "scores/sfcore/B9_x64.json"
+   ],
+   "command": "cd /home/user/SFS039; python3 sfsim-iterate/scripts/sfsim.py run chips/sfcore/bench/B9_{base,opt}.txt --root chips/sfcore -s scores/sfcore/B9_{public,x64}.json --no-frames --no-story",
+   "numbers": {},
+   "ratio": null,
+   "bench_verdict": "NOT_RUN",
+   "verdict": "NOT_RUN",
+   "caveat": "Bench chips and scenarios exist, but no results reached this stage. Any rule that leans on this benchmark is unproven."
+  }
+ ],
+ "core_findings": [
+  "sfcore one-time load: main 1.7-4.4 ms on public (sim; B6, B2A, B2B, B3 opt runs; above the 1200 us quota for that tick), 5.0-7.3 ms x64; grows roughly linearly with source size",
+  "sfsim: scenario cfg reaches only the first CFG table that runs; negative per-call charges in cpu_public.json/x64 are not clamped"
+ ],
+ "not_in_game": true
+}

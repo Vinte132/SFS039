@@ -1,0 +1,51 @@
+--@name B10_opt
+--@server
+--@include ../sfcore.txt
+require("../sfcore.txt")
+-- B10 optimized: the same op stream as B10_base, the spec compiled once to a closure array.
+--  mode "job":    run inside one K.job; K.job.step(1) after every op (cpuUsed checked every K.cfg.stepEvery ops),
+--                 K.job.wait() after each full pass (one pass per tick when under budget) (C)
+--  mode "direct": the closure array called straight from think, no job (C0: closure cost alone); file B10_opt_direct.txt
+local CFG = { mode = "job", ops = 1000, holos = 50, stepEvery = 4, cleanOnRemove = false }
+for k in pairs(K.cfg) do if CFG[k] ~= nil then K.cfg[k] = CFG[k] end end   -- sfcore keys (stepEvery) taken from this CFG
+BENCHB10 = { ops = 0, acc = 0, ticks = 0, built = 0, passes = 0 }
+local X = BENCHB10
+local base = chip():getPos()
+local H = {}
+local per = CFG.ops / CFG.holos
+timer.create("b10spawn", 0.05, CFG.holos, function()
+    local h = hologram.create(base + Vector(#H * 5, 0, 40), Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+    H[#H + 1] = h
+    X.built = #H
+end)
+local acc = 0
+local fns = {}
+local function step() acc = (acc * 1.0001 + 3) % 1e6 end
+for g = 1, CFG.holos do
+    for _ = 1, per - 1 do fns[#fns + 1] = step end
+    fns[#fns + 1] = function() H[g]:setPos(base + Vector(g * 5, 0, 40 + acc % 10)) end
+end
+local n = #fns
+local cnt = 0   -- ops done (job mode), copied to X.ops once per tick
+if CFG.mode == "job" then
+    local stepK = K.job.step
+    K.job.add("b10", function()
+        while #H < CFG.holos do K.job.wait() end
+        while true do
+            for i = 1, n do fns[i]() stepK(1) cnt = cnt + 1 end
+            X.passes = X.passes + 1
+            X.acc = acc
+            K.job.wait()
+        end
+    end)
+    hook.add("think", "b10", function() if #H >= CFG.holos then X.ticks = X.ticks + 1 X.ops = cnt end end)
+else
+    hook.add("think", "b10", function()
+        if #H < CFG.holos then return end
+        X.ticks = X.ticks + 1
+        for i = 1, n do fns[i]() end
+        X.ops = X.ops + n
+        X.passes = X.passes + 1
+        X.acc = acc
+    end)
+end

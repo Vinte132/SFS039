@@ -3,6 +3,7 @@
 -- sfcore: small shared StarfallEx library. One global table K. Include with the include directive, then require("sfcore.txt").
 -- API (S = server only, C = client only, no mark = both):
 --  K.cfg                                   CFG table (jobFrac avgFrac stepEvery spawnPerTick netMax netHz netFull eps cleanOnRemove)
+--  K.configure(t)                          copy known keys of t into K.cfg (call before the first job/net use)
 --  K.err.msg(e) -> string                  decode pcall error (library errors are tables)
 --  K.err.try(fn, ...) -> ok, result|msg    pcall + decode
 --  K.err.note(code, msg)                   rate-limited (10 s per code) print + ring K.err.ring (32)
@@ -19,7 +20,7 @@
 --  K.ent.clean()                           remove every registered entity (also run in removed when cleanOnRemove)
 --  K.ent.pending() -> n                    spawn requests not yet done
 --  K.set.pos(h,x,y,z) / ang(h,p,y,r) / col(h,r,g,b,a)   write only on change > eps; return true when written
---  K.set.rig(root, kids)                   parent kids to root once
+--  K.set.rig(root, kids)                   parent kids to root (skips kids already on that root; re-parents to a new root)
 --  K.set.raw(h)                            opt out of caching for h (always writes)
 --  K.net.def(name, fields, opts)           fields {{key,'i'|'u'|'b',bits,scale}}; opts.hz; S pump / C reader
 --  K.net.set(name, key, val)               S: mark dirty on change
@@ -33,10 +34,10 @@
 K = K or {}
 local K = K
 local CFG = {
-    jobFrac = 0.25,      -- fraction of cpuMax() the job runner may use per tick
+    jobFrac = 0.15,      -- fraction of cpuMax() the job runner may use per tick
     avgFrac = 0.5,       -- no new job starts while cpuAverage() is above this fraction
-    stepEvery = 4,       -- K.job.step checks cpuUsed every N ops
-    spawnPerTick = 2,    -- hologram/prop creations per tick
+    stepEvery = 16,      -- K.job.step checks cpuUsed every N ops (4 cost ~7x inline in sfsim; recalibrate in game)
+    spawnPerTick = 1,    -- hologram/prop creations per tick
     netMax = 7000,       -- bytes: blobs above this go through writeStream
     netHz = 10,          -- net pump rate
     netFull = 2,         -- seconds between full-state refreshes (unreliable sends can drop)
@@ -44,6 +45,7 @@ local CFG = {
     cleanOnRemove = true,-- remove registered entities in the removed hook
 }
 K.cfg = CFG
+function K.configure(t) for k, v in pairs(t) do if CFG[k] ~= nil then CFG[k] = v end end end
 local tick = 0
 local now = timer.curtime
 local abs, floor = math.abs, math.floor
@@ -71,8 +73,10 @@ end
 local J = {}
 K.job = J
 local jobs, rr, cur = {}, 1, nil
+local hooked, onThink = false, nil
 function J.add(name, fn, onDone)
     jobs[#jobs + 1] = { n = name, co = coroutine.create(fn), done = onDone, wake = 0 }
+    if not hooked then hooked = true hook.add("think", "sfcore_job", onThink) end -- hook only once a job exists
 end
 function J.count() return #jobs end
 local ops = 0
@@ -113,7 +117,7 @@ local function runJobs()
         end
     end
 end
-hook.add("think", "sfcore_job", function() tick = tick + 1 runJobs() end)
+function onThink() tick = tick + 1 runJobs() end
 local rates = {}
 function J.every(name, hz, fn, visible)
     local r = rates[name]
@@ -216,7 +220,7 @@ local function cacheOf(h)
 end
 function S.raw(h) cacheOf(h).raw = true end
 function S.pos(h, x, y, z)
-    local c, e = cacheOf(h), CFG.eps
+    local c, e = cache[h] or cacheOf(h), CFG.eps
     if not c.raw and abs(x - c.x) <= e and abs(y - c.y) <= e and abs(z - c.z) <= e then return false end
     c.x, c.y, c.z = x, y, z
     V.x, V.y, V.z = x, y, z
@@ -224,7 +228,7 @@ function S.pos(h, x, y, z)
     return true
 end
 function S.ang(h, p, yw, r)
-    local c, e = cacheOf(h), CFG.eps
+    local c, e = cache[h] or cacheOf(h), CFG.eps
     if not c.raw and abs(p - c.p) <= e and abs(yw - c.w) <= e and abs(r - c.r) <= e then return false end
     c.p, c.w, c.r = p, yw, r
     A.p, A.y, A.r = p, yw, r
@@ -232,7 +236,7 @@ function S.ang(h, p, yw, r)
     return true
 end
 function S.col(h, r, g, b, a)
-    local c = cacheOf(h)
+    local c = cache[h] or cacheOf(h)
     if not c.raw and r == c.cr and g == c.cg and b == c.cb and a == c.ca then return false end
     c.cr, c.cg, c.cb, c.ca = r, g, b, a
     C.r, C.g, C.b, C.a = r, g, b, a
@@ -240,9 +244,13 @@ function S.col(h, r, g, b, a)
     return true
 end
 function S.rig(root, kids)
+    if not isValid(root) then return end
     for i = 1, #kids do
-        local c = cacheOf(kids[i])
-        if not c.parented and isValid(kids[i]) then kids[i]:setParent(root) c.parented = true end
+        local k = kids[i]
+        if isValid(k) then
+            local c = cache[k] or cacheOf(k)
+            if c.parent ~= root then k:setParent(root) c.parent = root end
+        end
     end
 end
 
@@ -250,6 +258,7 @@ end
 local T = {}
 K.net = T
 local schemas, readyset = {}, {}
+local startNet
 function T.vals(name) return schemas[name].vals end
 function T.ready()
     local out = {}
@@ -304,13 +313,15 @@ if SERVER then
         if big then net.writeStream(str) else net.writeString(str) end
         net.send(targets)
     end
-    J.every("net", CFG.netHz, function()
-        local t = now()
-        for _, s in pairs(schemas) do
-            if t - s.full > CFG.netFull then s.full = t markAll(s) end
-            pump(s)
-        end
-    end)
+    startNet = function()
+        J.every("net", CFG.netHz, function()
+            local t = now()
+            for _, s in pairs(schemas) do
+                if t - s.full > CFG.netFull then s.full = t markAll(s) end
+                pump(s)
+            end
+        end)
+    end
 else
     function T.on(name, fn) schemas[name].cb = fn end
     local function reader(s)
@@ -340,6 +351,7 @@ function T.def(name, fields, opts)
     for _, f in ipairs(fields) do f[3] = f[2] == "b" and 1 or f[3] f[4] = f[4] or 1 end
     local s = { name = name, f = fields, vals = {}, dirty = {}, full = -1e9 }
     schemas[name] = s
+    if startNet then local f = startNet startNet = nil f() end -- net timer only once a schema exists
     if CLIENT then T.reader(s) end
 end
 
@@ -347,6 +359,7 @@ end
 if CLIENT then
     local B = {}
     K.bake = B
+    local CLR = Color(0, 0, 0, 0)
     local RT, ws, cx, cy, rowh = "sfcore_atlas", {}, 0, 0, 0
     if not render.renderTargetExists(RT) then render.createRenderTarget(RT) end
     function B.rt(name, w, h, drawFn)
@@ -364,7 +377,10 @@ if CLIENT then
             if w.dirty then
                 if not sel then render.selectRenderTarget(RT) sel = true end
                 w.dirty = false
+                render.enableScissorRect(w.x, w.y, w.x + w.w, w.y + w.h)
+                render.clear(CLR)
                 w.draw(w.x, w.y, w.w, w.h)
+                render.disableScissorRect()
             end
         end
         if sel then render.selectRenderTarget() end

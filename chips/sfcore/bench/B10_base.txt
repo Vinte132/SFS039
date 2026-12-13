@@ -1,0 +1,41 @@
+--@name B10_base
+--@server
+-- B10 baseline. Each tick after warm-up: CFG.ops ops, every (ops/holos)-th op is a hologram setPos, the rest
+-- one arithmetic step acc = (acc*1.0001 + 3) % 1e6.
+--  mode "inline": hand-written nested loops (A)
+--  mode "spec":   pairs() over a spec table with string dispatch per op (B)
+local CFG = { mode = "inline", ops = 1000, holos = 50, cleanOnRemove = false }
+BENCHB10 = { ops = 0, acc = 0, ticks = 0, built = 0 }
+local X = BENCHB10
+local base = chip():getPos()
+local H = {}
+local per = CFG.ops / CFG.holos      -- ops per group: per-1 arithmetic steps + 1 setPos
+timer.create("b10spawn", 0.05, CFG.holos, function()
+    local h = hologram.create(base + Vector(#H * 5, 0, 40), Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+    H[#H + 1] = h
+    X.built = #H
+end)
+local spec = {}
+for g = 1, CFG.holos do
+    for _ = 1, per - 1 do spec[#spec + 1] = { op = "step" } end
+    spec[#spec + 1] = { op = "pos", j = g }
+end
+local acc = 0
+hook.add("think", "b10", function()
+    if #H < CFG.holos then return end
+    X.ticks = X.ticks + 1
+    if CFG.mode == "inline" then
+        for g = 1, CFG.holos do
+            for _ = 1, per - 1 do acc = (acc * 1.0001 + 3) % 1e6 end
+            H[g]:setPos(base + Vector(g * 5, 0, 40 + acc % 10))
+        end
+    else
+        for _, e in pairs(spec) do
+            local o = e.op
+            if o == "step" then acc = (acc * 1.0001 + 3) % 1e6
+            elseif o == "pos" then H[e.j]:setPos(base + Vector(e.j * 5, 0, 40 + acc % 10)) end
+        end
+    end
+    X.ops = X.ops + CFG.ops
+    X.acc = acc
+end)

@@ -1,0 +1,4 @@
+{"cpu_profile": "public", "world": {"map": "gm_graveltown", "map_offset": 0}, "chip_pos": [-2617, -13294, -263.7], "duration": 12, "players": 2, "seed": 1,
+ "cfg": {"cleanOnRemove": false},
+ "probes": {"ops": "G.BENCHB10.ops", "ticks": "G.BENCHB10.ticks", "passes": "G.BENCHB10.passes", "acc": "G.BENCHB10.acc", "built": "G.BENCHB10.built", "holos": "#holos", "stepEvery": "G.K and G.K.cfg.stepEvery or 0"},
+ "expect": {"max_errors": 0}}

@@ -1,0 +1,47 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 12.0,
+ "players": 2,
+ "cfg": {
+  "cleanOnRemove": false
+ },
+ "events": [
+  {
+   "cursor": [
+    1725,
+    646
+   ],
+   "surface": "hud",
+   "t": 8.573
+  },
+  {
+   "key": "MOUSE1",
+   "dur": 0.1,
+   "t": 8.623
+  }
+ ],
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 100
+ },
+ "fuzz_info": {
+  "kind": "cpu",
+  "message": "CPU usage exceeded! (1200us, 100%)",
+  "where": "sfcore.txt:231",
+  "signature": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:231",
+  "fuzz_seed": 591408958,
+  "child": 1114,
+  "seed_scenario": "/home/user/SFS039/scores/sfcore/demo.json",
+  "flaky": true,
+  "note": "regression scenario: FAILS while the bug exists, PASSES once fixed"
+ }
+}

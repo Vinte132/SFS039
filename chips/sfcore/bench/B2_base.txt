@@ -1,0 +1,33 @@
+--@name B2_base
+--@server
+-- B2 baseline: 100 holos, unconditional setPos+setAngles+setColor every tick.
+-- Each tick 1/every of the holos change value (every=10 -> 10 %, every=1 -> 100 %).
+local CFG = { n = 100, every = 10 }
+B2X = { ticks = 0, writes = 0, every = CFG.every }
+local base = chip():getPos()
+local hs, ph = {}, {}
+local V, A, C = Vector(), Angle(), Color(0, 0, 0, 255)
+local function work()
+    local t = B2X.ticks + 1
+    B2X.ticks = t
+    for i = 1, CFG.n do
+        if (i + t) % CFG.every == 0 then ph[i] = ph[i] + 1 end
+        local p, h = ph[i], hs[i]
+        V.x, V.y, V.z = base.x + (i % 10) * 12, base.y + math.floor(i / 10) * 12, base.z + 40 + p % 20
+        A.p, A.y, A.r = 0, (p * 7) % 360, 0
+        C.r, C.g, C.b, C.a = (p * 13) % 256, 128, 255 - (p * 13) % 256, 255
+        h:setPos(V) h:setAngles(A) h:setColor(C)
+        B2X.writes = B2X.writes + 3
+    end
+end
+timer.create("b2spawn", 0.015, 0, function()
+    if #hs >= CFG.n then
+        timer.remove("b2spawn")
+        hook.add("tick", "b2work", work)
+        return
+    end
+    if hologram.canSpawn() then
+        hs[#hs + 1] = hologram.create(base + Vector(0, 0, 40), Angle(), "models/holograms/cube.mdl", Vector(0.3, 0.3, 0.3))
+        ph[#hs] = 0
+    end
+end)

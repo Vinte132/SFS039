@@ -1,0 +1,29 @@
+--@name B6_opt
+--@client
+--@include ../sfcore.txt
+require("../sfcore.txt")
+-- B6 optimized: the same panel baked into the sfcore atlas RT, redrawn only when the counter changes (1/s);
+-- each frame draws one textured rect.
+local CFG = { rects = 200, texts = 40, dirtyHz = 1, cleanOnRemove = false }
+for k in pairs(K.cfg) do if CFG[k] ~= nil then K.cfg[k] = CFG[k] end end
+BENCHB6 = { frames = 0, redraws = 0, value = 0 }
+local X = BENCHB6
+local function drawPanel(ox, oy)
+    X.redraws = X.redraws + 1
+    render.setRGBA(0, 0, 0, 255)          -- opaque background: K.bake does not clear a dirty widget before redraw
+    render.drawRect(ox, oy, 512, 512)
+    for i = 0, CFG.rects - 1 do
+        render.setRGBA((i * 37) % 256, (i * 53) % 256, (i * 71) % 256, 255)
+        render.drawRect(ox + (i % 20) * 25, oy + math.floor(i / 20) * 25, 22, 22)
+    end
+    render.setRGBA(255, 255, 255, 255)
+    for i = 0, CFG.texts - 1 do
+        render.drawSimpleText(ox + (i % 4) * 128, oy + 260 + math.floor(i / 4) * 24, "v" .. i .. "=" .. X.value)
+    end
+end
+local W = K.bake.rt("b6", 512, 512, function(x, y) drawPanel(x, y) end)
+timer.create("b6tick", 1 / CFG.dirtyHz, 0, function() X.value = X.value + 1 W.dirty = true end)
+hook.add("render", "b6", function()
+    X.frames = X.frames + 1
+    K.bake.blit(W, 0, 0)
+end)

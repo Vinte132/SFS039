@@ -1,0 +1,34 @@
+--@name B2_opt
+--@server
+--@include ../sfcore.txt
+-- B2 optimized: same 100 holos and same values as B2_base, written through K.set (only on change).
+local CFG = { n = 100, every = 10 }   -- before require: sfsim applies scenario cfg to the first CFG table run
+require("../sfcore.txt")
+B2X = { ticks = 0, writes = 0, every = CFG.every }
+local base = chip():getPos()
+local hs, ph = {}, {}
+local pos, ang, col = K.set.pos, K.set.ang, K.set.col
+local function work()
+    local t = B2X.ticks + 1
+    B2X.ticks = t
+    local w = 0
+    for i = 1, CFG.n do
+        if (i + t) % CFG.every == 0 then ph[i] = ph[i] + 1 end
+        local p, h = ph[i], hs[i]
+        if pos(h, base.x + (i % 10) * 12, base.y + math.floor(i / 10) * 12, base.z + 40 + p % 20) then w = w + 1 end
+        if ang(h, 0, (p * 7) % 360, 0) then w = w + 1 end
+        if col(h, (p * 13) % 256, 128, 255 - (p * 13) % 256, 255) then w = w + 1 end
+    end
+    B2X.writes = B2X.writes + w
+end
+timer.create("b2spawn", 0.015, 0, function()
+    if #hs >= CFG.n then
+        timer.remove("b2spawn")
+        hook.add("tick", "b2work", work)
+        return
+    end
+    if hologram.canSpawn() then
+        hs[#hs + 1] = hologram.create(base + Vector(0, 0, 40), Angle(), "models/holograms/cube.mdl", Vector(0.3, 0.3, 0.3))
+        ph[#hs] = 0
+    end
+end)

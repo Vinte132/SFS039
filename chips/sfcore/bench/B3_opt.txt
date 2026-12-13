@@ -1,0 +1,33 @@
+--@name B3_opt
+--@server
+--@include ../sfcore.txt
+-- B3 optimized: same root + 50 children; children parented once with K.set.rig, only the root is written per tick.
+local CFG = { n = 50 }   -- before require: sfsim applies scenario cfg to the first CFG table run
+require("../sfcore.txt")
+B3X = { ticks = 0 }
+local base = chip():getPos()
+local root, hs, off = nil, {}, {}
+local cos, sin, rad = math.cos, math.sin, math.rad
+local function work()
+    local t = B3X.ticks + 1
+    B3X.ticks = t
+    K.set.pos(root, base.x + 60 * cos(rad(t)), base.y + 60 * sin(rad(t)), base.z + 60)
+    K.set.ang(root, 0, (t * 2) % 360, 0)
+end
+local function offset(i) return Vector((i % 10) * 8 - 36, math.floor((i - 1) / 10) * 8 - 16, 10) end
+timer.create("b3spawn", 0.015, 0, function()
+    if #hs >= CFG.n then
+        timer.remove("b3spawn")
+        K.set.rig(root, hs)
+        hook.add("tick", "b3work", work)
+        return
+    end
+    if not hologram.canSpawn() then return end
+    if not root then
+        root = hologram.create(base + Vector(0, 0, 60), Angle(), "models/holograms/cube.mdl", Vector(0.5, 0.5, 0.5))
+        return
+    end
+    local i = #hs + 1
+    off[i] = offset(i)
+    hs[i] = hologram.create(base + Vector(0, 0, 60) + off[i], Angle(), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+end)

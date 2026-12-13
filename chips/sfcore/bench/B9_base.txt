@@ -1,0 +1,26 @@
+--@name B9_base
+--@server
+-- B9 baseline: 20 puffs/s, each a new hologram that lives `life` s, then hologram:remove().
+local CFG = { rate = 20, life = 0.5, startTime = 2, cleanOnRemove = false }  -- cleanOnRemove unused here; kept so base and opt share one scenario
+BENCHB9 = { puffs = 0, alive = 0, removed = 0 }
+local X = BENCHB9
+local base = chip():getPos()
+local live, acc, last = {}, 0, nil
+local M, SC = "models/holograms/icosphere.mdl", Vector(0.5, 0.5, 0.5)
+hook.add("think", "b9", function()
+    local t = timer.curtime()
+    if t < CFG.startTime then last = t return end
+    acc = acc + (t - (last or t)) * CFG.rate
+    last = t
+    while acc >= 1 do
+        acc = acc - 1
+        X.puffs = X.puffs + 1
+        local i = X.puffs
+        local h = hologram.create(base + Vector((i * 37) % 100 - 50, (i * 53) % 100 - 50, 60), Angle(0, 0, 0), M, SC)
+        if h then live[#live + 1] = { h, t + CFG.life } end
+    end
+    for i = #live, 1, -1 do
+        if live[i][2] <= t then live[i][1]:remove() table.remove(live, i) X.removed = X.removed + 1 end
+    end
+    X.alive = #live
+end)

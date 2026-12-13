@@ -1,0 +1,25 @@
+--@name B6_base
+--@client
+-- B6 baseline: static panel (200 rects + 40 texts) drawn every frame in the screen render hook.
+-- The text shows a counter that changes once per second (same content as B6_opt).
+local CFG = { rects = 200, texts = 40, dirtyHz = 1, cleanOnRemove = false }  -- cleanOnRemove unused; shared scenario
+BENCHB6 = { frames = 0, redraws = 0, value = 0 }
+local X = BENCHB6
+local function drawPanel(ox, oy)
+    X.redraws = X.redraws + 1
+    render.setRGBA(0, 0, 0, 255)          -- opaque background: K.bake does not clear a dirty widget before redraw
+    render.drawRect(ox, oy, 512, 512)
+    for i = 0, CFG.rects - 1 do
+        render.setRGBA((i * 37) % 256, (i * 53) % 256, (i * 71) % 256, 255)
+        render.drawRect(ox + (i % 20) * 25, oy + math.floor(i / 20) * 25, 22, 22)
+    end
+    render.setRGBA(255, 255, 255, 255)
+    for i = 0, CFG.texts - 1 do
+        render.drawSimpleText(ox + (i % 4) * 128, oy + 260 + math.floor(i / 4) * 24, "v" .. i .. "=" .. X.value)
+    end
+end
+timer.create("b6tick", 1 / CFG.dirtyHz, 0, function() X.value = X.value + 1 end)
+hook.add("render", "b6", function()
+    X.frames = X.frames + 1
+    drawPanel(0, 0)
+end)

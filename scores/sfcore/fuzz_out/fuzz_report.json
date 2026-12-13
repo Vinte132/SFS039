@@ -1,0 +1,245 @@
+{
+ "chip": "/home/user/SFS039/chips/sfcore/demo.txt",
+ "seeds": [
+  "/home/user/SFS039/scores/sfcore/demo.json"
+ ],
+ "fuzz_seed": 591408958,
+ "mode": "guided",
+ "workers": 4,
+ "seconds": 62.9,
+ "runs": 5195,
+ "minimize_runs": 32,
+ "runs_per_s": 82.6,
+ "corpus": 2,
+ "coverage": {
+  "total_lines": 302,
+  "covered": 283,
+  "seed_only_pct": 93.38,
+  "final_pct": 93.71,
+  "per_seed_pct": {
+   "/home/user/SFS039/scores/sfcore/demo.json": 93.38
+  },
+  "uncovered_top": [
+   {
+    "file": "sfcore.txt",
+    "from": 61,
+    "to": 67,
+    "lines": 7
+   },
+   {
+    "file": "sfcore.txt",
+    "from": 301,
+    "to": 305,
+    "lines": 5
+   },
+   {
+    "file": "sfcore.txt",
+    "from": 105,
+    "to": 106,
+    "lines": 2
+   },
+   {
+    "file": "sfcore.txt",
+    "from": 200,
+    "to": 201,
+    "lines": 2
+   },
+   {
+    "file": "sfcore.txt",
+    "from": 332,
+    "to": 333,
+    "lines": 2
+   },
+   {
+    "file": "sfcore.txt",
+    "from": 180,
+    "to": 180,
+    "lines": 1
+   }
+  ]
+ },
+ "fails": [
+  {
+   "kind": "cpu",
+   "count": 47,
+   "message": "SF:demo.txt:38: CPU usage exceeded! (1204us, 100%)",
+   "where": "demo.txt:38",
+   "min_events": 6,
+   "events_before": 6,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_8cbec445.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|demo.txt:38",
+   "hash": "8cbec445",
+   "child": 7,
+   "found_at_run": 5,
+   "found_at_s": 3.3
+  },
+  {
+   "kind": "cpu",
+   "count": 2,
+   "message": "SF:sfcore.txt:235: CPU usage exceeded! (1215us, 101%)",
+   "where": "sfcore.txt:235",
+   "min_events": 1,
+   "events_before": 1,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_79d7ac80.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:235",
+   "hash": "79d7ac80",
+   "child": 22,
+   "found_at_run": 23,
+   "found_at_s": 3.8
+  },
+  {
+   "kind": "cpu",
+   "count": 45,
+   "message": "CPU usage exceeded! (1200us, 100%)",
+   "where": "",
+   "min_events": 1,
+   "events_before": 1,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_bfd99f6a.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|",
+   "hash": "bfd99f6a",
+   "child": 35,
+   "found_at_run": 33,
+   "found_at_s": 4.1
+  },
+  {
+   "kind": "cpu",
+   "count": 30,
+   "message": "SF:sfcore.txt:228: CPU usage exceeded! (1229us, 102%)",
+   "where": "sfcore.txt:228",
+   "min_events": 2,
+   "events_before": 2,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_1b1cc31b.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:228",
+   "hash": "1b1cc31b",
+   "child": 70,
+   "found_at_run": 66,
+   "found_at_s": 4.9
+  },
+  {
+   "kind": "rule",
+   "count": 32,
+   "message": "assert failed: #holos <= 120",
+   "where": "",
+   "min_events": 0,
+   "events_before": 4,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_eddff999.json",
+   "flaky": false,
+   "sig": "rule|assert failed: #holos <= N|",
+   "hash": "eddff999",
+   "child": 87,
+   "found_at_run": 78,
+   "found_at_s": 5.4
+  },
+  {
+   "kind": "cpu",
+   "count": 8,
+   "message": "SF:sfcore.txt:220: CPU usage exceeded! (1214us, 101%)",
+   "where": "sfcore.txt:220",
+   "min_events": 9,
+   "events_before": 9,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_385435ac.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:220",
+   "hash": "385435ac",
+   "child": 120,
+   "found_at_run": 101,
+   "found_at_s": 6.0
+  },
+  {
+   "kind": "cpu",
+   "count": 1,
+   "message": "CPU usage exceeded! (1230us, 102%)",
+   "where": "demo.txt:36",
+   "min_events": 1,
+   "events_before": 1,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_1a66419a.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|demo.txt:36",
+   "hash": "1a66419a",
+   "child": 221,
+   "found_at_run": 202,
+   "found_at_s": 7.8
+  },
+  {
+   "kind": "cpu",
+   "count": 37,
+   "message": "CPU usage exceeded! (1200us, 100%)",
+   "where": "sfcore.txt:231",
+   "min_events": 2,
+   "events_before": 2,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_f0875442.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:231",
+   "hash": "f0875442",
+   "child": 1114,
+   "found_at_run": 1101,
+   "found_at_s": 17.7
+  },
+  {
+   "kind": "cpu",
+   "count": 4,
+   "message": "SF:sfcore.txt:214: CPU usage exceeded! (1201us, 100%)",
+   "where": "sfcore.txt:214",
+   "min_events": 6,
+   "events_before": 6,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_07f89fa9.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:214",
+   "hash": "07f89fa9",
+   "child": 1450,
+   "found_at_run": 1430,
+   "found_at_s": 21.3
+  },
+  {
+   "kind": "cpu",
+   "count": 10,
+   "message": "SF:sfcore.txt:215: CPU usage exceeded! (1203us, 100%)",
+   "where": "sfcore.txt:215",
+   "min_events": 7,
+   "events_before": 7,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_7729ff64.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|sfcore.txt:215",
+   "hash": "7729ff64",
+   "child": 1614,
+   "found_at_run": 1593,
+   "found_at_s": 23.2
+  },
+  {
+   "kind": "cpu",
+   "count": 1,
+   "message": "SF:demo.txt:37: CPU usage exceeded! (1343us, 111%)",
+   "where": "demo.txt:37",
+   "min_events": 1,
+   "events_before": 1,
+   "file": "/home/user/SFS039/scores/sfcore/fuzz_out/fuzz_52ac82f6.json",
+   "flaky": true,
+   "sig": "cpu|CPU usage exceeded! (Nus, N%)|demo.txt:37",
+   "hash": "52ac82f6",
+   "child": 5078,
+   "found_at_run": 5049,
+   "found_at_s": 58.6
+  }
+ ],
+ "info": {
+  "new_warnings": [
+   {
+    "msg": "CFG key 'anim' doesn't exist in the chip's CFG table (override ignored)",
+    "count": 143
+   },
+   {
+    "msg": "CFG key 'moving' doesn't exist in the chip's CFG table (override ignored)",
+    "count": 139
+   },
+   {
+    "msg": "CFG key 'count' doesn't exist in the chip's CFG table (override ignored)",
+    "count": 130
+   }
+  ],
+  "sim_failures": 0
+ }
+}

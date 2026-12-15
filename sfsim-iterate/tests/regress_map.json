@@ -1,0 +1,542 @@
+{
+ "_note": "scenario -> chip map for regress.py. Paths are relative to the repo root (/home/user/SFS039). Mapping evidence: specs/<chip>.md, results/<chip>.json (sfcore_bench.json lists bench pairs), chips/<chip>/story.md commands, fidelity/map.md (map_probe/physics_probe). sfcore bench scenarios run every listed variant with the chip's default CFG.",
+ "runs": [
+  {
+   "scenario": "scores/battlesim/ai_fight.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/bystander.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/chair.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/full.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/fuzz_c8e10acd.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/leave.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/round.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/battlesim/spawn.json",
+   "chip": "chips/battlesim/battlesim.txt"
+  },
+  {
+   "scenario": "scores/fidelity/map.json",
+   "chip": "chips/fidelity_probes/map_probe.txt"
+  },
+  {
+   "scenario": "scores/fidelity/map_graveltown.json",
+   "chip": "chips/fidelity_probes/map_probe.txt"
+  },
+  {
+   "scenario": "scores/fidelity/map_public.json",
+   "chip": "chips/fidelity_probes/map_probe.txt"
+  },
+  {
+   "scenario": "scores/fidelity/physics_map.json",
+   "chip": "chips/fidelity_probes/physics_probe.txt"
+  },
+  {
+   "scenario": "scores/gman/beam_owned.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/combo_kill.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/leave_drive.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/punch_moving.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/punch_owned.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/punch_world_blocked.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/punch_world_impact.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/pve_behind.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/pve_only.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/gman/throw_world.json",
+   "chip": "chips/gman/gman.txt"
+  },
+  {
+   "scenario": "scores/mech/full.json",
+   "chip": "chips/mech/mech.txt"
+  },
+  {
+   "scenario": "scores/mech/idle.json",
+   "chip": "chips/mech/mech.txt"
+  },
+  {
+   "scenario": "scores/mech/spawn.json",
+   "chip": "chips/mech/mech.txt"
+  },
+  {
+   "scenario": "scores/mech/turn.json",
+   "chip": "chips/mech/mech.txt"
+  },
+  {
+   "scenario": "scores/mech/walk.json",
+   "chip": "chips/mech/mech.txt"
+  },
+  {
+   "scenario": "scores/mech_v2/full.json",
+   "chip": "chips/mech/mech_v2.txt"
+  },
+  {
+   "scenario": "scores/mech_v2/idle.json",
+   "chip": "chips/mech/mech_v2.txt"
+  },
+  {
+   "scenario": "scores/mech_v2/spawn.json",
+   "chip": "chips/mech/mech_v2.txt"
+  },
+  {
+   "scenario": "scores/mech_v2/turn.json",
+   "chip": "chips/mech/mech_v2.txt"
+  },
+  {
+   "scenario": "scores/mech_v2/walk.json",
+   "chip": "chips/mech/mech_v2.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/ai.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/bad.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/full.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/idle.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/spawn.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/turn.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/mech_v3/walk.json",
+   "chip": "chips/mech/mech_v3.txt"
+  },
+  {
+   "scenario": "scores/sfcore/B10_public.json",
+   "chip": "chips/sfcore/bench/B10_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B10_public.json",
+   "chip": "chips/sfcore/bench/B10_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B10_public.json",
+   "chip": "chips/sfcore/bench/B10_opt_direct.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B10_x64.json",
+   "chip": "chips/sfcore/bench/B10_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B10_x64.json",
+   "chip": "chips/sfcore/bench/B10_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B10_x64.json",
+   "chip": "chips/sfcore/bench/B10_opt_direct.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B1_public.json",
+   "chip": "chips/sfcore/bench/B1_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B1_public.json",
+   "chip": "chips/sfcore/bench/B1_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B1_x64.json",
+   "chip": "chips/sfcore/bench/B1_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B1_x64.json",
+   "chip": "chips/sfcore/bench/B1_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_public.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_public.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_public_nq.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_public_nq.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_x64.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_x64.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_x64_nq.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2A_x64_nq.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_public.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_public.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_public_nq.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_public_nq.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_x64.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_x64.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_x64_nq.json",
+   "chip": "chips/sfcore/bench/B2_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B2B_x64_nq.json",
+   "chip": "chips/sfcore/bench/B2_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_public.json",
+   "chip": "chips/sfcore/bench/B3_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_public.json",
+   "chip": "chips/sfcore/bench/B3_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_public_nq.json",
+   "chip": "chips/sfcore/bench/B3_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_public_nq.json",
+   "chip": "chips/sfcore/bench/B3_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_x64.json",
+   "chip": "chips/sfcore/bench/B3_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_x64.json",
+   "chip": "chips/sfcore/bench/B3_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_x64_nq.json",
+   "chip": "chips/sfcore/bench/B3_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B3_x64_nq.json",
+   "chip": "chips/sfcore/bench/B3_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B6_public.json",
+   "chip": "chips/sfcore/bench/B6_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B6_public.json",
+   "chip": "chips/sfcore/bench/B6_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B6_x64.json",
+   "chip": "chips/sfcore/bench/B6_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B6_x64.json",
+   "chip": "chips/sfcore/bench/B6_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B9_public.json",
+   "chip": "chips/sfcore/bench/B9_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B9_public.json",
+   "chip": "chips/sfcore/bench/B9_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B9_x64.json",
+   "chip": "chips/sfcore/bench/B9_base.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/B9_x64.json",
+   "chip": "chips/sfcore/bench/B9_opt.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/demo.json",
+   "chip": "chips/sfcore/demo.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/sfcore/demo_clean.json",
+   "chip": "chips/sfcore/demo.txt",
+   "root": "chips/sfcore"
+  },
+  {
+   "scenario": "scores/talon/cpu.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/enter_exit.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/fly.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/fly_up.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/leave.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/park.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/pilot_inside.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/regen.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/remove.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/spawn.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/talon_cmd.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/talon/views.json",
+   "chip": "chips/talon/talon.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/az_shield.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_az_stats.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_detach.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_detach_720.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_idle_cpu.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_open_cpu.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_pin_off.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_save.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_save_load.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_server_idle.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/tabs_stack.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_align.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_fly.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_fly_loss.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_gap.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_ground.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_ring.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_slope.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_square.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_ui.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_ui_720.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  },
+  {
+   "scenario": "scores/ultmenu/wall_undo.json",
+   "chip": "chips/ultmenu/Ult_menu01.txt"
+  }
+ ],
+ "skipped": {
+  "scores/battlesim/fuzz_rules.json": "fuzz rules file",
+  "scores/battlesim/tune.json": "optimizer (tune) scenario",
+  "scores/ci/spin_target.json": "optimizer score-function scenario (CI opt, no expect)",
+  "scores/ci/two_param.json": "optimizer score-function scenario (CI opt, no expect)",
+  "scores/fidelity/public_template.json": "template, no chip",
+  "scores/mech/tune.json": "optimizer (tune) scenario",
+  "scores/mech_v2/tune.json": "optimizer (tune) scenario",
+  "scores/mech_v3/tune.json": "optimizer (tune) scenario",
+  "scores/sfcore/fuzz_out/fuzz_07f89fa9.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_1a66419a.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_1b1cc31b.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_385435ac.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_52ac82f6.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_7729ff64.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_79d7ac80.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_8cbec445.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_bfd99f6a.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_eddff999.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_f0875442.json": "fuzz output",
+  "scores/sfcore/fuzz_out/fuzz_report.json": "fuzz output",
+  "scores/sfcore/rules.json": "fuzz rules file",
+  "scores/sfcore/tune.json": "optimizer (tune) scenario",
+  "scores/talon/rules.json": "fuzz rules file"
+ }
+}

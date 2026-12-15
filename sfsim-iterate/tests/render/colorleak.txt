@@ -1,0 +1,17 @@
+--@name render_colorleak
+--@client
+-- SF prepareRender (libs_cl/render.lua:565) sets color white and no material before EVERY render hook.
+-- predrawhud leaves red + a material; drawhud must start white with no material, frame after frame.
+local n = 0
+hook.add("predrawhud", "leak", function()
+    render.setColor(Color(255, 0, 0))
+    render.setMaterial(material.load("models/debug/debugwhite"))
+end)
+hook.add("drawhud", "leak", function()
+    n = n + 1
+    local c = render.getColor()
+    if n <= 3 then print("FRAME" .. n .. " " .. c.r .. "," .. c.g .. "," .. c.b .. "," .. c.a) end
+    render.drawTexturedRect(0, 0, 8, 8) -- first op: must have no texture
+    render.setColor(Color(0, 255, 0))
+    render.setMaterial(material.load("models/debug/debugwhite"))
+end)

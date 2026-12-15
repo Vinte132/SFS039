@@ -920,12 +920,19 @@ function S.newRun(job, variant)
   local cfg = {}
   for k, v in pairs(job) do cfg[k] = v end
   for k, v in pairs(variant) do if k ~= "cfg" then cfg[k] = v end end
+  -- CFG overrides: the scenario's cfg and --set (job), then the variant's keys on top (opt/sweep send only their params)
+  local cfgOver
+  if job.cfg or variant.cfg then
+    cfgOver = {}
+    for k, v in pairs(job.cfg or {}) do cfgOver[k] = v end
+    for k, v in pairs(variant.cfg or {}) do cfgOver[k] = v end
+  end
   R = {
     job = job, cfg = cfg, t = 0, files = job._cachedFiles or copyFiles(job._files), entry = job.entry,
     report = { errors = setmetatable({}, S.ARR), warnings = setmetatable({}, S.ARR), prints = setmetatable({}, S.ARR), unsimulated = {}, net = {}, frames = setmetatable({}, S.ARR), track = {} },
     issueKeys = {}, usedHooks = {}, runHooks = {}, ents = {}, entList = {}, nextEnt = 1, netq = {},
     instances = {}, clients = {}, cpuN = cfg.cpu_window or 100, cpuScale = cfg.cpu_scale or (IS_JIT and 1 or 0.25),
-    cfgOver = variant.cfg or job.cfg, cfgName = job.cfg_table or "CFG", printBytes = 0, seed = cfg.seed or 1,
+    cfgOver = cfgOver, cfgName = job.cfg_table or "CFG", printBytes = 0, seed = cfg.seed or 1,
   }
   if cfg.coverage or S.ENV_COVERAGE then
     R.cov, R.covHits = {}, {}

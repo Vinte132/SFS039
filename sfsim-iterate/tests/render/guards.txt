@@ -1,0 +1,120 @@
+--@name render_guards
+--@client
+-- Every render.* function that StarfallEx a631274 guards with renderdata.isRendering
+-- (lua/starfall/libs_cl/render.lua), with its exact text. Called from the main chunk (no render hook),
+-- each must throw that text. Then the setters from the audit run inside drawhud and must not throw.
+local GUARDS = {
+    { "setStencilEnable", "Not in rendering hook." },
+    { "suppressEngineLighting", "Not in rendering hook." },
+    { "setWriteDepthToDestAlpha", "Not in rendering hook." },
+    { "setModelLighting", "Not in rendering hook." },
+    { "resetModelLighting", "Not in rendering hook." },
+    { "pushMatrix", "Not in rendering hook." },
+    { "enableScissorRect", "Not in rendering hook." },
+    { "disableScissorRect", "Not in rendering hook." },
+    { "popMatrix", "Not in rendering hook." },
+    { "getMatrix", "Not in rendering hook." },
+    { "pushViewMatrix", "Not in rendering hook." },
+    { "popViewMatrix", "Not in rendering hook." },
+    { "setLightingMode", "Not in rendering hook." },
+    { "getColor", "Not in rendering hook." },
+    { "getColorModulation", "Not in a rendering hook." },
+    { "setColorModulation", "Not in a rendering hook." },
+    { "setMaterial", "Not in rendering hook." },
+    { "setMaterialEffectAdd", "Not in rendering hook." },
+    { "setMaterialEffectSub", "Not in rendering hook." },
+    { "setMaterialEffectBloom", "Not in rendering hook." },
+    { "setMaterialEffectDownsample", "Not in rendering hook." },
+    { "setMaterialEffectTexturize", "Not in rendering hook." },
+    { "setMaterialEffectColorModify", "Not in rendering hook." },
+    { "drawBlurEffect", "Not in rendering hook." },
+    { "selectRenderTarget", "Not in rendering hook." },
+    { "setRenderTargetTexture", "Not in rendering hook." },
+    { "setTextureFromScreen", "Not in rendering hook." },
+    { "setCullMode", "Not in a rendering hook." },
+    { "clear", "Not in a rendering hook." },
+    { "clearRGBA", "Not in a rendering hook." },
+    { "drawRoundedBox", "Not in rendering hook." },
+    { "drawRoundedBoxEx", "Not in rendering hook." },
+    { "drawRectFast", "Not in rendering hook." },
+    { "drawRect", "Not in rendering hook." },
+    { "drawRectRotatedFast", "Not in rendering hook." },
+    { "drawRectRotated", "Not in rendering hook." },
+    { "drawRectOutline", "Not in rendering hook." },
+    { "drawCircle", "Not in rendering hook." },
+    { "drawFilledCircle", "Not in rendering hook." },
+    { "drawTriangle", "Not in rendering hook." },
+    { "drawTexturedRectFast", "Not in rendering hook." },
+    { "drawTexturedRect", "Not in rendering hook." },
+    { "drawTexturedRectUVFast", "Not in rendering hook." },
+    { "drawTexturedRectUV", "Not in rendering hook." },
+    { "drawTexturedRectRotatedFast", "Not in rendering hook." },
+    { "drawTexturedRectRotated", "Not in rendering hook." },
+    { "drawTexturedTriangleUV", "Not in rendering hook." },
+    { "drawPixelsRGB", "Not in rendering hook." },
+    { "drawPixelsRGBA", "Not in rendering hook." },
+    { "drawPixelsSubrectRGB", "Not in rendering hook." },
+    { "drawPixelsSubrectRGBA", "Not in rendering hook." },
+    { "drawLine", "Not in rendering hook." },
+    { "drawText", "Not in rendering hook." },
+    { "drawSimpleText", "Not in rendering hook." },
+    { "drawSimpleTextOutlined", "Not in rendering hook." },
+    { "enableDepth", "Not in a rendering hook." },
+    { "overrideBlend", "Not in a rendering hook." },
+    { "getBlend", "Not in a rendering hook." },
+    { "setBlend", "Not in a rendering hook." },
+    { "clearDepth", "Not in a rendering hook." },
+    { "draw3DSphere", "Not in rendering hook." },
+    { "draw3DWireframeSphere", "Not in rendering hook." },
+    { "draw3DLine", "Not in rendering hook." },
+    { "draw3DBox", "Not in rendering hook." },
+    { "draw3DWireframeBox", "Not in rendering hook." },
+    { "draw3DBeam", "Not in rendering hook." },
+    { "start3DBeam", "Not in rendering hook." },
+    { "add3DBeam", "Not in rendering hook." },
+    { "end3DBeam", "Not in rendering hook." },
+    { "draw3DQuad", "Not in rendering hook." },
+    { "draw3DQuadEasy", "Not in rendering hook." },
+    { "draw3DQuadUV", "Not in rendering hook." },
+    { "draw3DTriangle", "Not in rendering hook." },
+    { "draw3DTriangleUV", "Not in rendering hook." },
+    { "capturePixels", "Not in rendering hook." },
+    { "captureImage", "Not in rendering hook." },
+    { "setViewPort", "Not in rendering hook." },
+    { "readPixel", "Not in rendering hook." },
+    { "readPixelRGBA", "Not in rendering hook." },
+    { "renderView", "Not in rendering hook." },
+    { "enableClipping", "Not in rendering hook." },
+    { "pushCustomClipPlane", "Not in rendering hook." },
+    { "popCustomClipPlane", "Not in rendering hook." },
+    { "setFogMode", "Not in rendering hook." },
+    { "setFogColor", "Not in rendering hook." },
+    { "setFogDensity", "Not in rendering hook." },
+    { "setFogStart", "Not in rendering hook." },
+    { "setFogEnd", "Not in rendering hook." },
+    { "setFogHeight", "Not in rendering hook." },
+    { "depthRange", "Not in rendering hook." },
+}
+local function msg(err) return type(err) == "table" and err.message or tostring(err) end
+for _, g in ipairs(GUARDS) do
+    local f = render[g[1]]
+    if f then
+        local ok, err = pcall(f, g[1] == "renderView" and {} or nil)
+        print("G " .. g[1] .. "|" .. (ok and "ok" or msg(err)) .. "|" .. g[2])
+    else
+        print("G " .. g[1] .. "|missing|" .. g[2])
+    end
+end
+local done = false
+hook.add("drawhud", "guards", function()
+    if done then return end
+    done = true
+    local calls = {
+        { "overrideBlend", false }, { "setMaterial", nil }, { "depthRange", 0, 1 }, { "clearDepth" },
+        { "setStencilEnable", false }, { "setBlend", 1 }, { "clear", Color(0, 0, 0) }, { "getColor" },
+    }
+    for _, c in ipairs(calls) do
+        local ok, err = pcall(render[c[1]], unpack(c, 2))
+        print("IN " .. c[1] .. "|" .. (ok and "ok" or msg(err)))
+    end
+end)

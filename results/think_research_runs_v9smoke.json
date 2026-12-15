@@ -1,0 +1,180 @@
+{
+ "meta": {
+  "sim": "/home/user/SFS039/sfsim-iterate/scripts/sfsim.py",
+  "warm_ticks": 66,
+  "window": 100,
+  "repeats": 1,
+  "jobs": 1,
+  "sets": []
+ },
+ "runs": [
+  {
+   "variant": "V9_best",
+   "size": "medium",
+   "N": 1000,
+   "profile": "public",
+   "gc_in_cpu": true,
+   "rep": 0,
+   "avg_us": 126.4,
+   "max_us": 546.2,
+   "p99_us": 295.6,
+   "spikes": 0,
+   "peak_avg_us": 131.3,
+   "peak_avg_pct": 10.9,
+   "units_s": 6667.0,
+   "stats_from_tick": 67,
+   "sim_peak_pct": 11.1,
+   "margin_pct": 88.9,
+   "quota_us": 1200.0,
+   "ticks": 792,
+   "dead": false,
+   "warnings": 0,
+   "hot": [
+    [
+     "think",
+     126,
+     542,
+     792
+    ],
+    [
+     "main",
+     8942,
+     8942,
+     1
+    ],
+    [
+     "tick",
+     6,
+     30,
+     792
+    ]
+   ]
+  },
+  {
+   "variant": "V9_best",
+   "size": "large",
+   "N": 4000,
+   "profile": "public",
+   "gc_in_cpu": true,
+   "rep": 0,
+   "avg_us": 366.9,
+   "max_us": 683.0,
+   "p99_us": 510.1,
+   "spikes": 0,
+   "peak_avg_us": 370.6,
+   "peak_avg_pct": 30.9,
+   "units_s": 10064.6,
+   "stats_from_tick": 67,
+   "sim_peak_pct": 31.1,
+   "margin_pct": 68.9,
+   "quota_us": 1200.0,
+   "ticks": 792,
+   "dead": false,
+   "warnings": 0,
+   "hot": [
+    [
+     "think",
+     362,
+     609,
+     792
+    ],
+    [
+     "main",
+     23069,
+     23069,
+     1
+    ],
+    [
+     "tick",
+     7,
+     117,
+     792
+    ]
+   ]
+  },
+  {
+   "variant": "v3_sliced",
+   "size": "medium",
+   "N": 1000,
+   "profile": "public",
+   "gc_in_cpu": true,
+   "rep": 0,
+   "avg_us": 126.1,
+   "max_us": 395.6,
+   "p99_us": 260.1,
+   "spikes": 0,
+   "peak_avg_us": 132.2,
+   "peak_avg_pct": 11.0,
+   "units_s": 6667.0,
+   "stats_from_tick": 67,
+   "sim_peak_pct": 11.2,
+   "margin_pct": 88.8,
+   "quota_us": 1200.0,
+   "ticks": 792,
+   "dead": false,
+   "warnings": 0,
+   "hot": [
+    [
+     "think",
+     124,
+     388,
+     792
+    ],
+    [
+     "main",
+     8973,
+     8973,
+     1
+    ],
+    [
+     "tick",
+     6,
+     19,
+     792
+    ]
+   ]
+  },
+  {
+   "variant": "v3_sliced",
+   "size": "large",
+   "N": 4000,
+   "profile": "public",
+   "gc_in_cpu": true,
+   "rep": 0,
+   "avg_us": 1014.9,
+   "max_us": 1831.1,
+   "p99_us": 1581.1,
+   "spikes": 0,
+   "peak_avg_us": 1029.5,
+   "peak_avg_pct": 85.8,
+   "units_s": 26668.0,
+   "stats_from_tick": 67,
+   "sim_peak_pct": 86,
+   "margin_pct": 14,
+   "quota_us": 1200.0,
+   "ticks": 792,
+   "dead": false,
+   "warnings": 0,
+   "hot": [
+    [
+     "think",
+     1020,
+     1932,
+     792
+    ],
+    [
+     "main",
+     31895,
+     31895,
+     1
+    ],
+    [
+     "tick",
+     10,
+     264,
+     792
+    ]
+   ]
+  }
+ ]
+}

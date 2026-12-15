@@ -1,0 +1,12 @@
+--@name tr_v1_burst
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V1 burst: all N items in one think every tick.
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "v1_burst")
+hook.add("think", "tr_work", function()
+    for i = 1, N do item(i) end
+    TR_STATE.passes = TR_STATE.passes + 1
+end)

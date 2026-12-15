@@ -1,0 +1,15 @@
+--@name tr_v2_bunched
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V2 bunched: all N items every K ticks (tick counter in think), idle between.
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, K = 10, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "v2_bunched")
+local tk = 0
+hook.add("think", "tr_work", function()
+    tk = tk + 1
+    if tk % CFG.K ~= 0 then return end
+    for i = 1, N do item(i) end
+    TR_STATE.passes = TR_STATE.passes + 1
+end)

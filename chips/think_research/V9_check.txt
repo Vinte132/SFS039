@@ -1,0 +1,26 @@
+--@name tr_V9_check
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V9 check (alternative to V9_best): same pacing and budget, but cpuUsed() every CHECK items (fixed grain,
+-- no cost estimate). No allocation in the loop.
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, CHECK = 16, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "V9_check")
+local limit = CFG.BUDGET * cpuMax()
+local K, C = CFG.K, CFG.CHECK
+local done, t = 0, 0
+hook.add("think", "tr_work", function()
+    t = t + 1
+    if done >= N then
+        if t <= K then return end
+        done, t = 0, 1
+    end
+    local stop = math.min(N, math.ceil(N * t / K))
+    while done < stop and cpuUsed() < limit do
+        local e = math.min(stop, done + C)
+        for i = done + 1, e do item(i) end
+        done = e
+    end
+    if done >= N then TR_STATE.passes = TR_STATE.passes + 1 end
+end)

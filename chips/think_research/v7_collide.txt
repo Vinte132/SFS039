@@ -1,0 +1,28 @@
+--@name tr_v7_collide
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V7 collide: N split over PARTS timers (interval K ticks, created together) + think; think does its share on the tick timer 1 fired, so all land on one tick.
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, K = 10, PARTS = 3, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "v7_collide")
+local shares = CFG.PARTS + 1
+local fired = false
+local function part(k)
+    local a = math.floor((k - 1) * N / shares) + 1
+    local b = math.floor(k * N / shares)
+    for i = a, b do item(i) end
+end
+local iv = CFG.K * game.getTickInterval()
+for k = 1, CFG.PARTS do
+    timer.create("tr_part" .. k, iv, 0, function()
+        part(k)
+        if k == 1 then fired = true end
+    end)
+end
+hook.add("think", "tr_work", function()
+    if not fired then return end
+    fired = false
+    part(shares)
+    TR_STATE.passes = TR_STATE.passes + 1
+end)

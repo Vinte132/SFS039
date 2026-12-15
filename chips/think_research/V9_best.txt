@@ -1,0 +1,35 @@
+--@name tr_V9_best
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V9 best: paced slices + measured chunks under a hard per-tick budget. No allocation in the loop.
+-- Pace: tick t of a pass owes ceil(N*t/K) - done items (even spread; a missed share carries to the next tick).
+-- Cap: never start a chunk past BUDGET*cpuMax(). Chunk size = CHUNK * room / cost-per-item (measured on the last
+-- chunk), so cpuUsed() runs about 2 times per tick when on pace and ~log2(room/item) times when at the cap.
+-- A pass that cannot finish in K ticks runs late (throughput drops) instead of pushing CPU up.
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, CHUNK = 0.25, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "V9_best")
+local limit = CFG.BUDGET * cpuMax()
+local K, CH = CFG.K, CFG.CHUNK
+local done, t, per = 0, 0, 0   -- items done in this pass, ticks into this pass, seconds per item
+hook.add("think", "tr_work", function()
+    t = t + 1
+    if done >= N then
+        if t <= K then return end
+        done, t = 0, 1
+    end
+    local owed = math.min(N, math.ceil(N * t / K)) - done
+    local u = cpuUsed()
+    while owed > 0 and u < limit do
+        local n = per > 0 and math.floor(CH * (limit - u) / per) or 1
+        if n < 1 then n = 1 elseif n > owed then n = owed end
+        for i = done + 1, done + n do item(i) end
+        done = done + n
+        owed = owed - n
+        local u2 = cpuUsed()
+        per = (u2 - u) / n
+        u = u2
+    end
+    if done >= N then TR_STATE.passes = TR_STATE.passes + 1 end
+end)

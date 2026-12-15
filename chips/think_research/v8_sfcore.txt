@@ -1,0 +1,28 @@
+--@name tr_v8_sfcore
+--@shared
+--@include think_research/tr_common.txt
+--@include sfcore/sfcore.txt
+require("sfcore/sfcore.txt")
+-- V8 sfcore: one pass per K ticks as a K.job (chips/sfcore/sfcore.txt); K.job.step() per item yields when
+-- cpuUsed() > jobFrac * cpuMax() (checked every stepEvery items); K.job.wait() until the next period.
+-- Run with --root chips. State: global TR_STATE (server).
+local CFG = { N = 1000, K = 10, jobFrac = 0.15, stepEvery = 16, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048,
+    cleanOnRemove = false }
+if SERVER then
+    require("think_research/tr_common.txt")
+    K.configure({ jobFrac = CFG.jobFrac, stepEvery = CFG.stepEvery, cleanOnRemove = CFG.cleanOnRemove })
+    local item, _, N = TR_setup(CFG, "v8_sfcore")
+    local tk = 0
+    hook.add("think", "tr_tick", function() tk = tk + 1 end)
+    K.job.add("tr_work", function()
+        while true do
+            local due = tk + CFG.K
+            for i = 1, N do
+                item(i)
+                K.job.step()
+            end
+            TR_STATE.passes = TR_STATE.passes + 1
+            while tk < due do K.job.wait() end
+        end
+    end)
+end

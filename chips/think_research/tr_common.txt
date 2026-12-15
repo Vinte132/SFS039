@@ -1,0 +1,73 @@
+--@name tr_common
+--@server
+-- Shared workload + per-tick CPU recorder for the think_research variants (V1..V8).
+-- One work unit = item(i): vector maths on P[i]/V[i] + table update T[i]; every READ_EVERY items one chip():getPos(),
+-- every HOLO_EVERY items one hologram setPos. itemAlloc(i) does the same work but allocates new Vectors/tables.
+-- State for probes: global TR_STATE (unique name). TR_STATE.ring[k] = server cpuUsed() (us) read in the last
+-- "tick" hook of tick k; units_warm = units done by the end of tick WARM (throughput window start) (sim order: timers -> think -> tick, so it holds the whole tick of this chip).
+TR_STATE = { units = 0, units_warm = -1, passes = 0, ticks = 0, ring = {}, quota = 0, variant = "?", acc = 0 }
+local S = TR_STATE
+
+function TR_setup(CFG, variant)
+    S.variant = variant
+    S.quota = cpuMax() * 1e6
+    local N = CFG.N
+    local P, V, T = {}, {}, {}
+    for i = 1, N do
+        P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+        V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+        T[i] = { d = 0, n = 0 }
+    end
+    local C = Vector(25, 25, 30)
+    local ce = chip()
+    local base = ce:getPos() + Vector(0, 0, 50)
+    local H = {}
+    for k = 1, CFG.HOLOS do
+        H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+    end
+    local nH = #H
+    local RE, HE = CFG.READ_EVERY, CFG.HOLO_EVERY
+    local tmp = Vector(0, 0, 0)
+
+    local function item(i)
+        local p, v = P[i], V[i]
+        p:add(v)
+        if p.z > 60 or p.z < 0 then v.z = -v.z end
+        local d = p:getDistanceSqr(C)
+        local t = T[i]
+        t.d = d
+        t.n = t.n + 1
+        if i % RE == 0 then S.acc = S.acc + ce:getPos().x end
+        if i % HE == 0 and nH > 0 then
+            tmp:set(base)
+            tmp:add(p)
+            H[(i / HE) % nH + 1]:setPos(tmp)
+        end
+        S.units = S.units + 1
+    end
+
+    local function itemAlloc(i)
+        local p = P[i] + V[i]
+        P[i] = p
+        if p.z > 60 or p.z < 0 then local v = V[i] V[i] = Vector(v.x, v.y, -v.z) end
+        local d = p:getDistanceSqr(C)
+        T[i] = { d = d, n = T[i].n + 1 }
+        if i % RE == 0 then S.acc = S.acc + ce:getPos().x end
+        if i % HE == 0 and nH > 0 then H[(i / HE) % nH + 1]:setPos(base + p) end
+        S.units = S.units + 1
+    end
+
+    -- ring: preallocated so recording allocates nothing
+    local ring = S.ring
+    for k = 1, CFG.RING do ring[k] = 0 end
+    local RING = CFG.RING
+    local WARM = CFG.WARM or 66
+    hook.add("tick", "tr_rec", function()
+        local u = cpuUsed()
+        local k = S.ticks + 1
+        S.ticks = k
+        ring[(k - 1) % RING + 1] = u * 1e6
+        if k == WARM then S.units_warm = S.units end
+    end)
+    return item, itemAlloc, N
+end

@@ -1,0 +1,32 @@
+--@name tr_v4_coroutine
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V4 coroutine: one pass per K ticks; worker yields when cpuUsed() > BUDGET * cpuMax() (checked every CHECK items).
+-- Run with --root chips (includes are relative to the chips folder). State: global TR_STATE.
+local CFG = { N = 1000, K = 10, BUDGET = 0.15, CHECK = 16, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "v4_coroutine")
+local tk = 0
+local budget = CFG.BUDGET * cpuMax()
+local co = coroutine.create(function()
+    local c = 0
+    while true do
+        local due = tk + CFG.K
+        for i = 1, N do
+            item(i)
+            c = c + 1
+            if c >= CFG.CHECK then
+                c = 0
+                if cpuUsed() > budget then coroutine.yield() end
+            end
+        end
+        TR_STATE.passes = TR_STATE.passes + 1
+        while tk < due do coroutine.yield() end
+    end
+end)
+hook.add("think", "tr_work", function()
+    tk = tk + 1
+    -- SF coroutine.resume returns the yielded values and throws on error (not protected): wrap it
+    local ok, err = pcall(coroutine.resume, co)
+    if not ok then error(type(err) == "table" and err.message or tostring(err)) end
+end)

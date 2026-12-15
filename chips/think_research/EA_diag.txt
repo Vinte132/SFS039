@@ -1,0 +1,58 @@
+--@name tr_EA_engine
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- EA engine (approach A, predictive pacer). One think hook, same work and counting as tr_common item().
+-- Pace: tick t of a pass owes ceil(N*t/K) - done items (even spread to a K-tick deadline; a missed share carries).
+-- Predict: per = EWMA (weight ALPHA) of seconds per item, learned from the cpuUsed() delta over the whole run of
+--   each tick. The tick runs n = min(owed, FILL * (BUDGET*cpuMax() - cpuUsed()) / per) items as one precomputed count.
+-- Hard cap (safety net): the count runs in SEGS segments; between segments one cpuUsed() check stops the tick at
+--   BUDGET*cpuMax(). SEGS = 1 -> exactly 2 cpuUsed() calls per working tick.
+-- First working tick: per unknown -> PROBE items only (before WARM, not tuned).
+-- No allocation in the loop. State: global TR_STATE (tr_common); engine state EA_STATE (unique name).
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, FILL = 0.9, SEGS = 4, ALPHA = 1.0, PROBE = 16,
+              HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "EA_engine")
+EA_STATE = { per = 0, checks = 0, capped = 0, worst = 0, wn = 0, wper = 0, wsample = 0, wtick = 0, wu0 = 0, wran = 0 }
+local E = EA_STATE
+local limit = CFG.BUDGET * cpuMax()
+local K, FILL, SEGS, ALPHA, PROBE = CFG.K, CFG.FILL, CFG.SEGS, CFG.ALPHA, CFG.PROBE
+local floor, ceil, min = math.floor, math.ceil, math.min
+local done, t, per = 0, 0, 0
+hook.add("think", "tr_work", function()
+    t = t + 1
+    if done >= N then
+        if t <= K then return end
+        done, t = 0, 1
+    end
+    local owed = min(N, ceil(N * t / K)) - done
+    if owed <= 0 then return end
+    local u0 = cpuUsed()
+    if u0 >= limit then return end
+    local n = owed
+    if per > 0 then
+        local cap = floor(FILL * (limit - u0) / per)
+        if cap < n then n = cap end
+    elseif n > PROBE then
+        n = PROBE
+    end
+    if n < 1 then n = 1 end
+    local i, e = done, done + n
+    local seg = ceil(n / SEGS)
+    while true do
+        local j = i + seg
+        if j > e then j = e end
+        for k = i + 1, j do item(k) end
+        i = j
+        if i >= e then break end
+        E.checks = E.checks + 1
+        if cpuUsed() >= limit then E.capped = E.capped + 1 break end
+    end
+    local ran = i - done
+    done = i
+    local u1 = cpuUsed() local sample = (u1 - u0) / ran
+    if u1 - u0 > E.worst then E.worst, E.wn, E.wper, E.wsample, E.wtick, E.wu0, E.wran = u1 - u0, n, per, sample, TR_STATE.ticks, u0, ran end
+    if per > 0 then per = per + ALPHA * (sample - per) else per = sample end
+    E.per = per
+    if done >= N then TR_STATE.passes = TR_STATE.passes + 1 end
+end)

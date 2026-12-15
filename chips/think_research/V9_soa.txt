@@ -1,0 +1,63 @@
+--@name tr_V9_soa
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- V9_check schedule (paced + hard budget, cpuUsed() every CHECK items) with the tr_common item rewritten on plain
+-- number arrays (structure of arrays): same maths, same engine calls (getPos every READ_EVERY, holo setPos every
+-- HOLO_EVERY on 12 holograms), inlined in the loop, no Vector/table per item. Measures the micro-optimization
+-- "numbers in arrays instead of a Vector + table per item" end to end. State: global TR_STATE (TR_setup with HOLOS=0
+-- gives the recorder only; the holograms are made here).
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, CHECK = 16, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local _, _, N = TR_setup({ N = 0, HOLOS = 0, READ_EVERY = CFG.READ_EVERY, HOLO_EVERY = CFG.HOLO_EVERY, RING = CFG.RING }, "V9_soa")
+N = CFG.N
+local S = TR_STATE
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i], tn[i] = 0, 0
+end
+local cx, cy, cz = 25, 25, 30
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local bx, by, bz = base.x, base.y, base.z
+local H = {}
+for k = 1, CFG.HOLOS do
+    H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+end
+local nH = #H
+local RE, HE = CFG.READ_EVERY, CFG.HOLO_EVERY
+local tmp = Vector(0, 0, 0)
+local limit = CFG.BUDGET * cpuMax()
+local K, C = CFG.K, CFG.CHECK
+local done, t = 0, 0
+local min, ceil = math.min, math.ceil
+hook.add("think", "tr_work", function()
+    t = t + 1
+    if done >= N then
+        if t <= K then return end
+        done, t = 0, 1
+    end
+    local stop = min(N, ceil(N * t / K))
+    local units, acc = S.units, S.acc
+    while done < stop and cpuUsed() < limit do
+        local e = min(stop, done + C)
+        for i = done + 1, e do
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            td[i] = dx * dx + dy * dy + dz * dz
+            tn[i] = tn[i] + 1
+            if i % RE == 0 then acc = acc + ce:getPos().x end
+            if i % HE == 0 and nH > 0 then
+                tmp:setX(bx + x) tmp:setY(by + y) tmp:setZ(bz + z)
+                H[(i / HE) % nH + 1]:setPos(tmp)
+            end
+        end
+        units = units + (e - done)
+        done = e
+    end
+    S.units, S.acc = units, acc
+    if done >= N then S.passes = S.passes + 1 end
+end)

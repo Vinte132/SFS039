@@ -1,0 +1,20 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 12,
+ "players": 2,
+ "probes": {
+  "ring": "table.concat(G.PF_RING.ring, ',', 1, math.min(G.PF_RING.ticks, #G.PF_RING.ring))"
+ },
+ "expect": {
+  "max_errors": 0
+ }
+}

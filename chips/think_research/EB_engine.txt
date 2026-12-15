@@ -1,0 +1,105 @@
+--@name tr_EB_engine
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- EB engine (approach B, data oriented). One think hook (plus the tr_rec recorder from tr_common).
+-- Same work and counting as tr_common item(i): per item p += v, bounce z, d = |p - C|^2, n += 1, units += 1;
+-- every READ_EVERY items acc += chip pos x; every HOLO_EVERY items holo (i/HE)%nH+1 goes to base + p.
+-- Layout: structure of arrays (px..tn plain number arrays), no Vector or table per item, item body inlined.
+-- Pacer: V9 (even pace to a K-tick deadline, hard per-tick cap BUDGET*cpuMax(), cpuUsed() every CHECK items).
+-- Engine-call batching:
+--   READ_CACHE=1: chip():getPos() is read at most once per tick (the chip does not move inside one tick), the value
+--     is reused for every READ_EVERY item of that tick. READ_CACHE=0: one getPos per READ_EVERY item (as tr_common).
+--   Holograms: an item only writes the holo's target into hx/hy/hz and queues the holo once (FIFO, no duplicates).
+--   After the slice at most HOLO_MAX queued holos are sent; a holo whose target equals the last sent position is
+--   skipped. HOLO_MAX=0 sends every queued holo (one setPos per holo per tick at most).
+-- Knobs from fresh-process sweeps (results/think_research_tune_EB_n4000.json, _EB_n12000.json, _EB_confirm.json).
+-- State: global TR_STATE (TR_setup with N=0, HOLOS=0 gives the recorder only).
+local CFG = { N = 1000, K = 10, BUDGET = 0.75, CHECK = 256, HOLO_MAX = 4, READ_CACHE = 1,
+    HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+TR_setup({ N = 0, HOLOS = 0, READ_EVERY = CFG.READ_EVERY, HOLO_EVERY = CFG.HOLO_EVERY, RING = CFG.RING }, "EB_engine")
+local S = TR_STATE
+local N = CFG.N
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i], tn[i] = 0, 0
+end
+local cx, cy, cz = 25, 25, 30
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local bx, by, bz = base[1], base[2], base[3]
+local H = {}
+for k = 1, CFG.HOLOS do
+    H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+end
+local nH = #H
+-- holo targets, last sent positions, queued flags, FIFO ring of queued holo ids (capacity nH)
+local hx, hy, hz, sx, sy, sz, hq, q = {}, {}, {}, {}, {}, {}, {}, {}
+for k = 1, nH do hx[k], hy[k], hz[k], sx[k], sy[k], sz[k], hq[k], q[k] = bx, by, bz, bx, by, bz, false, 0 end
+local qh, qn = 1, 0
+local hmax = CFG.HOLO_MAX > 0 and CFG.HOLO_MAX or nH
+local tmp = Vector(0, 0, 0)
+local RE, HE, RC = CFG.READ_EVERY, CFG.HOLO_EVERY, CFG.READ_CACHE == 1
+local limit = CFG.BUDGET * cpuMax()
+local K, C = CFG.K, CFG.CHECK
+local min, ceil, cpuUsed = math.min, math.ceil, cpuUsed
+local done, t = 0, 0
+
+hook.add("think", "tr_work", function()
+    t = t + 1
+    if done >= N then
+        if t <= K then return end
+        done, t = 0, 1
+    end
+    local stop = min(N, ceil(N * t / K))
+    local units, acc = S.units, S.acc
+    local gx = nil
+    while done < stop and cpuUsed() < limit do
+        local e = min(stop, done + C)
+        for i = done + 1, e do
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            td[i] = dx * dx + dy * dy + dz * dz
+            tn[i] = tn[i] + 1
+            if i % RE == 0 then
+                if RC then
+                    if not gx then gx = ce:getPos()[1] end
+                    acc = acc + gx
+                else
+                    acc = acc + ce:getPos()[1]
+                end
+            end
+            if i % HE == 0 and nH > 0 then
+                local h = (i / HE) % nH + 1
+                hx[h], hy[h], hz[h] = bx + x, by + y, bz + z
+                if not hq[h] then
+                    hq[h] = true
+                    q[(qh + qn - 1) % nH + 1] = h
+                    qn = qn + 1
+                end
+            end
+        end
+        units = units + (e - done)
+        done = e
+    end
+    S.units, S.acc = units, acc
+    -- send queued holos, oldest first, at most hmax per tick
+    local n = min(qn, hmax)
+    for _ = 1, n do
+        local h = q[qh]
+        qh = qh % nH + 1
+        qn = qn - 1
+        hq[h] = false
+        local x, y, z = hx[h], hy[h], hz[h]
+        if x ~= sx[h] or y ~= sy[h] or z ~= sz[h] then
+            sx[h], sy[h], sz[h] = x, y, z
+            tmp[1], tmp[2], tmp[3] = x, y, z
+            H[h]:setPos(tmp)
+        end
+    end
+    if done >= N then S.passes = S.passes + 1 end
+end)

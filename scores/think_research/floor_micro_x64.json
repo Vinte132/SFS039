@@ -1,0 +1,21 @@
+{
+ "cpu_profile": "x64",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 21,
+ "players": 2,
+ "probes": {
+  "out": "G.PF_MICRO.out",
+  "done": "G.PF_MICRO.done"
+ },
+ "expect": {
+  "max_errors": 0
+ }
+}

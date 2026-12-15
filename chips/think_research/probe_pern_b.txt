@@ -1,0 +1,99 @@
+--@name probe_pern_b
+--@server
+-- Cold vs warm cache test. V1-like: each config runs BLOCK consecutive ticks on the same data (like V1), configs
+-- cycle. In each tick: pass 1 over all N items (timed: "cold" = data last touched one tick ago, the sim's work between
+-- ticks in between), then PASSES-1 more passes in the same call (timed separately: "warm" = data just touched).
+-- EVICT > 0: before pass 1 the chip walks an unrelated table of EVICT entries (untimed by the split, same call).
+-- Mode cmod = core with the index computed as (k - 1) % N + 1 (probe_pern_a style).
+-- Result: PERN_B.dump() -> "N:mode:c=us/item;N:mode:w=us/item" (median over samples after the first 2 ticks of a block).
+PERN_B = { samp = {} }
+local X = PERN_B
+local CFG = { SIZES = "100,200,400,700,1000,1500,2000,3000,4000,8000", MODES = "core,full", BLOCK = 8, PASSES = 2,
+              EVICT = 0, READ_EVERY = 64, HOLO_EVERY = 16, HOLOS = 12 }
+local list = {}
+local DATA = {}
+local function data(N)
+    if DATA[N] then return DATA[N] end
+    local P, V, T = {}, {}, {}
+    for i = 1, N do
+        P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+        V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+        T[i] = { d = 0, n = 0 }
+    end
+    DATA[N] = { P = P, V = V, T = T, N = N }
+    return DATA[N]
+end
+for m in string.gmatch(CFG.MODES, "%a+") do
+    for s in string.gmatch(CFG.SIZES, "%d+") do
+        local n = tonumber(s)
+        local cf = { N = n, mode = m, key = s .. ":" .. m, data = data(n) }
+        list[#list + 1] = cf
+        X.samp[cf.key .. ":c"] = {}
+        X.samp[cf.key .. ":w"] = {}
+    end
+end
+local EV = {}
+for i = 1, CFG.EVICT do EV[i] = { a = i, b = 0 } end
+local C = Vector(25, 25, 30)
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local H = {}
+for k = 1, CFG.HOLOS do H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)) end
+local nH, RE, HE = #H, CFG.READ_EVERY, CFG.HOLO_EVERY
+local tmp = Vector(0, 0, 0)
+local acc = 0
+
+local function pass(d, full, cmod)
+    local P, V, T, N = d.P, d.V, d.T, d.N
+    for k = 1, N do
+        local i = k
+        if cmod then i = (k - 1) % N + 1 end
+        local p, v = P[i], V[i]
+        p:add(v)
+        if p.z > 60 or p.z < 0 then v.z = -v.z end
+        local dd = p:getDistanceSqr(C)
+        local t = T[i]
+        t.d = dd
+        t.n = t.n + 1
+        if full then
+            if i % RE == 0 then acc = acc + ce:getPos().x end
+            if i % HE == 0 then tmp:set(base) tmp:add(p) H[(i / HE) % nH + 1]:setPos(tmp) end
+        end
+    end
+end
+
+local tk = 0
+hook.add("think", "pern_b", function()
+    tk = tk + 1
+    if tk < 10 then return end
+    local b = math.floor((tk - 10) / CFG.BLOCK)
+    local inBlock = (tk - 10) % CFG.BLOCK
+    local cf = list[b % #list + 1]
+    local full = cf.mode == "full"
+    local cmod = cf.mode == "cmod"
+    for i = 1, #EV do local e = EV[i] e.b = e.b + e.a end
+    local t0 = cpuUsed()
+    pass(cf.data, full, cmod)
+    local t1 = cpuUsed()
+    for k = 2, CFG.PASSES do pass(cf.data, full, cmod) end
+    local t2 = cpuUsed()
+    if inBlock >= 2 then
+        local sc, sw = X.samp[cf.key .. ":c"], X.samp[cf.key .. ":w"]
+        sc[#sc + 1] = (t1 - t0) * 1e6 / cf.N
+        if CFG.PASSES > 1 then sw[#sw + 1] = (t2 - t1) * 1e6 / (cf.N * (CFG.PASSES - 1)) end
+    end
+end)
+
+function X.dump()
+    local out = {}
+    for _, cf in ipairs(list) do
+        for _, w in ipairs({ "c", "w" }) do
+            local s = {}
+            for i, v in ipairs(X.samp[cf.key .. ":" .. w]) do s[i] = v end
+            table.sort(s)
+            out[#out + 1] = string.format("%s:%s=%.4f/%d", cf.key, w, s[math.floor((#s + 1) / 2)] or -1, #s)
+        end
+    end
+    return table.concat(out, ";")
+end
+PERN_DUMP = function() return PERN_B.dump() end

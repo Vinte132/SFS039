@@ -1,0 +1,288 @@
+--@name think_engine_demo
+--@server
+-- one-file bundle of think_research/think_engine_demo.txt (+ think_research/tr_common.txt, think_research/think_engine.txt), made by scores/think_research/bundle_engine.py
+local __TE_MODS, __TE_CACHE = {}, {}
+__TE_MODS["think_research/tr_common.txt"] = function()
+-- Shared workload + per-tick CPU recorder for the think_research variants (V1..V8).
+-- One work unit = item(i): vector maths on P[i]/V[i] + table update T[i]; every READ_EVERY items one chip():getPos(),
+-- every HOLO_EVERY items one hologram setPos. itemAlloc(i) does the same work but allocates new Vectors/tables.
+-- State for probes: global TR_STATE (unique name). TR_STATE.ring[k] = server cpuUsed() (us) read in the last
+-- "tick" hook of tick k; units_warm = units done by the end of tick WARM (throughput window start) (sim order: timers -> think -> tick, so it holds the whole tick of this chip).
+TR_STATE = { units = 0, units_warm = -1, passes = 0, ticks = 0, ring = {}, quota = 0, variant = "?", acc = 0 }
+local S = TR_STATE
+
+function TR_setup(CFG, variant)
+    S.variant = variant
+    S.quota = cpuMax() * 1e6
+    local N = CFG.N
+    local P, V, T = {}, {}, {}
+    for i = 1, N do
+        P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+        V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+        T[i] = { d = 0, n = 0 }
+    end
+    local C = Vector(25, 25, 30)
+    local ce = chip()
+    local base = ce:getPos() + Vector(0, 0, 50)
+    local H = {}
+    for k = 1, CFG.HOLOS do
+        H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+    end
+    local nH = #H
+    local RE, HE = CFG.READ_EVERY, CFG.HOLO_EVERY
+    local tmp = Vector(0, 0, 0)
+
+    local function item(i)
+        local p, v = P[i], V[i]
+        p:add(v)
+        if p.z > 60 or p.z < 0 then v.z = -v.z end
+        local d = p:getDistanceSqr(C)
+        local t = T[i]
+        t.d = d
+        t.n = t.n + 1
+        if i % RE == 0 then S.acc = S.acc + ce:getPos().x end
+        if i % HE == 0 and nH > 0 then
+            tmp:set(base)
+            tmp:add(p)
+            H[(i / HE) % nH + 1]:setPos(tmp)
+        end
+        S.units = S.units + 1
+    end
+
+    local function itemAlloc(i)
+        local p = P[i] + V[i]
+        P[i] = p
+        if p.z > 60 or p.z < 0 then local v = V[i] V[i] = Vector(v.x, v.y, -v.z) end
+        local d = p:getDistanceSqr(C)
+        T[i] = { d = d, n = T[i].n + 1 }
+        if i % RE == 0 then S.acc = S.acc + ce:getPos().x end
+        if i % HE == 0 and nH > 0 then H[(i / HE) % nH + 1]:setPos(base + p) end
+        S.units = S.units + 1
+    end
+
+    -- ring: preallocated so recording allocates nothing
+    local ring = S.ring
+    for k = 1, CFG.RING do ring[k] = 0 end
+    local RING = CFG.RING
+    local WARM = CFG.WARM or 66
+    hook.add("tick", "tr_rec", function()
+        local u = cpuUsed()
+        local k = S.ticks + 1
+        S.ticks = k
+        ring[(k - 1) % RING + 1] = u * 1e6
+        if k == WARM then S.units_warm = S.units end
+    end)
+    return item, itemAlloc, N
+end
+end
+__TE_MODS["think_research/think_engine.txt"] = function()
+-- think_engine: paced work in one think hook, with a hard per-tick CPU cap. Library: require() it, it returns TE.
+-- Spec and measured reasons for each part: specs/think_engine.md.
+-- API:
+--  TE.config(t)                 copy known keys of t (budget, check, holo_max) into TE.cfg; call before the first tick
+--  TE.add(name, job) -> job     job.n = units per pass (>= 0; 0 = idle), job.ticks = pass length in ticks (pace = n/ticks per tick),
+--                               one of: job.range(lo, hi) (fastest, inline the loop), job.item(i), job.iter().
+--                               range/item: one pass covers units 1..n, then the next pass starts on schedule.
+--                               iter: called once per unit; return false (no unit done) to end the job; n = rate.
+--                               range ends the job by returning true (all of lo..hi done) or the last unit done. Optional: job.pass(job) after each pass,
+--                               job.once = true (remove after one pass; pass() may add it again),
+--                               job.check = units between cpuUsed() checks for this job (default cfg.check; heavy units
+--                               need a small value: one chunk may run past the cap). Same name replaces the old job;
+--                               the same table may be added again after removal.
+--  TE.remove(name)              remove a job; inside item/iter it stops after the current unit, inside range after the
+--                               current range call. A job error is not caught: it stops the chip (pcall inside the job).
+--  TE.holo(h) -> slot           register a hologram/entity for the setPos queue
+--  TE.setPos(slot, x, y, z)     queue a position; after the jobs at most holo_max queued slots are sent per tick
+--                               (oldest first), unchanged positions are skipped. holo_max 0 = send all queued.
+--  TE.stats                     ticks; job fields: done (units this pass), units, passes
+-- Rules for job code: no allocation per unit (no Vector()/{} in the loop); keep per-unit state in flat arrays.
+local TE = { cfg = { budget = 0.65, check = 256, holo_max = 2 }, stats = { ticks = 0 } }
+local cfg, stats = TE.cfg, TE.stats
+local min, ceil, cpuUsed, cpuMax = math.min, math.ceil, cpuUsed, cpuMax
+local jobs, byName = {}, {}
+
+function TE.config(t)
+    for k in pairs(cfg) do if t[k] ~= nil then cfg[k] = t[k] end end
+    assert(cfg.budget > 0 and cfg.budget < 1 and cfg.check >= 1 and cfg.holo_max >= 0, "TE.config: 0<budget<1, check>=1")
+    cfg.check = math.floor(cfg.check)
+end
+
+-- remove by identity: a job removed after a later TE.add reused its name must not remove the new job
+local function kill(j)
+    if byName[j.name] == j then byName[j.name] = nil end
+    j.dead = true
+end
+
+function TE.add(name, j)
+    assert(type(j.n) == "number" and j.n >= 0 and type(j.ticks) == "number" and j.ticks >= 1, "TE.add: n >= 0 and ticks >= 1")
+    if j.item then
+        local f = j.item
+        j.range = function(lo, hi) for i = lo, hi do f(i) if j.dead then return end end end
+    elseif j.iter then
+        local f = j.iter
+        j.range = function(lo, hi) for i = lo, hi do if f() == false then return i - 1 end if j.dead then return end end end
+    end
+    assert(type(j.range) == "function", "TE.add: range, item or iter")
+    assert(j.check == nil or j.check >= 1, "TE.add: check >= 1")
+    if j.check then j.check = math.floor(j.check) end
+    local old = byName[name]
+    if old and old ~= j then kill(old) end
+    j.name, j.done, j.t, j.units, j.passes, j.dead, j.gen = name, 0, 0, 0, 0, false, (j.gen or 0) + 1
+    -- a table already in the list (re-added after TE.remove, or added twice) is not listed again
+    if not j.listed then j.listed = true jobs[#jobs + 1] = j end
+    byName[name] = j
+    return j
+end
+
+function TE.remove(name)
+    local j = byName[name]
+    if j then kill(j) end
+end
+
+-- setPos queue: target, last sent, queued flag, FIFO of slots
+local hs, hx, hy, hz, sx, sy, sz, hq, q = {}, {}, {}, {}, {}, {}, {}, {}, {}
+local qh, qn, nh = 1, 0, 0
+local tmp = Vector(0, 0, 0)
+
+function TE.holo(h)
+    nh = nh + 1
+    hs[nh], hx[nh], hy[nh], hz[nh], sx[nh], sy[nh], sz[nh], hq[nh], q[nh] = h, 0, 0, 0, nil, nil, nil, false, 0
+    -- the FIFO is a ring of capacity nh: re-pack the queued slots from 1 so the larger ring keeps their order
+    if qn > 0 then
+        local tq = {}
+        for k = 1, qn do tq[k] = q[(qh + k - 2) % (nh - 1) + 1] end
+        for k = 1, qn do q[k] = tq[k] end
+    end
+    qh = 1
+    return nh
+end
+
+function TE.setPos(k, x, y, z)
+    hx[k], hy[k], hz[k] = x, y, z
+    if not hq[k] then
+        hq[k] = true
+        q[(qh + qn - 1) % nh + 1] = k
+        qn = qn + 1
+    end
+end
+
+hook.add("think", "think_engine", function()
+    stats.ticks = stats.ticks + 1
+    local limit = cfg.budget * cpuMax()
+    local C0 = cfg.check
+    local out = false
+    local nj = #jobs
+    for ji = 1, nj do
+        local j = jobs[ji]
+        if not j.dead then
+            local n, done, t = j.n, j.done, j.t + 1
+            if done >= n and t > j.ticks then done, t = 0, 1 end
+            j.t = t
+            if done < n and not out then
+                local stop = min(n, ceil(n * t / j.ticks))
+                local run, fin, g, C = j.range, false, j.gen, j.check or C0
+                while done < stop do
+                    if cpuUsed() >= limit then out = true break end
+                    local e = min(stop, done + C)
+                    fin = run(done + 1, e)
+                    if j.dead or j.gen ~= g then break end -- removed or re-added by its own callback
+                    if fin and fin ~= true then e = fin end
+                    j.units = j.units + (e - done)
+                    done = e
+                    if fin then break end
+                end
+                if not j.dead and j.gen == g then
+                    j.done = done
+                    if fin then
+                        kill(j)
+                    elseif done >= n then
+                        j.passes = j.passes + 1
+                        if j.once then kill(j) end -- before pass(), so pass() may add the job again
+                        if j.pass then j.pass(j) end
+                    end
+                end
+            end
+        end
+    end
+    -- drop removed jobs (in place, keeps add order)
+    local w = 0
+    for ji = 1, #jobs do
+        local j = jobs[ji]
+        if j.dead then j.listed = false else w = w + 1 jobs[w] = j end
+    end
+    for ji = w + 1, #jobs do jobs[ji] = nil end
+    -- send queued positions
+    local hm = cfg.holo_max > 0 and cfg.holo_max or nh
+    for _ = 1, min(qn, hm) do
+        local k = q[qh]
+        qh = qh % nh + 1
+        qn = qn - 1
+        hq[k] = false
+        local x, y, z = hx[k], hy[k], hz[k]
+        if x ~= sx[k] or y ~= sy[k] or z ~= sz[k] then
+            sx[k], sy[k], sz[k] = x, y, z
+            local h = hs[k]
+            if h:isValid() then
+                tmp[1], tmp[2], tmp[3] = x, y, z
+                h:setPos(tmp)
+            end
+        end
+    end
+end)
+
+return TE
+end
+local function require(p)
+    local c = __TE_CACHE[p]
+    if c == nil then c = __TE_MODS[p]() if c == nil then c = true end __TE_CACHE[p] = c end
+    return c
+end
+require("think_research/tr_common.txt")
+local TE = require("think_research/think_engine.txt")
+-- tr_common workload through the think_engine API (one range job, flat arrays, holo positions via TE.setPos).
+-- Same work and counting as tr_common item(i): p += v, bounce z, d = |p - C|^2, n += 1, units += 1;
+-- every READ_EVERY items acc += chip pos x; every HOLO_EVERY items holo (i/HE)%nH+1 goes to base + p.
+-- One pass over N items per K ticks. State for probes: global TR_STATE (TR_setup with N=0, HOLOS=0 = recorder only).
+-- Engine knobs (BUDGET, CHECK, HOLO_MAX) from fresh-process sweeps: results/think_research_tune_TE_n4000.json,
+-- _TE_n12000.json, confirm _TE_confirm.json (config A).
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, CHECK = 256, HOLO_MAX = 2,
+    HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+TR_setup({ N = 0, HOLOS = 0, READ_EVERY = CFG.READ_EVERY, HOLO_EVERY = CFG.HOLO_EVERY, RING = CFG.RING }, "think_engine_demo")
+TE.config({ budget = CFG.BUDGET, check = CFG.CHECK, holo_max = CFG.HOLO_MAX })
+local S = TR_STATE
+local N = CFG.N
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i], tn[i] = 0, 0
+end
+local cx, cy, cz = 25, 25, 30
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local bx, by, bz = base[1], base[2], base[3]
+local slot = {}
+for k = 1, CFG.HOLOS do
+    slot[k] = TE.holo(hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)))
+end
+local nH = #slot
+local RE, HE = CFG.READ_EVERY, CFG.HOLO_EVERY
+local setPos = TE.setPos
+
+TE.add("tr_work", { n = N, ticks = CFG.K,
+    range = function(lo, hi)
+        local acc = S.acc
+        for i = lo, hi do
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            td[i] = dx * dx + dy * dy + dz * dz
+            tn[i] = tn[i] + 1
+            if i % RE == 0 then acc = acc + ce:getPos()[1] end
+            if i % HE == 0 and nH > 0 then setPos(slot[(i / HE) % nH + 1], bx + x, by + y, bz + z) end
+        end
+        S.acc = acc
+        S.units = S.units + (hi - lo + 1)
+    end,
+    pass = function() S.passes = S.passes + 1 end })

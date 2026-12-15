@@ -1,0 +1,127 @@
+--@name tr_EC_engine
+--@server
+--@include think_research/tr_common.txt
+require("think_research/tr_common.txt")
+-- EC engine (approach C, multi-job scheduler). One think hook (plus the tr_rec recorder from tr_common).
+-- Same work and counting as tr_common item(i): the N items are split into JOBS jobs over contiguous ranges, every job
+-- runs its range once per K ticks, so the target throughput is N*66.67/K units/s as in V9.
+-- Per job: priority, period/deadline (K ticks), units per period, cost per unit (EWMA, weight ALPHA, of measured
+--   cpuUsed() deltas per chunk). Order each tick: priority, then earliest deadline.
+-- Deadline pace per job: tick t of a period owes ceil(n*t/K) - done units (even spread; a missed share carries).
+-- Shared per-tick budget (all in seconds of cpuUsed()):
+--   demand D = sum over jobs of owed units * cost per unit
+--   target T = T + SMOOTH*(D - T)          -- smooth tick cost: a catch-up is spread over ticks, not done at once
+--   budget B = min(T*(1+SLACK) + bank, HARD*cpuMax() - cpuUsed())   -- HARD = hard per-tick cap (whole chip tick)
+--   bank += T - spent, clamped to [-BANK, +BANK]*cpuMax(); unused budget carries, overspend is paid back.
+--   A tick that finished all owed work does not grow the bank (no burst after light ticks).
+-- Design 1 (demand = remaining/ticks-to-deadline, no per-tick pace) was cut: jobs ran ahead, idled before the
+--   next release and the tick cost swung 7..350 us at N=1000 (results/think_research_summary_EC_d1.json).
+-- Chunks: n = CHUNK * room / cost (at least 1), one cpuUsed() after each chunk; stop when room < one unit.
+-- Knobs from fresh-process sweeps (gc_in_cpu=true, public+x64): HARD/CHUNK/ALPHA at N=4000
+--   (results/think_research_tune_EC_s1.json, _EC_s1_confirm.json); SMOOTH/SLACK/BANK at N=1000 (_EC_s2.json,
+--   _EC_s2_confirm.json). SMOOTH/SLACK/BANK showed no effect above noise (score sums 173.6-178.3); the top config
+--   has SMOOTH=1 (no smoothing) and BANK=0 (no carry-over).
+-- No allocation in the loop. State: global TR_STATE (tr_common); engine state EC_STATE (unique name).
+local CFG = { N = 1000, K = 10, JOBS = 2, HARD = 0.65, SLACK = 0.25, SMOOTH = 1.0, BANK = 0, CHUNK = 0.5,
+              ALPHA = 0.25, PROBE = 16, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+local item, _, N = TR_setup(CFG, "EC_engine")
+EC_STATE = { T = 0, bank = 0, checks = 0, capped = 0, late = 0 }
+local E = EC_STATE
+local q = cpuMax()
+local hard = CFG.HARD * q
+local K, SLACK, SMOOTH, CHUNK, ALPHA, PROBE = CFG.K, CFG.SLACK, CFG.SMOOTH, CFG.CHUNK, CFG.ALPHA, CFG.PROBE
+local BANK = CFG.BANK * q
+local floor, ceil, min = math.floor, math.ceil, math.min
+
+-- jobs: parallel arrays (no table per call). Job j owns items lo[j]+1 .. lo[j]+n[j].
+local J = math.max(1, math.min(CFG.JOBS, N))
+local lo, n, prio, per, done, t, cost, order, owed = {}, {}, {}, {}, {}, {}, {}, {}, {}
+local function addJob(first, count, priority, period)
+    local j = #n + 1
+    lo[j], n[j], prio[j], per[j], done[j], t[j], cost[j], order[j], owed[j] = first, count, priority, period, 0, 0, 0, j, 0
+end
+do
+    local a = 0
+    for j = 1, J do
+        local b = floor(N * j / J)
+        addJob(a, b - a, j, K)   -- job 1 = highest priority
+        a = b
+    end
+end
+local nJ = #n
+local finished = 0   -- jobs that completed their current period (for TR_STATE.passes)
+local T, bank = 0, 0
+
+hook.add("think", "tr_work", function()
+    -- release / advance jobs, compute demand (owed units on the even pace)
+    local D = 0
+    for j = 1, nJ do
+        local tj = t[j] + 1
+        if done[j] >= n[j] and tj > per[j] then done[j], tj = 0, 1 end
+        t[j] = tj
+        local stop = ceil(n[j] * tj / per[j])
+        if stop > n[j] then stop = n[j] E.late = E.late + (done[j] < n[j] and tj > per[j] and 1 or 0) end
+        local o = stop - done[j]
+        if o < 0 then o = 0 end
+        owed[j] = o
+        D = D + o * cost[j]
+    end
+    -- order: priority, then deadline (insertion sort on a fixed array, no allocation)
+    for a = 2, nJ do
+        local j = order[a]
+        local b = a - 1
+        while b >= 1 do
+            local o = order[b]
+            if prio[o] < prio[j] or (prio[o] == prio[j] and per[o] - t[o] <= per[j] - t[j]) then break end
+            order[b + 1] = o
+            b = b - 1
+        end
+        order[b + 1] = j
+    end
+    if T == 0 then T = D else T = T + SMOOTH * (D - T) end
+    local u0 = cpuUsed()
+    local B = T * (1 + SLACK) + bank
+    if B > hard - u0 then B = hard - u0 end
+    local u = u0
+    local work = false
+    for a = 1, nJ do
+        local j = order[a]
+        local rem = owed[j]
+        local c = cost[j]
+        while rem > 0 do
+            local room = B - (u - u0)
+            local k
+            if c > 0 then
+                if room < c then break end
+                k = floor(CHUNK * room / c)
+                if k < 1 then k = 1 elseif k > rem then k = rem end
+            else
+                k = min(PROBE, rem)
+            end
+            local base = lo[j] + done[j]
+            for i = base + 1, base + k do item(i) end
+            done[j] = done[j] + k
+            rem = rem - k
+            local u2 = cpuUsed()
+            E.checks = E.checks + 1
+            local s = (u2 - u) / k
+            if c > 0 then c = c + ALPHA * (s - c) else c = s end
+            u = u2
+        end
+        cost[j] = c
+        if rem > 0 then work = true
+        elseif done[j] == n[j] then
+            -- count a period once: mark by pushing done past n
+            done[j] = n[j] + 0.5
+            finished = finished + 1
+            if finished >= nJ then finished = 0 TR_STATE.passes = TR_STATE.passes + 1 end
+        end
+    end
+    local spent = u - u0
+    if u >= hard then E.capped = E.capped + 1 end
+    local nb = bank + T - spent
+    if not work and nb > bank then nb = bank end
+    if nb > BANK then nb = BANK elseif nb < -BANK then nb = -BANK end
+    bank = nb
+    E.T, E.bank = T, bank
+end)

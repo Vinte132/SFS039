@@ -1,0 +1,101 @@
+--@name probe_pern_e
+--@server
+-- Layout test inside ONE run (host speed cancels out). Data sets, each item = tr_common layout (P[i], V[i] Vectors,
+-- T[i] = {d, n}), all walked with the same core loop (no engine calls), BLOCK ticks per set, sets cycle:
+--   s400   N0 items, allocated first (like tr_common at small N)
+--   plain  N items, allocated right after (like tr_common at large N)
+--   comp   N items, allocated after BALLAST x N throwaway items (kept alive): lands in fresh, contiguous memory
+--   soa    N items as flat number arrays px/py/pz/vx/vy/vz/td/tn (struct of arrays, no per-item tables)
+-- Per set: median us per item (samples after the first 2 ticks of each block) and the layout of T (distinct 4 KiB
+-- pages, median address gap in bytes). Result: PERN_E.dump().
+PERN_E = { samp = {}, lay = {} }
+local X = PERN_E
+local CFG = { N0 = 400, N = 4000, BALLAST = 60, BLOCK = 8 }
+local function mkset(N)
+    local P, V, T = {}, {}, {}
+    for i = 1, N do
+        P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+        V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+        T[i] = { d = 0, n = 0 }
+    end
+    return { P = P, V = V, T = T, N = N }
+end
+local function layout(name, d)
+    local pages, np, addr = {}, 0, {}
+    for i = 1, d.N do
+        local a = tonumber(string.match(tostring(d.T[i]), "0x(%x+)"), 16) or 0
+        addr[i] = a
+        local pg = math.floor(a / 4096)
+        if not pages[pg] then pages[pg] = true np = np + 1 end
+    end
+    local g = {}
+    for i = 1, d.N - 1 do g[i] = math.abs(addr[i + 1] - addr[i]) end
+    table.sort(g)
+    X.lay[name] = string.format("pages_%s=%d;gap_%s=%d", name, np, name, g[math.floor(#g / 2) + 1] or 0)
+end
+local sets = {}
+sets[1] = { name = "s400", d = mkset(CFG.N0) }
+sets[2] = { name = "plain", d = mkset(CFG.N) }
+local keep = {}
+for i = 1, CFG.N * CFG.BALLAST do keep[i] = { d = 0, n = 0, x = 0 } end
+sets[3] = { name = "comp", d = mkset(CFG.N) }
+do
+    local N = CFG.N
+    local s = { N = N, px = {}, py = {}, pz = {}, vx = {}, vy = {}, vz = {}, td = {}, tn = {} }
+    for i = 1, N do
+        s.px[i], s.py[i], s.pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+        s.vx[i], s.vy[i], s.vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+        s.td[i], s.tn[i] = 0, 0
+    end
+    sets[4] = { name = "soa", d = s, soa = true }
+end
+for k = 1, 3 do layout(sets[k].name, sets[k].d) end
+for _, s in ipairs(sets) do X.samp[s.name] = {} end
+
+local C = Vector(25, 25, 30)
+local cx, cy, cz = 25, 25, 30
+local function walk(d)
+    local P, V, T = d.P, d.V, d.T
+    for i = 1, d.N do
+        local p, v = P[i], V[i]
+        p:add(v)
+        if p.z > 60 or p.z < 0 then v.z = -v.z end
+        local dd = p:getDistanceSqr(C)
+        local t = T[i]
+        t.d = dd
+        t.n = t.n + 1
+    end
+end
+local function walkSoa(s)
+    local px, py, pz, vx, vy, vz, td, tn = s.px, s.py, s.pz, s.vx, s.vy, s.vz, s.td, s.tn
+    for i = 1, s.N do
+        local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+        px[i], py[i], pz[i] = x, y, z
+        if z > 60 or z < 0 then vz[i] = -vz[i] end
+        local a, b, c = x - cx, y - cy, z - cz
+        td[i] = a * a + b * b + c * c
+        tn[i] = tn[i] + 1
+    end
+end
+local tk = 0
+hook.add("think", "pern_e", function()
+    tk = tk + 1
+    if tk < 10 then return end
+    local b = math.floor((tk - 10) / CFG.BLOCK)
+    local s = sets[b % #sets + 1]
+    local t0 = cpuUsed()
+    if s.soa then walkSoa(s.d) else walk(s.d) end
+    if (tk - 10) % CFG.BLOCK >= 2 then local a = X.samp[s.name] a[#a + 1] = (cpuUsed() - t0) * 1e6 / s.d.N end
+end)
+function X.dump()
+    local out = {}
+    for _, s in ipairs(sets) do
+        local a = {}
+        for i, v in ipairs(X.samp[s.name]) do a[i] = v end
+        table.sort(a)
+        out[#out + 1] = string.format("us_%s=%.4f", s.name, a[math.floor((#a + 1) / 2)] or -1)
+        if X.lay[s.name] then out[#out + 1] = X.lay[s.name] end
+    end
+    return table.concat(out, ";")
+end
+PERN_DUMP = function() return PERN_E.dump() end

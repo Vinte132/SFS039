@@ -1,0 +1,25 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 8,
+ "players": 1,
+ "probes": {
+  "beforeMax": "G.TE_CM.beforeMax",
+  "afterMax": "G.TE_CM.afterMax",
+  "beforeAvg": "G.TE_CM.beforeAvg",
+  "afterAvg": "G.TE_CM.afterAvg",
+  "nb": "G.TE_CM.nb",
+  "na": "G.TE_CM.na",
+  "cap0": "G.TE_CM.cap0",
+  "cap1": "G.TE_CM.cap1"
+ },
+ "expect": {}
+}

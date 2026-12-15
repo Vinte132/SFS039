@@ -1,0 +1,101 @@
+--@name tr_probe_floor_growth
+--@server
+-- Floor probe: does the cost per item grow with the data size N when the work per tick stays the same?
+-- Every tick: M items. ACCESS "cycle": a cursor walks over all N items (touches the whole data set every N/M ticks).
+-- ACCESS "hot": always items 1..M (same small working set whatever N is). ITEM "vec": tr_common item without its
+-- engine calls (Vector add/getDistanceSqr on P[i], table write T[i]); ITEM "soa": the same maths on number arrays.
+-- CALL "fn": item(i) is a function call; "inline": the body is in the loop.
+-- In game: prints one "PFRING" summary line at tick REPORT_AT (keep REPORT_AT <= RING).
+-- Ring: PF_RING.ring[k] = server cpuUsed() (us) in the last "tick" hook of tick k.
+local CFG = { N = 1000, M = 400, ACCESS = "cycle", ITEM = "vec", CALL = "fn", RING = 2048, REPORT_AT = 800 }
+PF_RING = { ring = {}, ticks = 0, sink = 0 }
+local X = PF_RING
+local ring, RING = X.ring, CFG.RING
+for k = 1, RING do ring[k] = 0 end
+local N, M = CFG.N, CFG.M
+local P, V, T = {}, {}, {}
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+    V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+    T[i] = { d = 0, n = 0 }
+    px[i], py[i], pz[i] = P[i].x, P[i].y, P[i].z
+    vx[i], vy[i], vz[i] = V[i].x, V[i].y, V[i].z
+    td[i], tn[i] = 0, 0
+end
+local C = Vector(25, 25, 30)
+local cx, cy, cz = 25, 25, 30
+
+local function itemVec(i)
+    local p, v = P[i], V[i]
+    p:add(v)
+    if p.z > 60 or p.z < 0 then v.z = -v.z end
+    local d = p:getDistanceSqr(C)
+    local t = T[i]
+    t.d = d
+    t.n = t.n + 1
+end
+local function itemSoa(i)
+    local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+    px[i], py[i], pz[i] = x, y, z
+    if z > 60 or z < 0 then vz[i] = -vz[i] end
+    local dx, dy, dz = x - cx, y - cy, z - cz
+    td[i] = dx * dx + dy * dy + dz * dz
+    tn[i] = tn[i] + 1
+end
+local cur = 0
+local hot = CFG.ACCESS == "hot"
+local work
+if CFG.CALL == "fn" then
+    local item = CFG.ITEM == "soa" and itemSoa or itemVec
+    work = function()
+        for k = 1, M do
+            local i
+            if hot then i = k else cur = cur % N + 1 i = cur end
+            item(i)
+        end
+    end
+elseif CFG.ITEM == "soa" then
+    work = function()
+        for k = 1, M do
+            local i
+            if hot then i = k else cur = cur % N + 1 i = cur end
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            td[i] = dx * dx + dy * dy + dz * dz
+            tn[i] = tn[i] + 1
+        end
+    end
+else
+    work = function()
+        for k = 1, M do
+            local i
+            if hot then i = k else cur = cur % N + 1 i = cur end
+            local p, v = P[i], V[i]
+            p:add(v)
+            if p.z > 60 or p.z < 0 then v.z = -v.z end
+            local d = p:getDistanceSqr(C)
+            local t = T[i]
+            t.d = d
+            t.n = t.n + 1
+        end
+    end
+end
+if M > 0 then hook.add("think", "pf_work", work) end
+
+hook.add("tick", "pf_rec", function()
+    local u = cpuUsed()
+    local k = X.ticks + 1
+    X.ticks = k
+    ring[(k - 1) % RING + 1] = u * 1e6
+    if k == CFG.REPORT_AT then -- in game: one summary line (ticks 67..REPORT_AT), after the measured window
+        local s, n, mx = {}, 0, 0
+        for j = 67, k do n = n + 1 s[n] = ring[j] if ring[j] > mx then mx = ring[j] end end
+        local sum = 0
+        for j = 1, n do sum = sum + s[j] end
+        table.sort(s)
+        print(string.format("PFRING %s avg %.1f p50 %.1f p99 %.1f max %.1f us (n %d)", CFG.ITEM .. "/" .. CFG.ACCESS .. "/" .. CFG.CALL .. " N=" .. CFG.N, sum / n, s[math.ceil(n * 0.5)], s[math.ceil(n * 0.99)], mx, n))
+    end
+end)

@@ -1,0 +1,53 @@
+--@name think_engine_demo
+--@server
+--@include think_research/tr_common.txt
+--@include think_research/think_engine.txt
+require("think_research/tr_common.txt")
+local TE = require("think_research/think_engine.txt")
+-- tr_common workload through the think_engine API (one range job, flat arrays, holo positions via TE.setPos).
+-- Same work and counting as tr_common item(i): p += v, bounce z, d = |p - C|^2, n += 1, units += 1;
+-- every READ_EVERY items acc += chip pos x; every HOLO_EVERY items holo (i/HE)%nH+1 goes to base + p.
+-- One pass over N items per K ticks. State for probes: global TR_STATE (TR_setup with N=0, HOLOS=0 = recorder only).
+-- Engine knobs (BUDGET, CHECK, HOLO_MAX) from fresh-process sweeps: results/think_research_tune_TE_n4000.json,
+-- _TE_n12000.json, confirm _TE_confirm.json (config A).
+local CFG = { N = 1000, K = 10, BUDGET = 0.65, CHECK = 256, HOLO_MAX = 2,
+    HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048 }
+TR_setup({ N = 0, HOLOS = 0, READ_EVERY = CFG.READ_EVERY, HOLO_EVERY = CFG.HOLO_EVERY, RING = CFG.RING }, "think_engine_demo")
+TE.config({ budget = CFG.BUDGET, check = CFG.CHECK, holo_max = CFG.HOLO_MAX })
+local S = TR_STATE
+local N = CFG.N
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i], tn[i] = 0, 0
+end
+local cx, cy, cz = 25, 25, 30
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local bx, by, bz = base[1], base[2], base[3]
+local slot = {}
+for k = 1, CFG.HOLOS do
+    slot[k] = TE.holo(hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)))
+end
+local nH = #slot
+local RE, HE = CFG.READ_EVERY, CFG.HOLO_EVERY
+local setPos = TE.setPos
+
+TE.add("tr_work", { n = N, ticks = CFG.K,
+    range = function(lo, hi)
+        local acc = S.acc
+        for i = lo, hi do
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - cx, y - cy, z - cz
+            td[i] = dx * dx + dy * dy + dz * dz
+            tn[i] = tn[i] + 1
+            if i % RE == 0 then acc = acc + ce:getPos()[1] end
+            if i % HE == 0 and nH > 0 then setPos(slot[(i / HE) % nH + 1], bx + x, by + y, bz + z) end
+        end
+        S.acc = acc
+        S.units = S.units + (hi - lo + 1)
+    end,
+    pass = function() S.passes = S.passes + 1 end })

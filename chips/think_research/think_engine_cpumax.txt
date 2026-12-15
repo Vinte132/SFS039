@@ -1,0 +1,22 @@
+--@name think_engine_cpumax
+--@server
+-- Verification: cpuMax() halves at tick CHANGE (global replaced before the engine is loaded, so the engine's
+-- local cpuMax is this wrapper). A heavy job wants far more than the cap; per-tick CPU after the change must follow
+-- budget x new cpuMax. Per-tick cpuUsed (us) in TE_CM.before / TE_CM.after maxima.
+--@include think_research/think_engine.txt
+local CFG = { CHANGE = 200, FACTOR = 0.5 }
+local realMax = cpuMax
+local tk = 0
+cpuMax = function() return tk >= CFG.CHANGE and realMax() * CFG.FACTOR or realMax() end
+local TE = require("think_research/think_engine.txt")
+TE_CM = { beforeMax = 0, afterMax = 0, beforeAvg = 0, afterAvg = 0, nb = 0, na = 0, cap0 = 0, cap1 = 0 }
+local X = TE_CM
+local acc = 0
+TE.add("heavy", { n = 100000, ticks = 1, range = function(lo, hi) for i = lo, hi do acc = acc + math.sqrt(i) end end })
+hook.add("tick", "te_cm", function()
+    tk = tk + 1
+    local u = cpuUsed() * 1e6
+    X.cap0, X.cap1 = 0.65 * realMax() * 1e6, 0.65 * realMax() * CFG.FACTOR * 1e6
+    if tk > 66 and tk < CFG.CHANGE then X.beforeMax = math.max(X.beforeMax, u) X.beforeAvg = X.beforeAvg + u X.nb = X.nb + 1 end
+    if tk > CFG.CHANGE + 1 then X.afterMax = math.max(X.afterMax, u) X.afterAvg = X.afterAvg + u X.na = X.na + 1 end
+end)

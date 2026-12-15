@@ -1,0 +1,48 @@
+--@name think_engine_demo2
+--@server
+--@include think_research/tr_common.txt
+--@include think_research/think_engine.txt
+require("think_research/tr_common.txt")
+local TE = require("think_research/think_engine.txt")
+-- Verification demo: two jobs of different unit cost in one engine.
+-- cheap: flat-array particle update (as think_engine_demo, no holos), N_CHEAP per K_CHEAP ticks.
+-- heavy: HEAVY_ITERS sqrt steps per unit, N_HEAVY per K_HEAVY ticks (share per tick far above the cap on purpose).
+-- HEAVY_CHECK = 0 uses the engine's global check. Per-tick CPU in TR_STATE.ring; job counters in global TE_D2.
+local CFG = { N_CHEAP = 4000, K_CHEAP = 10, N_HEAVY = 600, K_HEAVY = 10, HEAVY_ITERS = 600, HEAVY_CHECK = 0,
+    HEAVY_FIRST = 0, RING = 2048 }
+TR_setup({ N = 0, HOLOS = 0, READ_EVERY = 64, HOLO_EVERY = 16, RING = CFG.RING }, "think_engine_demo2")
+TE_D2 = { cheapUnits = 0, heavyUnits = 0, cheapPasses = 0, heavyPasses = 0, acc = 0 }
+local D = TE_D2
+local S = TR_STATE
+local N = CFG.N_CHEAP
+local px, py, pz, vx, vy, vz, td = {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i] = 0
+end
+local HI = CFG.HEAVY_ITERS
+local sqrt = math.sqrt
+local cheap = { n = N, ticks = CFG.K_CHEAP,
+    range = function(lo, hi)
+        for i = lo, hi do
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local dx, dy, dz = x - 25, y - 25, z - 30
+            td[i] = dx * dx + dy * dy + dz * dz
+        end
+        S.units = S.units + (hi - lo + 1)
+        D.cheapUnits = D.cheapUnits + (hi - lo + 1)
+    end,
+    pass = function() D.cheapPasses = D.cheapPasses + 1 end }
+local heavy = { n = CFG.N_HEAVY, ticks = CFG.K_HEAVY, check = CFG.HEAVY_CHECK > 0 and CFG.HEAVY_CHECK or nil,
+    item = function(i)
+        local a = 0
+        for k = 1, HI do a = a + sqrt(k + i) end
+        D.acc = D.acc + a
+        D.heavyUnits = D.heavyUnits + 1
+    end,
+    pass = function() D.heavyPasses = D.heavyPasses + 1 end }
+if CFG.HEAVY_FIRST == 1 then TE.add("heavy", heavy) TE.add("cheap", cheap)
+else TE.add("cheap", cheap) TE.add("heavy", heavy) end

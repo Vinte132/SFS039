@@ -1,0 +1,96 @@
+{
+ "question": "why V1 cost per item grows with N in sfsim",
+ "answer": "memory access cost of per-item tables (P[i],V[i] Vectors, T[i]) scattered one per 4 KiB page by the sim process allocator; host stall time grows once the item set exceeds TLB/L2 reach, and sfsim multiplies that host time by lua_scale (5.421 public, 16.299 x64) like interpreted Lua. Not the charge model, not call length, not engine calls.",
+ "files": {
+  "v1_vs_soa": "results/think_research_pern_v1_soa.json",
+  "layout_one_run": "results/think_research_pern_e.json",
+  "layout_gcin_x64": "results/think_research_pern_e2.json",
+  "no_growth_compact_blocks": "results/think_research_pern_b.json",
+  "round_robin": "results/think_research_pern_a.json",
+  "alloc_modes": "results/think_research_pern_d.json",
+  "v1_quota_lifted": "results/think_research_pern_v1.json"
+ },
+ "v1_vs_soa_us_per_item_median5": {
+  "v1 public gc out": {
+   "400": 1.149,
+   "1000": 1.235,
+   "2000": 1.576,
+   "4000": 1.971
+  },
+  "v1 public gc in": {
+   "400": 1.069,
+   "1000": 1.085,
+   "2000": 1.228,
+   "4000": 2.09
+  },
+  "v1 x64": {
+   "400": 4.097,
+   "1000": 4.702,
+   "2000": 4.847,
+   "4000": 8.098
+  },
+  "v1 raw host": {
+   "400": 0.299,
+   "1000": 0.296,
+   "2000": 0.369,
+   "4000": 0.454
+  },
+  "soa public gc out": {
+   "400": 0.833,
+   "1000": 0.831,
+   "2000": 0.836,
+   "4000": 0.803
+  },
+  "soa public gc in": {
+   "400": 0.854,
+   "1000": 0.811,
+   "2000": 0.801,
+   "4000": 0.82
+  },
+  "soa x64": {
+   "400": 3.158,
+   "1000": 3.057,
+   "2000": 3.104,
+   "4000": 3.066
+  },
+  "soa raw host": {
+   "400": 0.222,
+   "1000": 0.22,
+   "2000": 0.218,
+   "4000": 0.221
+  }
+ },
+ "layout_one_run_us_per_item_median5": {
+  "raw": {
+   "s400": 0.121,
+   "plain4000": 0.354,
+   "compact4000": 0.176,
+   "soa4000": 0.066,
+   "pages_plain": 3817,
+   "pages_compact": 479,
+   "gap_compact_B": 424
+  },
+  "public gc out": {
+   "s400": 0.665,
+   "plain4000": 2.02,
+   "compact4000": 1.045,
+   "soa4000": 0.36
+  },
+  "public gc in": {
+   "s400": 0.591,
+   "plain4000": 0.953,
+   "compact4000": 0.576,
+   "soa4000": 0.363
+  },
+  "x64": {
+   "s400": 1.977,
+   "plain4000": 4.075,
+   "compact4000": 2.441,
+   "soa4000": 1.091
+  }
+ },
+ "NEEDS_IN_GAME": [
+  "size of the layout effect in GMod (expected <= host stall time ~0.15-0.23 us/item at N=4000, not x lua_scale)",
+  "probe_pern_e needs its ballast/set build spread over ticks to run under the real quota"
+ ]
+}

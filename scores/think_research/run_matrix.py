@@ -32,7 +32,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SIM = os.path.join(REPO, "sfsim-iterate", "scripts", "sfsim.py")
 CHIPS = os.path.join(REPO, "chips")
-VARIANTS = ["v1_burst", "v2_bunched", "v3_sliced", "v4_coroutine", "v5_adaptive", "v6_alloc", "v7_collide", "v8_sfcore"]
+VARIANTS = ["v1_burst", "v2_bunched", "v3_sliced", "v4_coroutine", "v5_adaptive", "v6_alloc", "v7_collide", "v8_sfcore",
+            "V9_best", "V9_check", "EA_engine", "EC_engine"]
 WARM = 66      # must match tr_common.txt WARM default
 WINDOW = 100   # SF cpu buffer (sim cpu_window default)
 
@@ -51,7 +52,7 @@ def metrics(ring, quota, warm, units, units_warm, tick_dt):
         if i >= warm and ema > peak:
             peak = ema
     secs = len(steady) * tick_dt
-    return {"avg_us": round(avg, 1), "max_us": round(max(steady), 1), "p99_us": round(p99, 1), "spikes": spikes,
+    return {"avg_us": round(avg, 1), "sd_us": round(statistics.pstdev(steady), 1), "max_us": round(max(steady), 1), "p99_us": round(p99, 1), "spikes": spikes,
             "peak_avg_us": round(peak, 1), "peak_avg_pct": round(peak / quota * 100, 1),
             "units_s": round((units - units_warm) / secs, 1) if units_warm >= 0 and secs > 0 else None}
 
@@ -115,6 +116,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--set", action="append", default=[], help="extra CFG override KEY=VALUE for every run")
     ap.add_argument("--tag", default="", help="suffix for the results file names")
+    ap.add_argument("--interleave", action="store_true", help="repeat loop outermost: variants alternate run by run")
     a = ap.parse_args()
     sizes = [(s.split("=")[0], int(s.split("=")[1])) for s in a.sizes.split(",")]
     gcs = [{"off": False, "on": True}[g] for g in a.gc.split(",")]
@@ -122,6 +124,8 @@ def main():
     scen_dir = tempfile.mkdtemp(prefix="tr_matrix_")
     jobs = [(v, sn, n, p, g, r, scen_dir, a.set, tick_dt) for v in a.variants.split(",") for sn, n in sizes
             for p in a.profiles.split(",") for g in gcs for r in range(a.repeats)]
+    if a.interleave:
+        jobs.sort(key=lambda j: j[5])  # stable: rep 0 of every cell, then rep 1, ...
     rows = []
     with cf.ThreadPoolExecutor(max_workers=a.jobs) as ex:
         for i, row in enumerate(ex.map(one, jobs)):
@@ -131,7 +135,7 @@ def main():
                   f"spikes {row.get('spikes')} peak {row.get('peak_avg_pct')}% sim {row.get('sim_peak_pct')}% "
                   f"u/s {row.get('units_s')}" + (" DEAD" if row.get("dead") else "") + (" FAIL" if row.get("fail") else ""),
                   flush=True)
-    keys = ["avg_us", "max_us", "p99_us", "spikes", "peak_avg_pct", "sim_peak_pct", "margin_pct", "units_s"]
+    keys = ["avg_us", "sd_us", "max_us", "p99_us", "spikes", "peak_avg_pct", "sim_peak_pct", "margin_pct", "units_s"]
     groups = {}
     for row in rows:
         groups.setdefault((row["variant"], row["size"], row["profile"], row["gc_in_cpu"]), []).append(row)

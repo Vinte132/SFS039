@@ -1,0 +1,53 @@
+--@name think_engine_edge
+--@server
+--@include think_research/think_engine.txt
+local TE = require("think_research/think_engine.txt")
+-- Edge-case test for think_engine (verification round). Results in global TE_EDGE (te_edge.json).
+-- chain: a once job whose pass() adds a new job under the same name, one pass per tick -> chain == passes possible
+-- same:  one job table removed at tick 5 and added again at tick 10 -> must run again
+-- twice: the same table added twice in a row -> must run once per tick, not 0 or 2 times
+-- rmself: item job (n 100 per tick) removes itself at unit 3 -> 3 units, no pass() call
+-- zero:  n = 0 job is accepted and does nothing
+-- holo:  holo_max 1, a third holo registered while positions are queued; all reach their last target
+TE.config({ holo_max = 1 })
+TE_EDGE = { chain = 0, sameA = 0, sameB = 0, twice = 0, twiceTicks = 0, rmself = 0, rmPass = 0, zeroOk = false,
+    zeroUnits = -1, holoErr = -1, err = "", ticks = 0 }
+local X = TE_EDGE
+local function chain()
+    TE.add("chain", { n = 1, ticks = 1, once = true, range = function() X.chain = X.chain + 1 end, pass = chain })
+end
+chain()
+local J = { n = 1, ticks = 1, range = function() if X.ticks < 10 then X.sameA = X.sameA + 1 else X.sameB = X.sameB + 1 end end }
+TE.add("same", J)
+local W = { n = 1, ticks = 1, range = function() X.twice = X.twice + 1 end }
+TE.add("twice", W)
+TE.add("twice", W)
+TE.add("rmself", { n = 100, ticks = 1, item = function() X.rmself = X.rmself + 1 if X.rmself == 3 then TE.remove("rmself") end end,
+    pass = function() X.rmPass = X.rmPass + 1 end })
+local ok, zj = pcall(TE.add, "zero", { n = 0, ticks = 1, range = function(lo, hi) X.err = "zero ran " .. lo .. ".." .. hi end })
+X.zeroOk = ok
+local base = chip():getPos()
+local hs, sl = {}, {}
+for k = 1, 3 do hs[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)) end
+sl[1], sl[2] = TE.holo(hs[1]), TE.holo(hs[2])
+local t = 0
+hook.add("tick", "te_edge", function()
+    t = t + 1
+    X.ticks = t
+    if t == 5 then TE.remove("same") end
+    if t == 10 then TE.add("same", J) end
+    if t <= 30 then
+        if t == 20 then sl[3] = TE.holo(hs[3]) end
+        for k = 1, #sl do TE.setPos(sl[k], base[1] + k, base[2] + t, base[3]) end
+    end
+    if t > 1 then X.twiceTicks = X.twiceTicks + 1 end
+    if ok then X.zeroUnits = zj.units end
+    if t > 40 then
+        local bad = 0
+        for k = 1, 3 do
+            local p = hs[k]:getPos()
+            if math.abs(p[1] - (base[1] + k)) > 0.01 or math.abs(p[2] - (base[2] + 30)) > 0.01 then bad = bad + 1 end
+        end
+        X.holoErr = bad
+    end
+end)

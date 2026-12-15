@@ -1,0 +1,53 @@
+--@name probe_pern_f
+--@server
+-- The fix candidate: tr_common's workload stored as a struct of arrays (flat number arrays, no per-item tables or
+-- Vectors), V1 schedule (all N items in one think every tick). Same work per item as tr_common item(): position +=
+-- velocity, bounce on z, squared distance to C, write d and n; every READ_EVERY items chip():getPos(), every
+-- HOLO_EVERY items one hologram setPos (one reused Vector). Same TR_STATE ring/probes as tr_common (scenario
+-- pern_v1_*.json).
+TR_STATE = { units = 0, units_warm = -1, passes = 0, ticks = 0, ring = {}, quota = 0, variant = "soa", acc = 0 }
+local S = TR_STATE
+local CFG = { N = 1000, HOLOS = 12, READ_EVERY = 64, HOLO_EVERY = 16, RING = 2048, WARM = 66 }
+S.quota = cpuMax() * 1e6
+local N = CFG.N
+local px, py, pz, vx, vy, vz, td, tn = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 1, N do
+    px[i], py[i], pz[i] = i % 50, (i * 7) % 50, (i * 13) % 60
+    vx[i], vy[i], vz[i] = ((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1
+    td[i], tn[i] = 0, 0
+end
+local cx, cy, cz = 25, 25, 30
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local bx, by, bz = base.x, base.y, base.z
+local H = {}
+for k = 1, CFG.HOLOS do H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)) end
+local nH, RE, HE = #H, CFG.READ_EVERY, CFG.HOLO_EVERY
+local tmp = Vector(0, 0, 0)
+local function item(i)
+    local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+    px[i], py[i], pz[i] = x, y, z
+    if z > 60 or z < 0 then vz[i] = -vz[i] end
+    local a, b, c = x - cx, y - cy, z - cz
+    td[i] = a * a + b * b + c * c
+    tn[i] = tn[i] + 1
+    if i % RE == 0 then S.acc = S.acc + ce:getPos().x end
+    if i % HE == 0 and nH > 0 then
+        tmp.x, tmp.y, tmp.z = bx + x, by + y, bz + z
+        H[(i / HE) % nH + 1]:setPos(tmp)
+    end
+    S.units = S.units + 1
+end
+local ring, RING, WARM = S.ring, CFG.RING, CFG.WARM
+for k = 1, RING do ring[k] = 0 end
+hook.add("think", "tr_work", function()
+    for i = 1, N do item(i) end
+    S.passes = S.passes + 1
+end)
+hook.add("tick", "tr_rec", function()
+    local u = cpuUsed()
+    local k = S.ticks + 1
+    S.ticks = k
+    ring[(k - 1) % RING + 1] = u * 1e6
+    if k == WARM then S.units_warm = S.units end
+end)

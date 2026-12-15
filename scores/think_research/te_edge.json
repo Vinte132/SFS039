@@ -1,0 +1,22 @@
+{
+ "cpu_profile": "public",
+ "world": {"map": "gm_graveltown", "map_offset": 0},
+ "chip_pos": [-2617, -13294, -263.7],
+ "duration": 2,
+ "players": 1,
+ "probes": {"chain": "G.TE_EDGE.chain", "sameA": "G.TE_EDGE.sameA", "sameB": "G.TE_EDGE.sameB", "twice": "G.TE_EDGE.twice",
+  "twiceTicks": "G.TE_EDGE.twiceTicks", "rmself": "G.TE_EDGE.rmself", "rmPass": "G.TE_EDGE.rmPass", "zeroOk": "G.TE_EDGE.zeroOk",
+  "zeroUnits": "G.TE_EDGE.zeroUnits", "holoErr": "G.TE_EDGE.holoErr", "err": "G.TE_EDGE.err", "ticks": "G.TE_EDGE.ticks"},
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "G.TE_EDGE.err == ''",
+   "G.TE_EDGE.chain == G.TE_EDGE.twiceTicks",
+   "G.TE_EDGE.sameA == 4 and G.TE_EDGE.sameB == G.TE_EDGE.ticks - 10",
+   "G.TE_EDGE.twice == G.TE_EDGE.twiceTicks",
+   "G.TE_EDGE.rmself == 3 and G.TE_EDGE.rmPass == 0",
+   "G.TE_EDGE.zeroOk == true and G.TE_EDGE.zeroUnits == 0",
+   "G.TE_EDGE.holoErr == 0"
+  ]
+ }
+}

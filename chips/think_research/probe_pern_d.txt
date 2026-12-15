@@ -1,0 +1,76 @@
+--@name probe_pern_d
+--@server
+-- Memory layout test. One data set of N items (tr_common layout: P[i], V[i] Vectors, T[i] = {d, n}), the tr_common
+-- item (MODE full) or core (no engine calls) over all N items in one think every tick (V1 schedule).
+-- ALLOC: "plain" = allocate like tr_common; "ballast" = first allocate BALLAST x N throwaway items of the same shape
+-- (kept alive), then the real set (fills free holes left in the heap, so the real set lands in fresh memory);
+-- "spread" = allocate each item between KEEP throwaway tables (forces a scattered layout).
+-- Layout stats from tostring(T[i]) addresses: pages = distinct 4 KiB pages of T[1..N]; gap = median |addr(T[i+1]) -
+-- addr(T[i])| in bytes. Result: PERN_D.dump() -> "us=<median us/item>;pages=..;gap=..;n=<samples>".
+PERN_D = { samp = {} }
+local X = PERN_D
+local CFG = { N = 1000, MODE = "full", ALLOC = "plain", BALLAST = 2, KEEP = 8, READ_EVERY = 64, HOLO_EVERY = 16, HOLOS = 12 }
+local N = CFG.N
+local keep = {}
+local function mk(i)
+    return Vector(i % 50, (i * 7) % 50, (i * 13) % 60),
+           Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1),
+           { d = 0, n = 0 }
+end
+if CFG.ALLOC == "ballast" then
+    for i = 1, N * CFG.BALLAST do local a, b, c = mk(i) keep[#keep + 1] = a keep[#keep + 1] = b keep[#keep + 1] = c end
+end
+local P, V, T = {}, {}, {}
+for i = 1, N do
+    if CFG.ALLOC == "spread" then for k = 1, CFG.KEEP do keep[#keep + 1] = { k } end end
+    P[i], V[i], T[i] = mk(i)
+end
+-- layout stats
+local pages, addr = {}, {}
+local np = 0
+for i = 1, N do
+    local a = tonumber(string.match(tostring(T[i]), "0x(%x+)"), 16) or 0
+    addr[i] = a
+    local pg = math.floor(a / 4096)
+    if not pages[pg] then pages[pg] = true np = np + 1 end
+end
+local gaps = {}
+for i = 1, N - 1 do gaps[i] = math.abs(addr[i + 1] - addr[i]) end
+table.sort(gaps)
+X.pages, X.gap = np, gaps[math.floor(#gaps / 2) + 1] or 0
+
+local C = Vector(25, 25, 30)
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local H = {}
+for k = 1, CFG.HOLOS do H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)) end
+local nH, RE, HE = #H, CFG.READ_EVERY, CFG.HOLO_EVERY
+local tmp = Vector(0, 0, 0)
+local acc = 0
+local full = CFG.MODE == "full"
+local tk = 0
+hook.add("think", "pern_d", function()
+    tk = tk + 1
+    local t0 = cpuUsed()
+    for i = 1, N do
+        local p, v = P[i], V[i]
+        p:add(v)
+        if p.z > 60 or p.z < 0 then v.z = -v.z end
+        local dd = p:getDistanceSqr(C)
+        local t = T[i]
+        t.d = dd
+        t.n = t.n + 1
+        if full then
+            if i % RE == 0 then acc = acc + ce:getPos().x end
+            if i % HE == 0 then tmp:set(base) tmp:add(p) H[(i / HE) % nH + 1]:setPos(tmp) end
+        end
+    end
+    if tk > 66 then local s = X.samp s[#s + 1] = (cpuUsed() - t0) * 1e6 / N end
+end)
+function X.dump()
+    local s = {}
+    for i, v in ipairs(X.samp) do s[i] = v end
+    table.sort(s)
+    return string.format("us=%.4f;pages=%d;gap=%d;n=%d", s[math.floor((#s + 1) / 2)] or -1, X.pages, X.gap, #s)
+end
+PERN_DUMP = function() return PERN_D.dump() end

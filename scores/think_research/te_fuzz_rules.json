@@ -1,0 +1,1 @@
+{"asserts": ["G.TR_STATE.ticks < 2 or G.TR_STATE.units > 0", "G.TR_STATE.ticks < 12 or G.TR_STATE.passes >= 1"]}

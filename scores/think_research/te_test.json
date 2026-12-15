@@ -1,0 +1,42 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 12,
+ "players": 2,
+ "probes": {
+  "item": "G.TE_TEST.item",
+  "iter": "G.TE_TEST.iter",
+  "iterEnded": "G.TE_TEST.iterEnded",
+  "once": "G.TE_TEST.once",
+  "rm": "G.TE_TEST.rm",
+  "heavy": "G.TE_TEST.heavy",
+  "maxTick": "G.TE_TEST.maxTick",
+  "ticks": "G.TE_TEST.ticks",
+  "err": "G.TE_TEST.err",
+  "posSent": "G.TE_TEST.posSent",
+  "iterUnits": "G.TE_TEST.iterUnits"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 90,
+  "holograms": 2,
+  "asserts": [
+   "G.TE_TEST.err == ''",
+   "G.TE_TEST.item == 2 * G.TE_TEST.ticks",
+   "G.TE_TEST.iter == 37 and G.TE_TEST.iterEnded == 10 and G.TE_TEST.iterUnits == 37",
+   "G.TE_TEST.once == 5 and G.TE_TEST.rm == 3",
+   "G.TE_TEST.heavy > 0",
+   "G.TE_TEST.maxTick < 1200",
+   "G.TE_TEST.posSent == (G.TE_TEST.ticks - 1) % 20"
+  ]
+ }
+}

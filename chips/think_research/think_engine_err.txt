@@ -1,0 +1,14 @@
+--@name think_engine_err
+--@server
+--@include think_research/think_engine.txt
+local TE = require("think_research/think_engine.txt")
+-- Verification: a job that errors at tick 50. Shows what happens to the chip and to the other job.
+TE_ERR = { a = 0, b = 0, caught = "" }
+local X = TE_ERR
+TE.add("a", { n = 1, ticks = 1, range = function() X.a = X.a + 1 if X.a == 50 then error("job a failed") end end })
+TE.add("b", { n = 1, ticks = 1, range = function() X.b = X.b + 1 end })
+-- the same failure caught inside the job (user-side pcall): the job keeps running
+TE.add("c", { n = 1, ticks = 1, range = function()
+    local ok, err = pcall(function() if X.b == 20 then error("job c failed") end end)
+    if not ok then X.caught = type(err) == "table" and err.message or tostring(err) end
+end })

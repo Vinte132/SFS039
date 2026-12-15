@@ -1,0 +1,30 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 12,
+ "players": 2,
+ "probes": {
+  "ring": "table.concat(G.TR_STATE.ring, ',', 1, math.min(G.TR_STATE.ticks, #G.TR_STATE.ring))",
+  "units": "G.TR_STATE.units",
+  "ticks": "G.TR_STATE.ticks",
+  "passes": "G.TR_STATE.passes",
+  "quota_us": "G.TR_STATE.quota",
+  "variant": "G.TR_STATE.variant",
+  "units_warm": "G.TR_STATE.units_warm",
+  "cheapUnits": "G.TE_D2.cheapUnits",
+  "heavyUnits": "G.TE_D2.heavyUnits",
+  "cheapPasses": "G.TE_D2.cheapPasses",
+  "heavyPasses": "G.TE_D2.heavyPasses"
+ },
+ "expect": {
+  "max_errors": 0
+ }
+}

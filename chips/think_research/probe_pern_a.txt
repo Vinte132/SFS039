@@ -1,0 +1,144 @@
+--@name probe_pern_a
+--@server
+-- Cost per item against data size N and call length M, interleaved in one run (one config per tick, round robin).
+-- Per config: cpuUsed() before/after the loop in think -> us per item. Result: global PERN_A.dump() (probe).
+-- Modes: full = tr_common item (vec + T + getPos/64 + holo setPos/16); core = vec + T only (no engine calls);
+--        flat = numeric arrays only; shuf = core in a random order; vec = vector ops only; tab = T write only.
+-- Config "N:M:mode": data set of N items, M items per call (cursor wraps over N).
+PERN_A = { cfg = {}, sum = {}, cnt = {}, samp = {} }
+local X = PERN_A
+local CFG = {
+    CONFIGS = "400:400:full,1000:1000:full,2000:2000:full,4000:4000:full," ..
+              "400:400:core,1000:1000:core,2000:2000:core,4000:4000:core," ..
+              "400:400:flat,4000:4000:flat,400:400:shuf,4000:4000:shuf," ..
+              "400:400:vec,4000:4000:vec,400:400:tab,4000:4000:tab," ..
+              "4000:400:core,400:4000:core,4000:400:full,400:4000:full",
+    READ_EVERY = 64, HOLO_EVERY = 16, HOLOS = 12, SAMPLES = 64,
+}
+local DATA = {}
+local function data(N)
+    if DATA[N] then return DATA[N] end
+    local P, V, T, px, py, pz, vx, vy, vz, perm = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+    for i = 1, N do
+        P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+        V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+        T[i] = { d = 0, n = 0 }
+        px[i], py[i], pz[i] = P[i].x, P[i].y, P[i].z
+        vx[i], vy[i], vz[i] = V[i].x, V[i].y, V[i].z
+        perm[i] = i
+    end
+    for i = N, 2, -1 do local j = math.random(1, i) perm[i], perm[j] = perm[j], perm[i] end
+    local d = { P = P, V = V, T = T, px = px, py = py, pz = pz, vx = vx, vy = vy, vz = vz, perm = perm, N = N, cur = 0 }
+    DATA[N] = d
+    return d
+end
+local list = {}
+for c in string.gmatch(CFG.CONFIGS, "[^,]+") do
+    local n, m, mode = string.match(c, "(%d+):(%d+):(%a+)")
+    list[#list + 1] = { name = c, N = tonumber(n), M = tonumber(m), mode = mode }
+    data(tonumber(n))
+    X.samp[c] = {}
+end
+local C = Vector(25, 25, 30)
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local H = {}
+for k = 1, CFG.HOLOS do H[k] = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2)) end
+local nH, RE, HE = #H, CFG.READ_EVERY, CFG.HOLO_EVERY
+local tmp = Vector(0, 0, 0)
+local acc = 0
+
+local function run(cf)
+    local d = cf.data
+    local N, M, mode, cur = d.N, cf.M, cf.mode, d.cur
+    local P, V, T = d.P, d.V, d.T
+    if mode == "full" then
+        for k = 1, M do
+            local i = (cur + k - 1) % N + 1
+            local p, v = P[i], V[i]
+            p:add(v)
+            if p.z > 60 or p.z < 0 then v.z = -v.z end
+            local dd = p:getDistanceSqr(C)
+            local t = T[i]
+            t.d = dd
+            t.n = t.n + 1
+            if i % RE == 0 then acc = acc + ce:getPos().x end
+            if i % HE == 0 then tmp:set(base) tmp:add(p) H[(i / HE) % nH + 1]:setPos(tmp) end
+        end
+    elseif mode == "core" then
+        for k = 1, M do
+            local i = (cur + k - 1) % N + 1
+            local p, v = P[i], V[i]
+            p:add(v)
+            if p.z > 60 or p.z < 0 then v.z = -v.z end
+            local dd = p:getDistanceSqr(C)
+            local t = T[i]
+            t.d = dd
+            t.n = t.n + 1
+        end
+    elseif mode == "shuf" then
+        local perm = d.perm
+        for k = 1, M do
+            local i = perm[(cur + k - 1) % N + 1]
+            local p, v = P[i], V[i]
+            p:add(v)
+            if p.z > 60 or p.z < 0 then v.z = -v.z end
+            local dd = p:getDistanceSqr(C)
+            local t = T[i]
+            t.d = dd
+            t.n = t.n + 1
+        end
+    elseif mode == "vec" then
+        for k = 1, M do
+            local i = (cur + k - 1) % N + 1
+            local p, v = P[i], V[i]
+            p:add(v)
+            if p.z > 60 or p.z < 0 then v.z = -v.z end
+            acc = acc + p:getDistanceSqr(C)
+        end
+    elseif mode == "tab" then
+        for k = 1, M do
+            local i = (cur + k - 1) % N + 1
+            local t = T[i]
+            t.d = i
+            t.n = t.n + 1
+        end
+    elseif mode == "flat" then
+        local px, py, pz, vx, vy, vz = d.px, d.py, d.pz, d.vx, d.vy, d.vz
+        for k = 1, M do
+            local i = (cur + k - 1) % N + 1
+            local x, y, z = px[i] + vx[i], py[i] + vy[i], pz[i] + vz[i]
+            px[i], py[i], pz[i] = x, y, z
+            if z > 60 or z < 0 then vz[i] = -vz[i] end
+            local a, b, c = x - 25, y - 25, z - 30
+            acc = acc + a * a + b * b + c * c
+        end
+    end
+    d.cur = (cur + M) % N
+end
+for _, cf in ipairs(list) do cf.data = DATA[cf.N] end
+
+local tk = 0
+hook.add("think", "pern_a", function()
+    tk = tk + 1
+    if tk < 10 then return end
+    local cf = list[(tk % #list) + 1]
+    local t0 = cpuUsed()
+    run(cf)
+    local us = (cpuUsed() - t0) * 1e6 / cf.M
+    local s = X.samp[cf.name]
+    if #s < CFG.SAMPLES then s[#s + 1] = us end
+end)
+
+function X.dump()
+    local out = {}
+    for _, cf in ipairs(list) do
+        local s = {}
+        for i, v in ipairs(X.samp[cf.name]) do s[i] = v end
+        table.sort(s)
+        local med = s[math.floor((#s + 1) / 2)] or -1
+        out[#out + 1] = string.format("%s=%.4f/%d", cf.name, med, #s)
+    end
+    return table.concat(out, ";")
+end
+PERN_DUMP = function() return PERN_A.dump() end

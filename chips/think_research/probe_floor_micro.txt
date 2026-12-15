@@ -1,0 +1,139 @@
+--@name tr_probe_floor_micro
+--@server
+-- Floor probe: microseconds per operation of small Lua / SF constructs, in the engine this runs in (sim or game).
+-- One test per think call (round robin), ROUNDS rounds; each sample = (test loop - empty loop of the same n) / n,
+-- n = REPS x the test's multiplier (cheap ops x20, so the sim's CPU clock grain, 1 us x lua_scale, is < 0.003 us/op),
+-- timed with timer.systime() (live in game and sim; cpuUsed() is not live in game, see the "cpuUsed_distinct" row).
+-- Output: global PF_MICRO.out (JSON text, median us per op) and one print line "PFMICRO <json>" when done.
+-- In game set GAP = 4 (one test every 4th tick): at GAP 1 the sim's 100-tick average peaked at 74 % of the public
+-- quota (results/think_research_floor_micro.json), and game costs per op are not known yet.
+local CFG = { REPS = 200, ROUNDS = 31, NDATA = 1000, GAP = 1 }
+PF_MICRO = { out = "", done = false, k = 0 }
+local X = PF_MICRO
+local REPS, ND = CFG.REPS, CFG.NDATA
+local systime, cpuUsed, cpuAverage, cpuMax, curtime = timer.systime, cpuUsed, cpuAverage, cpuMax, timer.curtime
+local ce = chip()
+local base = ce:getPos() + Vector(0, 0, 50)
+local holo = hologram.create(base, Angle(0, 0, 0), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+
+-- data: N vectors (AoS) and the same numbers in plain arrays (SoA) and one flat array (x,y,z interleaved)
+local P, V, Tn, Td = {}, {}, {}, {}
+local px, py, pz, vx, vy, vz = {}, {}, {}, {}, {}, {}
+local flat = {}
+for i = 1, ND do
+    P[i] = Vector(i % 50, (i * 7) % 50, (i * 13) % 60)
+    V[i] = Vector(((i % 3) - 1) * 0.5, ((i % 5) - 2) * 0.25, ((i % 7) - 3) * 0.2 + 0.1)
+    px[i], py[i], pz[i] = P[i].x, P[i].y, P[i].z
+    vx[i], vy[i], vz[i] = V[i].x, V[i].y, V[i].z
+    flat[3 * i - 2], flat[3 * i - 1], flat[3 * i] = px[i], py[i], pz[i]
+    Tn[i] = { d = 0, n = 0 }
+    Td[i] = 0
+end
+local C = Vector(25, 25, 30)
+local cx, cy, cz = 25, 25, 30
+local tmp = Vector(0, 0, 0)
+local UP = 1          -- upvalue
+G_PF_GLOBAL = 1       -- global (chip env)
+local obj = { v = 1 }
+function obj:m(a) return a end
+local function plain(a) return a end
+local mk = function(k) return function(a) return a + k end end
+local clos = mk(1)
+local lim = 1e9 -- never reached: the check branch is taken, the break is not
+
+local TESTS = {
+    { "empty_loop", function(n) for i = 1, n do end end, 20 },
+    -- reads
+    { "read_local", function(n) local a = 1 for i = 1, n do local x = a end end, 20 },
+    { "read_upvalue", function(n) for i = 1, n do local x = UP end end, 20 },
+    { "read_global", function(n) for i = 1, n do local x = G_PF_GLOBAL end end, 20 },
+    { "read_field", function(n) for i = 1, n do local x = obj.v end end, 20 },
+    { "read_array", function(n) for i = 1, n do local x = px[i] end end, 20 },
+    { "read_vec_x", function(n) local p = P[1] for i = 1, n do local x = p.x end end, 20 },
+    { "read_vec_idx1", function(n) local p = P[1] for i = 1, n do local x = p[1] end end, 20 },
+    { "arith3", function(n) local a = 0 for i = 1, n do a = a + i * 0.5 - 1 end end, 20 },
+    -- calls
+    { "call_plain_local", function(n) for i = 1, n do plain(i) end end, 20 },
+    { "call_closure", function(n) for i = 1, n do clos(i) end end, 20 },
+    { "call_method_tbl", function(n) for i = 1, n do obj:m(i) end end, 20 },
+    { "call_math_min", function(n) for i = 1, n do local x = math.min(i, 5) end end, 20 },
+    { "call_local_min", function(n) local min = math.min for i = 1, n do local x = min(i, 5) end end, 20 },
+    -- loop forms: full traversals of the NDATA number array until n elements (same body s = s + x)
+    { "loop_for", function(n) local s, c = 0, 0 while c < n do for k = 1, ND do s = s + px[k] end c = c + ND end end, 20 },
+    { "loop_while", function(n) local s, c = 0, 0 while c < n do local k = 1 while k <= ND do s = s + px[k] k = k + 1 end c = c + ND end end, 20 },
+    { "loop_ipairs", function(n) local s, c = 0, 0 while c < n do for _, x in ipairs(px) do s = s + x end c = c + ND end end, 20 },
+    { "loop_pairs", function(n) local s, c = 0, 0 while c < n do for _, x in pairs(px) do s = s + x end c = c + ND end end, 20 },
+    -- CPU / time readers
+    { "cpuUsed", function(n) for i = 1, n do local x = cpuUsed() end end, 4 },
+    { "cpuAverage", function(n) for i = 1, n do local x = cpuAverage() end end, 4 },
+    { "cpuMax", function(n) for i = 1, n do local x = cpuMax() end end, 20 },
+    { "timer_curtime", function(n) for i = 1, n do local x = curtime() end end, 20 },
+    { "timer_systime", function(n) for i = 1, n do local x = systime() end end, 4 },
+    -- vector work, in place (no allocation) vs plain numbers
+    { "vec_add_inplace", function(n) for i = 1, n do local k = (i - 1) % ND + 1 P[k]:add(V[k]) end end, 4 },
+    { "num_add_soa", function(n) for i = 1, n do local k = (i - 1) % ND + 1 px[k] = px[k] + vx[k] py[k] = py[k] + vy[k] pz[k] = pz[k] + vz[k] end end, 20 },
+    { "vec_distsqr", function(n) for i = 1, n do local k = (i - 1) % ND + 1 local d = P[k]:getDistanceSqr(C) end end, 4 },
+    { "num_distsqr_soa", function(n) for i = 1, n do local k = (i - 1) % ND + 1 local dx, dy, dz = px[k] - cx, py[k] - cy, pz[k] - cz local d = dx * dx + dy * dy + dz * dz end end, 20 },
+    { "num_distsqr_flat", function(n) for i = 1, n do local k = 3 * ((i - 1) % ND) local dx, dy, dz = flat[k + 1] - cx, flat[k + 2] - cy, flat[k + 3] - cz local d = dx * dx + dy * dy + dz * dz end end, 20 },
+    { "vec_set", function(n) local p = P[1] for i = 1, n do tmp:set(p) end end, 4 },
+    { "vec_setXYZ", function(n) for i = 1, n do tmp:setX(1) tmp:setY(2) tmp:setZ(3) end end, 4 },
+    { "vec_new_alloc", function(n) for i = 1, n do local v = Vector(i, 0, 0) end end, 1 },
+    { "tbl_field_rw", function(n) for i = 1, n do local t = Tn[(i - 1) % ND + 1] t.d = i t.n = t.n + 1 end end, 4 },
+    { "arr_rw", function(n) for i = 1, n do local k = (i - 1) % ND + 1 Td[k] = i end end, 20 },
+    -- engine calls (charged flat by the sim's profile)
+    { "ent_getPos", function(n) for i = 1, n do local p = ce:getPos() end end, 1 },
+    { "holo_setPos", function(n) for i = 1, n do holo:setPos(base) end end, 1 },
+    -- budget check interval: same cheap item (3 arith + array write), cpuUsed() every C items (V9_check shape)
+    { "chk_none", function(n) for i = 1, n do Td[i] = i * 0.5 + 1 end end, 20 },
+    { "chk_1", function(n) local d = 0 while d < n and cpuUsed() < lim do local e = d + 1 if e > n then e = n end for i = d + 1, e do Td[i] = i * 0.5 + 1 end d = e end end, 4 },
+    { "chk_4", function(n) local d = 0 while d < n and cpuUsed() < lim do local e = d + 4 if e > n then e = n end for i = d + 1, e do Td[i] = i * 0.5 + 1 end d = e end end, 4 },
+    { "chk_16", function(n) local d = 0 while d < n and cpuUsed() < lim do local e = d + 16 if e > n then e = n end for i = d + 1, e do Td[i] = i * 0.5 + 1 end d = e end end, 4 },
+    { "chk_64", function(n) local d = 0 while d < n and cpuUsed() < lim do local e = d + 64 if e > n then e = n end for i = d + 1, e do Td[i] = i * 0.5 + 1 end d = e end end, 20 },
+    { "chk_mod16", function(n) for i = 1, n do Td[i] = i * 0.5 + 1 if i % 16 == 0 and cpuUsed() > lim then break end end end, 4 },
+}
+local NT = #TESTS
+local samples = {}
+for t = 1, NT do samples[t] = {} end
+local base_loop = TESTS[1][2]
+
+-- cpuUsed() update grain: distinct values over 2000 back-to-back reads (game: updated by SF's CPU hook only)
+local function distinct()
+    local last, c = -1, 0
+    for i = 1, 2000 do local u = cpuUsed() if u ~= last then c = c + 1 last = u end end
+    return c
+end
+local dist = {}
+
+hook.add("think", "pf_micro", function()
+    if X.done then return end
+    X.tick = (X.tick or 0) + 1
+    if X.tick % CFG.GAP ~= 0 then return end
+    X.k = X.k + 1
+    local k = X.k
+    local t = (k - 1) % NT + 1
+    local r = math.floor((k - 1) / NT) + 1
+    if r > CFG.ROUNDS then
+        local out = {}
+        for i = 1, NT do
+            local s = samples[i]
+            table.sort(s)
+            out[TESTS[i][1]] = math.round(s[math.ceil(#s / 2)], 4)
+        end
+        table.sort(dist)
+        out.cpuUsed_distinct_per_2000 = dist[math.ceil(#dist / 2)]
+        X.out = json.encode(out)
+        X.done = true
+        print("PFMICRO " .. X.out)
+        return
+    end
+    local f = TESTS[t][2]
+    local n = REPS * (TESTS[t][3] or 1)
+    if t == 1 then dist[#dist + 1] = distinct() end
+    local t0 = systime()
+    f(n)
+    local t1 = systime()
+    base_loop(n)
+    local t2 = systime()
+    local s = samples[t]
+    s[#s + 1] = ((t1 - t0) - (t2 - t1)) / n * 1e6
+end)

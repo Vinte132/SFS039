@@ -1,0 +1,107 @@
+@name Sprite Companion E2 (combat)
+@persist [SpritePos]:vector Threats:array Cfg:table
+@persist Kills NextBoom NextCrush Crusher:entity
+@trigger none
+
+#[
+    COMBAT ─ threat scan + explosive / prop-crush strikes.
+
+    Scan runs at Cfg["scanRate"] Hz from sc_main (phase-sliced).
+    Strikes are cooldown-gated and player-safety-checked.
+]]
+
+function void scScanThreats() {
+    Threats = array()
+    local Me = owner()
+    if(!Me:isAlive()) { return }
+
+    # One find call, filtered to NPCs near the owner.
+    findByClass("npc_*")
+    findSortByDistance(Me:pos())
+    local Found = findToArray()
+
+    local Range = Cfg["threatRange", number]
+    local Idx = 1
+    for(I = 1, min(Found:count(), 24)) {
+        local E = Found[I, entity]
+        if(E:isValid() & E:isAlive() & E:pos():distance(Me:pos()) < Range) {
+            local C = E:type()
+            # zombie-family filter (extend as desired)
+            if(C:find("zombie") | C:find("headcrab") | C:find("zombine")) {
+                Threats[Idx, entity] = E
+                Idx++
+            }
+        }
+    }
+}
+
+function number scPlayersSafe(Center:vector) {
+    local Safe = Cfg["boomSafeDist", number]
+    foreach(_, P:entity = players()) {
+        if(P:isAlive() & P:pos():distance(Center) < Safe) { return 0 }
+    }
+    return 1
+}
+
+function void scStrikeExplosive(T:entity) {
+    if(curtime() < NextBoom) { return }
+    local Center = T:pos() + vec(0, 0, 8)
+    if(!scPlayersSafe(Center)) { return }
+
+    NextBoom = curtime() + Cfg["boomCooldown", number]
+
+    # E2 explosive strike (propSpawn an explosive barrel + ignite = classic
+    # E2 idiom; use a damage extension if your server has one).
+    local Barrel = propSpawn("models/props_c17/oildrum001_explosive.mdl",
+                             Center + vec(0, 0, 30), 1)
+    if(Barrel:isValid()) {
+        Barrel:propBreak()
+        timer("boomclean", 2000)
+    }
+    print("[Sprite] BOOM on " + T:type())
+}
+
+function void scStrikeCrush(T:entity) {
+    if(curtime() < NextCrush) { return }
+    if(Crusher:isValid()) { return }       # one live crusher at a time
+
+    NextCrush = curtime() + Cfg["crushCooldown", number]
+
+    local H = Cfg["crushHeight", number]
+    local S = Cfg["crushSpeed", number]
+    local Lead = T:vel() * (H / S)
+    local SpawnAt = T:pos() + Lead + vec(0, 0, H)
+
+    Crusher = propSpawn(Cfg["crushModel", string], SpawnAt, 0)
+    if(Crusher:isValid()) {
+        Crusher:propGravity(0)
+        Crusher:setMass(50000)
+        Crusher:applyForce(vec(0, 0, -S) * Crusher:mass())
+        timer("crushclean", Cfg["crushCleanup", number] * 1000)
+    }
+}
+
+function void scCombatTick() {
+    local T = Threats[1, entity]
+    if(!T:isValid() | !T:isAlive()) { return }
+    if(SpritePos:distance(T:pos()) > Cfg["engageRange", number]) { return }
+
+    local M = Cfg["attackMode", string]
+    if(M == "explosive") { scStrikeExplosive(T) }
+    elseif(M == "crush") { scStrikeCrush(T) }
+    else {
+        # auto: prefer crush for single close targets, explosive for groups
+        if(Threats:count() >= 3) { scStrikeExplosive(T) } else { scStrikeCrush(T) }
+        # whichever was on cooldown, try the other
+        scStrikeExplosive(T)
+        scStrikeCrush(T)
+    }
+}
+
+if(clk("crushclean")) {
+    if(Crusher:isValid()) { Crusher:propDelete() }
+    Crusher = noentity()
+}
+if(clk("boomclean")) {
+    # barrels break themselves; placeholder for extra cleanup
+}

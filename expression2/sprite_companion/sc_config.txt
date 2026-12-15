@@ -1,0 +1,74 @@
+@name Sprite Companion E2 (config)
+@persist Cfg:table
+@trigger none
+
+#[
+    CONFIG ─ every tweakable in one table.
+    Edit values here OR live in-game:
+        !sprite set <key> <value>      e.g. !sprite set boomRadius 220
+]]
+
+function void scConfigInit() {
+    Cfg = table()
+
+    # General
+    Cfg["prefix", string]      = "!sprite"
+    Cfg["name", string]        = "Wisp"
+
+    # Appearance
+    Cfg["color", vector]       = vec(120, 200, 255)
+    Cfg["color2", vector]      = vec(255, 255, 255)
+    Cfg["size", number]        = 18
+
+    # Movement
+    Cfg["followDist", number]  = 90
+    Cfg["hoverHeight", number] = 55
+    Cfg["stiffness", number]   = 12
+    Cfg["damping", number]     = 6
+    Cfg["maxSpeed", number]    = 600
+    Cfg["bobAmp", number]      = 5
+    Cfg["bobSpeed", number]    = 2.4
+    Cfg["orbitRadius", number] = 70
+    Cfg["teleportDist", number]= 1500
+
+    # Interaction
+    Cfg["greetRange", number]  = 250
+    Cfg["pickupRange", number] = 200
+    Cfg["pickupMass", number]  = 350
+    Cfg["carryHeight", number] = 60
+
+    # Combat
+    Cfg["scanRate", number]    = 4         # Hz
+    Cfg["threatRange", number] = 1200
+    Cfg["engageRange", number] = 700
+    Cfg["attackMode", string]  = "auto"    # auto | explosive | crush
+
+    # Explosive
+    Cfg["boomDamage", number]  = 80
+    Cfg["boomRadius", number]  = 180
+    Cfg["boomCooldown", number]= 3
+    Cfg["boomSafeDist", number]= 160
+
+    # Crush
+    Cfg["crushModel", string]  = "models/props_phx/cannonball_solid.mdl"
+    Cfg["crushHeight", number] = 450
+    Cfg["crushSpeed", number]  = 4000
+    Cfg["crushCooldown", number]= 2
+    Cfg["crushCleanup", number]= 4
+}
+
+function void scConfigSet(Key:string, Val:string) {
+    # Numeric keys
+    if(Cfg:exists(Key)) {
+        local N = Val:toNumber()
+        if(N != 0 | Val == "0") {
+            Cfg[Key, number] = N
+            print("[Sprite] " + Key + " = " + N)
+        } else {
+            Cfg[Key, string] = Val
+            print("[Sprite] " + Key + " = " + Val)
+        }
+    } else {
+        print("[Sprite] Unknown key: " + Key)
+    }
+}

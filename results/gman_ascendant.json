@@ -1,0 +1,66 @@
+{
+ "chip": "gman_ascendant v28.1",
+ "profile": "public",
+ "phase0_spectator_self_us_per_frame": {
+  "total": 705,
+  "beamFx": 109,
+  "update": 85,
+  "rivalPose": 77,
+  "animate": 49,
+  "projUpdate": 48,
+  "remoteUpdate": 38,
+  "rivalRoot": 28,
+  "events": 26,
+  "auras": 25
+ },
+ "phase0_worst_single_calls_us": {
+  "blastStep": 9167,
+  "checkEvents": 8666,
+  "beamFx": 15310,
+  "projUpdate": 5339,
+  "gmBuild": 3268,
+  "fxBuild": 2881,
+  "build": 2396,
+  "beamBuild": 2766
+ },
+ "join_first_120_frames_5_runs": {
+  "v28_0": {
+   "over3ms": [
+    8,
+    9
+   ],
+   "over4ms": 8,
+   "avg_us": [
+    739,
+    869
+   ]
+  },
+  "v28_1": {
+   "over3ms": 2,
+   "over4ms": 1,
+   "avg_us": [
+    653,
+    877
+   ]
+  }
+ },
+ "fight_public": {
+  "v28_1": "PASS errors 0 faults 0 holograms 390",
+  "v28_0": "PASS errors 0 faults 0 holograms 390"
+ },
+ "te_core_tests": {
+  "edge": "PASS",
+  "test": "PASS x3"
+ },
+ "fuzz": {
+  "seconds": 90,
+  "runs": 108,
+  "fails": 0,
+  "line_coverage": 0.68
+ },
+ "not_tested": [
+  "mesh build success path",
+  "hologram limit path",
+  "in game"
+ ]
+}

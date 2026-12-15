@@ -1,0 +1,49 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "players": 1,
+ "duration": 6,
+ "probes": {
+  "item": "CG.TE_TEST.item",
+  "iter": "CG.TE_TEST.iter",
+  "iterEnded": "CG.TE_TEST.iterEnded",
+  "once": "CG.TE_TEST.once",
+  "rm": "CG.TE_TEST.rm",
+  "heavy": "CG.TE_TEST.heavy",
+  "late": "CG.TE_TEST.late",
+  "floor": "CG.TE_TEST.floor",
+  "err": "CG.TE_TEST.err",
+  "ticks": "CG.TE_TEST.ticks",
+  "maxOver": "CG.TE_TEST.maxOver",
+  "iterUnits": "CG.TE_TEST.iterUnits",
+  "capped": "CG.TE_TEST.capped",
+  "errA": "CG.TE_TEST.errA",
+  "errB": "CG.TE_TEST.errB",
+  "errSeen": "CG.TE_TEST.errSeen",
+  "errCalls": "CG.TE_TEST.errCalls",
+  "has": "CG.TE_TEST.has"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.TE_TEST.err == ''",
+   "CG.TE_TEST.ticks > 100",
+   "CG.TE_TEST.item == 2 * CG.TE_TEST.ticks",
+   "CG.TE_TEST.iter == 37 and CG.TE_TEST.iterEnded == 10 and CG.TE_TEST.iterUnits == 37",
+   "CG.TE_TEST.once == 5 and CG.TE_TEST.rm == 3",
+   "CG.TE_TEST.errA == 50 and CG.TE_TEST.errB == CG.TE_TEST.ticks and CG.TE_TEST.errCalls == 1 and CG.TE_TEST.errSeen == 'errA:job a failed'",
+   "CG.TE_TEST.maxOver < 0.08",
+   "CG.TE_TEST.has == 'truefalse'",
+   "CG.TE_TEST.heavy > 0 and CG.TE_TEST.capped == CG.TE_TEST.ticks",
+   "CG.TE_TEST.late == 0 and CG.TE_TEST.floor == 2 * CG.TE_TEST.ticks"
+  ]
+ }
+}

@@ -1,0 +1,117 @@
+-- te_core: the think_engine pacer (chips/think_research/think_engine.txt, spec specs/think_engine.md) cut down for
+-- single-file chips. It returns TE. gman_v28_1 carries this text inline as Z.TE = (function() ... end)().
+-- Differences from think_engine (spec specs/gman_think_engine.md):
+--   no hook of its own: the chip calls TE.tick(cap) once per frame from its think hook
+--   a job error does not stop the chip: the job is removed and TE.onError(name, err) is called
+--   job.min = units that run every tick even past the cap (a job with min 0 can wait forever on a busy frame)
+--   no setPos queue and no TE.config (not used by the chip)
+-- API:
+--  TE.add(name, job) -> job   job.n = units per pass (>= 0), job.ticks = pass length in ticks (pace = n/ticks per tick),
+--                             one of job.range(lo, hi), job.item(i), job.iter() (iter: return false = job done).
+--                             range ends the job by returning true or the last unit done. Optional: job.pass(job),
+--                             job.once, job.check (units between cpuUsed() checks, default TE.check), job.min.
+--                             Same name replaces the old job; the same table may be added again after removal.
+--  TE.remove(name)            remove a job (inside item/iter: stops after the current unit)
+--  TE.has(name) -> bool       is a job with this name listed
+--  TE.tick(cap)               run the jobs; stop when this frame's cpuUsed() reaches cap * cpuMax()
+--  TE.over() -> bool          has this frame reached the cap of the last TE.tick (for a job that slices its own work)
+--  TE.stats                   ticks, capped (ticks that hit the cap), errors; job fields: done, units, passes
+local TE = { check = 256, limit = 0, stats = { ticks = 0, capped = 0, errors = 0 } }
+local stats = TE.stats
+local min, ceil, floor, cpuUsed, cpuMax, pcall = math.min, math.ceil, math.floor, cpuUsed, cpuMax, pcall
+local jobs, byName = {}, {}
+
+-- remove by identity: a job removed after a later TE.add reused its name must not remove the new job
+local function kill(j)
+    if byName[j.name] == j then byName[j.name] = nil end
+    j.dead = true
+end
+
+function TE.add(name, j)
+    assert(type(j.n) == "number" and j.n >= 0 and type(j.ticks) == "number" and j.ticks >= 1, "TE.add: n >= 0 and ticks >= 1")
+    if j.item then
+        local f = j.item
+        j.range = function(lo, hi) for i = lo, hi do f(i) if j.dead then return end end end
+    elseif j.iter then
+        local f = j.iter
+        j.range = function(lo, hi) for i = lo, hi do if f() == false then return i - 1 end if j.dead then return end end end
+    end
+    assert(type(j.range) == "function", "TE.add: range, item or iter")
+    assert(j.check == nil or j.check >= 1, "TE.add: check >= 1")
+    if j.check then j.check = floor(j.check) end
+    local old = byName[name]
+    if old and old ~= j then kill(old) end
+    j.name, j.done, j.t, j.units, j.passes, j.dead, j.gen = name, 0, 0, 0, 0, false, (j.gen or 0) + 1
+    -- a table already in the list (re-added after TE.remove, or added twice) is not listed again
+    if not j.listed then j.listed = true jobs[#jobs + 1] = j end
+    byName[name] = j
+    return j
+end
+
+function TE.remove(name)
+    local j = byName[name]
+    if j then kill(j) end
+end
+
+function TE.has(name) return byName[name] ~= nil end
+function TE.over() return cpuUsed() >= TE.limit end
+
+function TE.tick(cap)
+    stats.ticks = stats.ticks + 1
+    local limit = cap * cpuMax()
+    TE.limit = limit
+    local C0 = TE.check
+    local out = false
+    local nj = #jobs
+    for ji = 1, nj do
+        local j = jobs[ji]
+        if not j.dead then
+            local n, done, t = j.n, j.done, j.t + 1
+            if done >= n and t > j.ticks then done, t = 0, 1 end
+            j.t = t
+            local floorN, ran = j.min or 0, 0
+            if done < n and (not out or floorN > 0) then
+                local stop = min(n, ceil(n * t / j.ticks))
+                local run, fin, g, C = j.range, false, j.gen, j.check or C0
+                while done < stop do
+                    if ran >= floorN and (out or cpuUsed() >= limit) then out = true break end
+                    local e = min(stop, done + ((ran < floorN) and min(C, floorN - ran) or C))
+                    local ok, r = pcall(run, done + 1, e)
+                    if not ok then
+                        kill(j)
+                        stats.errors = stats.errors + 1
+                        if TE.onError then TE.onError(j.name, r) end
+                        break
+                    end
+                    fin = r
+                    if j.dead or j.gen ~= g then break end -- removed or re-added by its own callback
+                    if fin and fin ~= true then e = fin end
+                    j.units = j.units + (e - done)
+                    ran = ran + (e - done)
+                    done = e
+                    if fin then break end
+                end
+                if not j.dead and j.gen == g then
+                    j.done = done
+                    if fin then
+                        kill(j)
+                    elseif done >= n then
+                        j.passes = j.passes + 1
+                        if j.once then kill(j) end -- before pass(), so pass() may add the job again
+                        if j.pass then j.pass(j) end
+                    end
+                end
+            end
+        end
+    end
+    if out then stats.capped = stats.capped + 1 end
+    -- drop removed jobs (in place, keeps add order)
+    local w = 0
+    for ji = 1, #jobs do
+        local j = jobs[ji]
+        if j.dead then j.listed = false else w = w + 1 jobs[w] = j end
+    end
+    for ji = w + 1, #jobs do jobs[ji] = nil end
+end
+
+return TE

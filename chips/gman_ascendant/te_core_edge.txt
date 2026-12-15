@@ -1,0 +1,34 @@
+--@name te_core_edge
+--@client
+--@include gman_ascendant/te_core.txt
+if player() ~= owner() then return end
+local TE = require("gman_ascendant/te_core.txt")
+-- think_engine_edge.txt for te_core, client realm (owner only), without the setPos queue. Results in TE_EDGE.
+-- chain: a once job whose pass() adds a new job under the same name; same: one table removed at tick 5, added again
+-- at tick 10; twice: the same table added twice; rmself: item job removes itself at unit 3; zero: n = 0 does nothing.
+TE_EDGE = { chain = 0, sameA = 0, sameB = 0, twice = 0, twiceTicks = 0, rmself = 0, rmPass = 0, zeroOk = false,
+    zeroUnits = -1, err = "", ticks = 0 }
+local X = TE_EDGE
+local function chain()
+    TE.add("chain", { n = 1, ticks = 1, once = true, range = function() X.chain = X.chain + 1 end, pass = chain })
+end
+chain()
+local J = { n = 1, ticks = 1, range = function() if X.ticks < 10 then X.sameA = X.sameA + 1 else X.sameB = X.sameB + 1 end end }
+TE.add("same", J)
+local W = { n = 1, ticks = 1, range = function() X.twice = X.twice + 1 end }
+TE.add("twice", W)
+TE.add("twice", W)
+TE.add("rmself", { n = 100, ticks = 1, item = function() X.rmself = X.rmself + 1 if X.rmself == 3 then TE.remove("rmself") end end,
+    pass = function() X.rmPass = X.rmPass + 1 end })
+local ok, zj = pcall(TE.add, "zero", { n = 0, ticks = 1, range = function(lo, hi) X.err = "zero ran " .. lo .. ".." .. hi end })
+X.zeroOk = ok
+local t = 0
+hook.add("think", "te_edge", function()
+    t = t + 1
+    X.ticks = t
+    if t == 5 then TE.remove("same") end
+    if t == 10 then TE.add("same", J) end
+    X.twiceTicks = X.twiceTicks + 1
+    if ok then X.zeroUnits = zj.units end
+    TE.tick(0.65)
+end)

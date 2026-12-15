@@ -1,0 +1,30 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 14,
+ "players": 2,
+ "join": 0.5,
+ "capture": false,
+ "events": [
+  {
+   "t": 3,
+   "chat": "!gman auto rival"
+  }
+ ],
+ "probes": {
+  "sys": "CG.GMAN_SYS.n",
+  "tier": "CG.GMAN_QUAL.tier",
+  "skip": "G.GMAN_NETQ.skip"
+ },
+ "expect": {
+  "max_errors": 0
+ }
+}

@@ -16,7 +16,7 @@ API = os.path.join(REPO, "sfsim-iterate", "scripts", "engine", "api_index.tsv")
 LUA = {"assert", "error", "ipairs", "pairs", "next", "pcall", "print", "select", "tonumber", "tostring", "type",
        "unpack", "setmetatable", "getmetatable", "rawget", "rawset", "require", "math", "string", "table", "bit",
        "coroutine", "os"}
-ALLOWED_SET = {"TR_STATE", "TR_setup", "TE_TEST"}
+ALLOWED_SET = {"TR_STATE", "TR_setup", "TE_TEST", "TE_EDGE"}
 
 
 def api():

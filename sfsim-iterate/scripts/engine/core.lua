@@ -269,9 +269,57 @@ function S.sfError(msg, level)
   rawerror(S.makeSFError(msg, (level or 1) + 1), 0)
 end
 
+-- Lua GC and chip CPU. In sfsim the heap is sim memory (map mesh, data files, other chips' state), so GC steps inside
+-- the timed window made identical code read 2-3x apart (cfg.gc_in_cpu = true restores that old way). Now:
+--  * the collector is stopped while chip code runs and stays stopped between calls; after an outermost call, when the
+--    heap passed max(GC_PAUSE x live, live + GC_FLOOR_KB) (live = heap after the last full collect), one full collect
+--    runs, outside any window. The heap stays bounded and no GC work lands in a timed window (deterministic).
+--  * no separate GC charge. The in-game probe rows (fidelity/data/cpu_*.txt) show no GC cost per KB allocated: with
+--    lua_scale fitted on the sim's GC-free rows, game - lua_scale x sim of the allocating rows (Vector_new, Vector_add,
+--    Vector_mul, Vector_getNormalized, Angle_new, Angle_getForward, string_format, table_insert) per KB they allocate
+--    has a median of -0.10 sim us/KB on dedicated, -0.16 on x64, -0.21 on singleplayer (rows -0.64..+0.34, string_format
+--    -6.1; 3 sim runs, Dec 2026). The sim-only 0.67 us/KB charge tried before put 0.57 game us of GC on one Vector()
+--    (0.156 KB x 0.67 x lua_scale 5.42), more than the whole in-game Vector_new row (0.35 us). Whatever GC the game does
+--    per allocation is inside lua_scale (fitted on those rows with the collector stopped, as chips run here).
+--    NEEDS_IN_GAME: the same long allocation loops in game (tests/test_cpu.py gc check e, in sim only so far).
+--  * one call that allocates without end (alloc test: 293 MB) restarts the collector inside the call past
+--    GC_CAP_KB of growth: that call pays its GC in its own window.
+local GC_PAUSE, GC_FLOOR_KB, GC_CAP_KB = 1.25, 8 * 1024, 64 * 1024
+local gcLimitKB, gcDepth, gcStartKB, gcCapKB, gcStopped = nil, 0, 0, nil, false
+local function gcStop() collectgarbage("stop"); gcStopped = true end
+local function gcFull()
+  collectgarbage("collect")
+  local live = collectgarbage("count")
+  gcStop()
+  gcLimitKB = math.max(live * GC_PAUSE, live + GC_FLOOR_KB)
+end
+-- Preemption give-back. Charged engine calls take their wall-clock span out of the chip's CPU (cpuprofile.lua), but
+-- the chip's CPU is os.clock CPU time: when the process was descheduled (wall - CPU > 50 us since the last give-back;
+-- os.clock reads in whole us), the spans' share of that time (spans / wall) is given back, the expected part of it
+-- that fell inside a span. Runs at call end and before the chip reads its own CPU (cpuUsed, cpuAverage,
+-- timer.systime: cpuprofile.lua), so mid-call readings hold it too.
+local function cpuSync(inst)
+  if inst.mono0 then
+    local m, c = S.mono(), clock()
+    local wall = m - inst.mono0
+    local lost = wall - (c - inst.cpu0)
+    if lost > 50e-6 then
+      inst.charge = (inst.charge or 0) + lost * math.min(1, (S.spanWall - inst.span0) / wall) * R.cpuScale
+      inst.mono0, inst.cpu0, inst.span0 = m, c, S.spanWall
+    end
+  end
+end
+S.cpuSync = cpuSync
 local hookCount = 0
 local function cpuHook(_, _, lvl)
   local inst = S.cur
+  if gcDepth > 0 and not gcCapKB then
+    local kb = collectgarbage("count")
+    if kb - gcStartKB > GC_CAP_KB then
+      gcCapKB = kb
+      collectgarbage("restart"); gcStopped = false
+    end
+  end
   if not inst or not inst.callStart then return end
   local elapsed = (clock() - inst.callStart) * R.cpuScale + (inst.charge or 0)
   local avg = inst.cpuAvg + (inst.cpuTick + elapsed - inst.cpuAvg) / R.cpuN
@@ -347,7 +395,14 @@ function S.call(inst, label, fn, ...)
   inst.depth = inst.depth + 1
   local t0
   if outer then
+    if not R.cfg.gc_in_cpu then
+      if not gcLimitKB then gcFull() end
+      if gcDepth == 0 then gcStop(); gcStartKB = collectgarbage("count") end
+      gcDepth = gcDepth + 1
+      inst.gcPaused = true
+    elseif gcStopped and gcDepth == 0 then collectgarbage("restart"); gcStopped = false end -- an earlier run stopped it
     t0 = clock(); inst.callStart = t0; inst.charge = 0
+    inst.mono0, inst.cpu0, inst.span0 = S.mono and S.mono(), t0, S.spanWall
     if R.covHook then
       if not covKe then covCalibrate() end
       covN, covM = 0, 0
@@ -364,7 +419,19 @@ function S.call(inst, label, fn, ...)
       -- a nested call into another instance ended: the outer instance's chip code keeps being recorded
       if prev and prev.depth > 0 then debug.sethook(covHook, "l", R.cfg.cpu_hook_count or 20000) end
     elseif R.cfg.cpu_hook ~= false then debug.sethook() end
-    local dt = (clock() - t0) * R.cpuScale + (inst.charge or 0)
+    local t1 = clock()
+    cpuSync(inst)
+    inst.mono0 = nil
+    if inst.gcPaused then
+      inst.gcPaused = nil
+      gcDepth = gcDepth - 1
+    end
+    if not (prev and prev.depth > 0) and S.cbReset then S.cbReset() end -- callbacks left open by an error
+    local dt = (t1 - t0) * R.cpuScale + (inst.charge or 0)
+    if gcDepth == 0 and gcLimitKB and not R.cfg.gc_in_cpu then
+      gcCapKB = nil
+      if collectgarbage("count") > gcLimitKB then gcFull() else gcStop() end
+    end
     inst.charge = 0
     inst.cpuTick = inst.cpuTick + dt
     inst.callStart = nil

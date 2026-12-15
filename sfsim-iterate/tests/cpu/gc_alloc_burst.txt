@@ -1,0 +1,6 @@
+--@name gc_alloc_burst
+--@server
+-- One call allocates 3 M tables. With the collector paused for the whole call the heap grew to ~290 MB;
+-- the 64 MB cap restarts GC inside the call.
+local n = 0
+timer.simple(0.1, function() for i = 1, 3000000 do local t = {i, i} n = n + #t end end)

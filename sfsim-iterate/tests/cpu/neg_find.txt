@@ -1,0 +1,6 @@
+--@name neg_find
+--@server
+-- 200 find.byClass per tick in an empty world. Fitted charge -28 us/call made the tick read about -2000 us.
+hook.add("tick", "t", function()
+    for i = 1, 200 do local t = find.byClass("prop_physics") end
+end)

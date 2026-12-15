@@ -1,0 +1,8 @@
+--@name gc_alloc_tick
+--@server
+-- Allocates ~2000 small tables per tick (same work every tick). Lua GC steps used to land inside the timed hook:
+-- tick max read 5-10x tick avg. With GC outside chip CPU the max stays near the avg.
+local keep = {}
+hook.add("tick", "t", function()
+    for i = 1, 2000 do keep[i % 500 + 1] = { i, i + 1, i + 2 } end
+end)

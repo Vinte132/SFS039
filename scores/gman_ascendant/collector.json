@@ -1,0 +1,63 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 50,
+ "players": 3,
+ "join": 3,
+ "capture": false,
+ "events": [
+  {
+   "t": 11,
+   "chat": "!gman auto rival"
+  },
+  {
+   "t": 18,
+   "chat": "!gman prof 12"
+  },
+  {
+   "t": 36,
+   "chat": "!gman prof 60"
+  },
+  {
+   "t": 41,
+   "chat": "!gman prof off"
+  }
+ ],
+ "probes": {
+  "on": "CG.GMAN_PROF.on",
+  "frames": "CG.GMAN_PROF.last and CG.GMAN_PROF.last.frames",
+  "fps": "CG.GMAN_PROF.last.fps",
+  "probe_us": "CG.GMAN_PROF.last.probe_us",
+  "frame_mean": "CG.GMAN_PROF.last.frame_us.mean",
+  "frame_max": "CG.GMAN_PROF.last.frame_us.max",
+  "load_mean": "CG.GMAN_PROF.last.load_pct.mean",
+  "server": "CG.GMAN_PROF.last.server and CG.GMAN_PROF.last.server.load_pct_peak",
+  "srv_samples": "CG.GMAN_PROF.last.server and CG.GMAN_PROF.last.server.samples",
+  "nsub": "(function() local n=0 for _ in pairs(CG.GMAN_PROF.last.subsystems) do n=n+1 end return n end)()",
+  "particle": "CG.GMAN_PROF.last.effects['particle (pAdd)'] and CG.GMAN_PROF.last.effects['particle (pAdd)'].us_per_call",
+  "restored": "CG.GMAN_PROF.orig == nil",
+  "sys": "CG.GMAN_SYS.n",
+  "seconds": "CG.GMAN_PROF.last.seconds",
+  "measuring": "CG.GMAN_PROF.last.measuring_us_per_frame"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.GMAN_SYS.n == 0",
+   "CG.GMAN_PROF.on == false",
+   "CG.GMAN_PROF.orig == nil",
+   "CG.GMAN_PROF.last.frame_us.mean > 0 and CG.GMAN_PROF.last.frame_us.max >= CG.GMAN_PROF.last.frame_us.mean",
+   "CG.GMAN_PROF.last.subsystems.update ~= nil and CG.GMAN_PROF.last.subsystems.update.us_per_frame > 0",
+   "CG.GMAN_PROF.last.seconds > 4 and CG.GMAN_PROF.last.seconds < 6 and CG.GMAN_PROF.last.frames > 200 and CG.GMAN_PROF.last.frames < 400",
+   "CG.GMAN_PROF.last.measuring_us_per_frame > 0"
+  ]
+ }
+}

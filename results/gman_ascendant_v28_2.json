@@ -1,0 +1,74 @@
+{
+ "chip": "gman_ascendant v28.2",
+ "profile": "public",
+ "fight_spectator_3_runs": {
+  "v28_1": {
+   "over6ms": [
+    2,
+    4
+   ],
+   "over4ms": [
+    5,
+    6
+   ],
+   "worst_us": [
+    15871,
+    18936
+   ]
+  },
+  "v28_2": {
+   "over6ms": [
+    0,
+    1
+   ],
+   "over4ms": [
+    0,
+    3
+   ],
+   "worst_us": [
+    3724,
+    6646
+   ]
+  }
+ },
+ "dust_shapes_identical_md5": "ce3ad58dbdfef824a76bbcfe7e4c38c6",
+ "startup_first_180_frames": {
+  "v28_1": {
+   "over3ms": 1,
+   "worst_us": [
+    3073,
+    3364
+   ],
+   "avg_us": [
+    578,
+    719
+   ]
+  },
+  "v28_2": {
+   "over3ms": 1,
+   "worst_us": [
+    3025,
+    3264
+   ],
+   "avg_us": [
+    863,
+    934
+   ]
+  }
+ },
+ "collector": "PASS",
+ "fight_public": "PASS errors 0 faults 0 holograms 390, state at 30 s equal to v28.1",
+ "fuzz": {
+  "seconds": 120,
+  "runs": 155,
+  "fails": 0,
+  "line_coverage": 0.686
+ },
+ "not_tested": [
+  "file write in game",
+  "real costs",
+  "spectator measurements",
+  "mesh build success path",
+  "in game"
+ ]
+}

@@ -88,14 +88,14 @@ local function holoPair(name, vary, same)
     add(name, "think", 1500, vary)
     add(name .. "_same", "think", 1500, same)
 end
-holoPair("Holo_setPos", function(i) H.c:setPos(VS[i % 10 + 1]) end, function(i) H.c:setPos(VS[1]) end)
-holoPair("Holo_setAngles", function(i) H.c:setAngles(AS[i % 10 + 1]) end, function(i) H.c:setAngles(AS[1]) end)
-holoPair("Holo_setScale", function(i) H.c:setScale(SS[i % 10 + 1]) end, function(i) H.c:setScale(SS[1]) end)
-holoPair("Holo_setColor", function(i) H.c:setColor(CS[i % 10 + 1]) end, function(i) H.c:setColor(CS[1]) end)
-holoPair("Holo_setLocalPos", function(i) H.c:setLocalPos(LV[i % 3 + 1]) end, function(i) H.c:setLocalPos(LV[1]) end)
-holoPair("Holo_setLocalAngles", function(i) H.c:setLocalAngles(AS[i % 10 + 1]) end, function(i) H.c:setLocalAngles(AS[1]) end)
-holoPair("Holo_setMaterial", function(i) H.c:setMaterial(MATS[i % 2 + 1]) end, function(i) H.c:setMaterial(MATS[1]) end)
-holoPair("Holo_manipulateBoneAngles", function(i) H.c:manipulateBoneAngles(0, AS[i % 10 + 1]) end, function(i) H.c:manipulateBoneAngles(0, AS[1]) end)
+holoPair("Holo_setPos", function(i) H.c:setPos(VS[i % 10 + 1]) end, function(i) H.c:setPos(VS[i % 1 + 1]) end)
+holoPair("Holo_setAngles", function(i) H.c:setAngles(AS[i % 10 + 1]) end, function(i) H.c:setAngles(AS[i % 1 + 1]) end)
+holoPair("Holo_setScale", function(i) H.c:setScale(SS[i % 10 + 1]) end, function(i) H.c:setScale(SS[i % 1 + 1]) end)
+holoPair("Holo_setColor", function(i) H.c:setColor(CS[i % 10 + 1]) end, function(i) H.c:setColor(CS[i % 1 + 1]) end)
+holoPair("Holo_setLocalPos", function(i) H.c:setLocalPos(LV[i % 3 + 1]) end, function(i) H.c:setLocalPos(LV[i % 1 + 1]) end)
+holoPair("Holo_setLocalAngles", function(i) H.c:setLocalAngles(AS[i % 10 + 1]) end, function(i) H.c:setLocalAngles(AS[i % 1 + 1]) end)
+holoPair("Holo_setMaterial", function(i) H.c:setMaterial(MATS[i % 2 + 1]) end, function(i) H.c:setMaterial(MATS[i % 1 + 1]) end)
+holoPair("Holo_manipulateBoneAngles", function(i) H.c:manipulateBoneAngles(0, AS[i % 10 + 1]) end, function(i) H.c:manipulateBoneAngles(0, AS[i % 1 + 1]) end)
 -- holo_create: timed alone (3 creates, each removed again), mean of the three
 add("holo_create", "think", 3, nil)
 T[#T].custom = function()
@@ -364,7 +364,7 @@ local function main()
             end
             return
         end
-        if now < ST.nextT or cpuAverage() > cpuMax() * 0.25 then return end
+        if now < ST.nextT or (cpuAverage() > cpuMax() * 0.25 and now < ST.nextT + 5) then return end -- wait for CPU room, 5 s at most
         if ST.k >= #T * ROUNDS then
             buildReport()
             ST.phase = "report"

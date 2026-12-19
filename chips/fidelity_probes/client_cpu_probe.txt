@@ -1,0 +1,421 @@
+--@name Fidelity client CPU probe
+--@author sfsim
+--@client
+-- Client twin of cpu_probe.txt. Microseconds per call of the client functions our heavy chips use,
+-- measured on the owner's client only. Place it, do not open menus, wait for "CPUDONE" (about 1 minute).
+-- Method: one test = N calls minus an empty loop of the same shape (timer.systime). Every test runs
+-- 3 times, spread over time (one test per 0.2 s, one per frame); the median is reported.
+-- Output: "CPU <json>" lines (max 12 names), then "CPUDONE ...". Same text is written to
+-- data/sf_filedata/client_cpu_probe.txt. Client only: at most 5 holograms, 2 meshes, 1 render target;
+-- everything is removed at the end. Draw tests use a corner of 64 x 64 px.
+if player() ~= owner() then return end
+
+local ROUNDS = 3
+local SPACING = 0.2 -- seconds between two tests
+local BATCH = 0.001 -- seconds; a batch is shortened when a first sample says it would run longer
+local ENTRY_K, ENTRY_FRAMES = 20, 60 -- hook entry test: extra think hooks, frames measured
+local RT_NAME = "cpuprobe_rt"
+local FILE = "client_cpu_probe.txt"
+
+local PLY, ME = player(), chip()
+local BASE = ME:getPos()
+local V1, A1 = Vector(1, 2, 3), Angle(10, 20, 30)
+local VS, AS, CS, SS = {}, {}, {}, {} -- 10 varying values per setter, built once
+for k = 1, 10 do
+    VS[k] = BASE + Vector(0, 0, 60 + k)
+    AS[k] = Angle(0, k * 7, 0)
+    CS[k] = Color(k * 20, 0, 0)
+    SS[k] = Vector(0.2 + k * 0.01, 0.2, 0.2)
+end
+local LV = { Vector(0, 0, 10), Vector(0, 0, 11), Vector(0, 0, 12) }
+local MATS = { "models/debug/debugwhite", "models/wireframe" }
+local H = { kids = {} } -- holograms, materials, meshes
+local tbl = {}
+local function noop() end
+local MX = Matrix()
+local MAT_ANGLE = Angle(10, 20, 30)
+local POLY = { { x = 0, y = 0 }, { x = 32, y = 0 }, { x = 32, y = 32 }, { x = 0, y = 32 } }
+local CLR = Color(0, 0, 0, 0)
+
+local ST = { phase = "entry", pending = nil, nextT = 0, k = 0, boot = 0, frames = 0 }
+local samples, results, errs = {}, {}, {}
+local fpsHist = {}
+local lines = {}
+local T = {}
+
+local function add(name, hook, N, f, pre, post, tris)
+    T[#T + 1] = { name = name, hook = hook, N = N, f = f, pre = pre, post = post, tris = tris }
+end
+
+------------------------------------------------------------------ tests
+-- think: plain Lua
+add("loop_empty", "think", 4000, function(i) end)
+add("lua_arith", "think", 4000, function(i) local x = i * 3 + 7 / (i + 1) - i % 5 end)
+add("lua_table_rw", "think", 4000, function(i) tbl[i % 64 + 1] = i local y = tbl[(i + 1) % 64 + 1] end)
+add("lua_closure_call", "think", 4000, function(i) noop(i, i) end)
+add("math_sin", "think", 4000, function(i) local s = math.sin(i) end)
+add("Vector_new", "think", 3000, function(i) local v = Vector(i, 0, 0) end)
+add("Vector_add", "think", 3000, function(i) local v = V1 + V1 end)
+add("Vector_mul", "think", 3000, function(i) local v = V1 * 2 end)
+add("Vector_index", "think", 3000, function(i) local x = V1.x + V1[2] end)
+add("Vector_getLength", "think", 3000, function(i) local l = V1:getLength() end)
+add("Vector_getNormalized", "think", 3000, function(i) local v = V1:getNormalized() end)
+add("Angle_new", "think", 3000, function(i) local a = Angle(0, i, 0) end)
+add("Angle_getForward", "think", 3000, function(i) local f = A1:getForward() end)
+add("string_format", "think", 2000, function(i) local s = string.format("%d:%0.2f", i, i * 0.5) end)
+add("table_insert", "think", 3000, function(i) local t = {} table.insert(t, i) end)
+add("bit_band", "think", 4000, function(i) local b = bit.band(i, 255) end)
+add("timer_curtime", "think", 3000, function(i) local t = timer.curtime() end)
+add("isValid", "think", 3000, function(i) local b = isValid(ME) end)
+add("Entity_getPos", "think", 3000, function(i) local p = ME:getPos() end)
+add("Entity_getAngles", "think", 3000, function(i) local a = ME:getAngles() end)
+-- think: new plain calls
+add("Vector_index_raw", "think", 3000, function(i) local x = V1[1] + V1[2] end)
+add("math_clamp", "think", 3000, function(i) local c = math.clamp(i, 10, 100) end)
+add("math_floor", "think", 4000, function(i) local c = math.floor(i * 0.37) end)
+add("timer_frametime", "think", 3000, function(i) local t = timer.frametime() end)
+add("input_isKeyDown", "think", 3000, function(i) local b = input.isKeyDown(KEY.W) end)
+add("Player_getEyeAngles", "think", 3000, function(i) local a = PLY:getEyeAngles() end)
+add("Vector_getDistanceSqr", "think", 3000, function(i) local d = V1:getDistanceSqr(VS[1]) end)
+-- think: matrix
+add("Matrix_new", "think", 3000, function(i) local m = Matrix() end)
+add("Matrix_setIdentity", "think", 3000, function(i) MX:setIdentity() end)
+add("Matrix_setTranslation", "think", 3000, function(i) MX:setTranslation(V1) end)
+add("Matrix_setScale", "think", 3000, function(i) MX:setScale(V1) end)
+add("Matrix_setAngles", "think", 3000, function(i) MX:setAngles(MAT_ANGLE) end)
+-- think: client holograms (child of a root); every setter has a _same twin writing the same value again
+local function holoPair(name, vary, same)
+    add(name, "think", 1500, vary)
+    add(name .. "_same", "think", 1500, same)
+end
+holoPair("Holo_setPos", function(i) H.c:setPos(VS[i % 10 + 1]) end, function(i) H.c:setPos(VS[1]) end)
+holoPair("Holo_setAngles", function(i) H.c:setAngles(AS[i % 10 + 1]) end, function(i) H.c:setAngles(AS[1]) end)
+holoPair("Holo_setScale", function(i) H.c:setScale(SS[i % 10 + 1]) end, function(i) H.c:setScale(SS[1]) end)
+holoPair("Holo_setColor", function(i) H.c:setColor(CS[i % 10 + 1]) end, function(i) H.c:setColor(CS[1]) end)
+holoPair("Holo_setLocalPos", function(i) H.c:setLocalPos(LV[i % 3 + 1]) end, function(i) H.c:setLocalPos(LV[1]) end)
+holoPair("Holo_setLocalAngles", function(i) H.c:setLocalAngles(AS[i % 10 + 1]) end, function(i) H.c:setLocalAngles(AS[1]) end)
+holoPair("Holo_setMaterial", function(i) H.c:setMaterial(MATS[i % 2 + 1]) end, function(i) H.c:setMaterial(MATS[1]) end)
+holoPair("Holo_manipulateBoneAngles", function(i) H.c:manipulateBoneAngles(0, AS[i % 10 + 1]) end, function(i) H.c:manipulateBoneAngles(0, AS[1]) end)
+-- holo_create: timed alone (3 creates, each removed again), mean of the three
+add("holo_create", "think", 3, nil)
+T[#T].custom = function()
+    local made, sum = {}, 0
+    for k = 1, 3 do
+        local t0 = timer.systime()
+        local h = hologram.create(BASE + Vector(k * 8, 40, 60), Angle(), "models/holograms/cube.mdl")
+        local t1 = timer.systime()
+        made[#made + 1] = h
+        sum = sum + (t1 - t0)
+    end
+    for _, h in ipairs(made) do if isValid(h) then h:remove() end end
+    if #made == 0 or not made[1] then error("hologram.create returned nil") end
+    return sum / 3 * 1e6
+end
+-- drawhud: 2D calls (corner 64 x 64 px)
+local function hudPre()
+    render.setMaterial()
+    render.setFont("Default")
+    render.setRGBA(255, 255, 255, 255)
+end
+local function hudPreTex()
+    render.setRGBA(255, 255, 255, 255)
+    render.setMaterial(H.mat)
+end
+add("render_setRGBA", "drawhud", 1000, function(i) render.setRGBA(i % 255, 0, 0, 255) end, hudPre)
+add("render_setColor", "drawhud", 1000, function(i) render.setColor(CS[i % 10 + 1]) end, hudPre)
+add("render_setMaterial", "drawhud", 1000, function(i) render.setMaterial(i % 2 == 0 and H.mat or nil) end, hudPre)
+add("render_setFont", "drawhud", 1000, function(i) render.setFont(i % 2 == 0 and "Default" or "DermaDefault") end, hudPre)
+add("render_drawRect", "drawhud", 300, function(i) render.drawRect(i % 4, 0, 32, 32) end, hudPre)
+add("render_drawRoundedBox", "drawhud", 300, function(i) render.drawRoundedBox(4, i % 4, 0, 32, 32) end, hudPre)
+add("render_drawSimpleText", "drawhud", 300, function(i) render.drawSimpleText(2, 2, "Probe 12") end, hudPre)
+add("render_drawText", "drawhud", 300, function(i) render.drawText(2, 2, "Probe 12") end, hudPre)
+add("render_drawPoly", "drawhud", 300, function(i) render.drawPoly(POLY) end, hudPre)
+add("render_drawTexturedRect", "drawhud", 300, function(i) render.drawTexturedRect(i % 4, 0, 32, 32) end, hudPreTex)
+add("render_drawTexturedRectUV", "drawhud", 300, function(i) render.drawTexturedRectUV(i % 4, 0, 32, 32, 0, 0, 1, 1) end, hudPreTex)
+add("render_drawLine", "drawhud", 300, function(i) render.drawLine(0, 0, 40, i % 40) end, hudPre)
+add("render_overrideBlend", "drawhud", 300, function(i) render.overrideBlend(true, 1, 0, 0) render.overrideBlend(false) end, hudPre,
+    function() render.overrideBlend(false) end)
+add("render_getResolution", "drawhud", 1000, function(i) local w, h = render.getResolution() end, hudPre)
+add("render_isHUDActive", "drawhud", 1000, function(i) local b = render.isHUDActive() end, hudPre)
+add("Vector_toScreen", "drawhud", 1000, function(i) local s = V1:toScreen() end, hudPre)
+-- renderoffscreen: render target
+add("render_selectRenderTarget", "renderoffscreen", 300, function(i) render.selectRenderTarget(RT_NAME) render.selectRenderTarget() end, nil,
+    function() render.selectRenderTarget() end)
+add("render_clear", "renderoffscreen", 300, function(i) render.clear(CLR) end, function() render.selectRenderTarget(RT_NAME) end,
+    function() render.selectRenderTarget() end)
+-- rt_blit: one drawTexturedRect of the 1024 x 1024 target, in drawhud
+add("rt_blit", "drawhud", 300, function(i) render.drawTexturedRect(0, 0, 64, 64) end,
+    function() render.setRGBA(255, 255, 255, 255) render.setRenderTargetTexture(RT_NAME) end,
+    function() render.setRenderTargetTexture() end)
+-- postdrawtranslucentrenderables: 3D context
+local function d3Pre() render.setMaterial(H.mat) end
+add("render_pushMatrix", "postdrawtranslucentrenderables", 300, function(i) render.pushMatrix(MX) render.popMatrix() end, d3Pre)
+add("Mesh_draw_12", "postdrawtranslucentrenderables", 300, function(i) H.m12:draw() end, d3Pre, nil, 12)
+add("Mesh_draw_1000", "postdrawtranslucentrenderables", 100, function(i) H.m1000:draw() end, d3Pre, nil, 1000)
+add("render_getEyePos", "postdrawtranslucentrenderables", 1000, function(i) local p = render.getEyePos() end, d3Pre)
+add("mesh_trianglesLeftRender", "postdrawtranslucentrenderables", 1000, function(i) local n = mesh.trianglesLeftRender() end, d3Pre)
+
+------------------------------------------------------------------ measuring
+-- Returns microseconds per call. A first sample shortens N when a batch would run over BATCH.
+local function measure(t)
+    if t.custom then return t.custom() end
+    local f, N = t.f, t.N
+    if t.pre then t.pre() end
+    local n0 = math.max(1, math.floor(N / 20))
+    if t.tris then
+        if not H[t.tris == 12 and "m12" or "m1000"] then error("mesh not built") end
+        local room = math.floor(mesh.trianglesLeftRender() / t.tris)
+        if room < 10 then error("no triangle render budget left") end
+        N = math.min(N, math.floor(room * 0.6))
+        n0 = math.min(n0, math.max(1, math.floor(room * 0.2)))
+    end
+    local a = timer.systime()
+    for i = 1, n0 do f(i) end
+    local per = (timer.systime() - a) / n0
+    if per * N * 1.2 > BATCH then N = math.max(20, math.floor(BATCH / (per * 1.2))) end
+    local t0 = timer.systime()
+    for i = 1, N do f(i) end
+    local t1 = timer.systime()
+    for i = 1, N do noop(i) end
+    local t2 = timer.systime()
+    return ((t1 - t0) - (t2 - t1)) / N * 1e6
+end
+
+local function median(s)
+    table.sort(s)
+    return s[math.ceil(#s / 2)]
+end
+
+local function runTest(t)
+    local ok, res = pcall(measure, t)
+    if t.post then pcall(t.post) end
+    if ok then
+        samples[t.name] = samples[t.name] or {}
+        table.insert(samples[t.name], res)
+    else
+        local msg = type(res) == "table" and res.message or tostring(res)
+        errs[#errs + 1] = t.name .. ": " .. string.sub(msg, 1, 90)
+    end
+    ST.nextT = timer.curtime() + SPACING
+end
+
+------------------------------------------------------------------ cleanup
+local HOOKS = { { "think", "cpuprobe_main" }, { "drawhud", "cpuprobe_hud" }, { "renderoffscreen", "cpuprobe_rt" },
+    { "postdrawtranslucentrenderables", "cpuprobe_3d" } }
+local entryHooks = {}
+
+local function cleanup()
+    for _, h in ipairs(HOOKS) do hook.remove(h[1], h[2]) end
+    for _, n in ipairs(entryHooks) do hook.remove("think", n) end
+    entryHooks = {}
+    pcall(enableHud, PLY, false)
+    for _, h in ipairs(H.kids) do if isValid(h) then h:remove() end end
+    H.kids = {}
+    if isValid(H.root) then H.root:remove() end
+    H.root, H.c = nil, nil
+    if H.m12 then pcall(H.m12.destroy, H.m12) H.m12 = nil end
+    if H.m1000 then pcall(H.m1000.destroy, H.m1000) H.m1000 = nil end
+    if H.rt then pcall(render.destroyRenderTarget, RT_NAME) H.rt = nil end
+end
+
+hook.add("removed", "cpuprobe_removed", cleanup)
+
+------------------------------------------------------------------ boot steps (one per frame)
+-- Builds columns x0..x1 of an nx * ny quad grid (2 triangles per quad) into verts.
+local function quadCols(verts, nx, ny, x0, x1)
+    local nrm = Vector(0, 0, 1)
+    local white = Color(255, 255, 255, 255)
+    local function vt(x, y)
+        return { pos = BASE + Vector(x * 20 / nx - 10, y * 20 / ny - 10, 100), normal = nrm, u = x / nx, v = y / ny, color = white }
+    end
+    local n = #verts
+    for x = x0, x1 do
+        for y = 0, ny - 1 do
+            local a, b, c, d = vt(x, y), vt(x + 1, y), vt(x + 1, y + 1), vt(x, y + 1)
+            verts[n + 1], verts[n + 2], verts[n + 3] = a, b, c
+            verts[n + 4], verts[n + 5], verts[n + 6] = a, c, d
+            n = n + 6
+        end
+    end
+end
+
+local BOOT = {
+    function() -- holograms: one root and four children
+        H.root = hologram.create(BASE + Vector(0, 0, 60), Angle(), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+        for k = 1, 4 do
+            local h = hologram.create(BASE + Vector(k * 10, 0, 60), Angle(), "models/holograms/cube.mdl", Vector(0.2, 0.2, 0.2))
+            if h and H.root then h:setParent(H.root) end
+            H.kids[#H.kids + 1] = h
+        end
+        H.c = H.kids[1]
+        if not H.c then error("hologram.create returned nil") end
+    end,
+    function() H.mat = material.load("models/debug/debugwhite") end,
+    function() -- 2 x 3 quads = 12 triangles
+        local v = {}
+        quadCols(v, 2, 3, 0, 1)
+        H.m12 = mesh.createFromTable(v, false)
+    end,
+    function() -- 25 x 20 quads = 1000 triangles, 2 columns per frame (keeps every frame well under 3 ms)
+        H.v1000 = H.v1000 or {}
+        local x0 = #H.v1000 / 120
+        quadCols(H.v1000, 25, 20, x0, math.min(24, x0 + 1))
+        return x0 + 2 < 25
+    end,
+    function() H.m1000 = mesh.createFromTable(H.v1000, false) H.v1000 = nil end,
+}
+
+------------------------------------------------------------------ hook entry test
+local entry = { cu = {}, su = {}, n = 0, cycles = 0, billed = {}, wall = {}, done = false }
+local function entryHook()
+    if entry.done then return end
+    local n = entry.n + 1
+    entry.n = n
+    entry.cu[n] = cpuUsed()
+    entry.su[n] = timer.systime()
+    if n == ENTRY_K then
+        local cmin, cmax, smin, smax = entry.cu[1], entry.cu[1], entry.su[1], entry.su[1]
+        for k = 2, n do
+            local c, s = entry.cu[k], entry.su[k]
+            if c < cmin then cmin = c end
+            if c > cmax then cmax = c end
+            if s < smin then smin = s end
+            if s > smax then smax = s end
+        end
+        entry.billed[#entry.billed + 1] = (cmax - cmin) / (ENTRY_K - 1) * 1e6
+        entry.wall[#entry.wall + 1] = (smax - smin) / (ENTRY_K - 1) * 1e6
+        entry.n = 0
+        if #entry.billed >= ENTRY_FRAMES then
+            entry.done = true
+            -- swap hooks outside the think iteration
+            timer.simple(0.05, function()
+                for _, nm in ipairs(entryHooks) do hook.remove("think", nm) end
+                entryHooks = {}
+                results.hook_entry_billed = math.round(math.max(0, median(entry.billed)), 4)
+                results.hook_entry_wall = math.round(math.max(0, median(entry.wall)), 4)
+                ST.phase = "boot"
+                hook.add("think", "cpuprobe_main", ST.main)
+            end)
+        end
+    end
+end
+
+------------------------------------------------------------------ report
+local function branch()
+    local ok, v = pcall(function() return loadstring("return '\\" .. "u{48}'") and "x86-64" or "live" end)
+    return ok and v or "n/a"
+end
+
+local function buildReport()
+    for name, s in pairs(samples) do
+        if #s > 0 then results[name] = math.round(median(s), 4) end
+    end
+    local names = {}
+    for name in pairs(results) do names[#names + 1] = name end
+    table.sort(names)
+    local out, n = {}, 0
+    for _, name in ipairs(names) do
+        out[name] = results[name]
+        n = n + 1
+        if n % 12 == 0 then lines[#lines + 1] = "CPU " .. json.encode(out) out = {} end
+    end
+    if next(out) then lines[#lines + 1] = "CPU " .. json.encode(out) end
+    if #errs > 0 then lines[#lines + 1] = "CPUERR " .. table.concat(errs, " | ") end
+    -- median fps from the histogram of rounded frame rates
+    local keys, total = {}, 0
+    for fps, c in pairs(fpsHist) do keys[#keys + 1] = fps total = total + c end
+    table.sort(keys)
+    local acc, med = 0, 0
+    for _, fps in ipairs(keys) do
+        acc = acc + fpsHist[fps]
+        if acc >= total / 2 then med = fps break end
+    end
+    lines[#lines + 1] = "CPUDONE cpuMax=" .. cpuMax() .. " fps=" .. med .. " branch=" .. branch() .. " sf=" .. tostring(version())
+end
+
+------------------------------------------------------------------ main think
+local lastLine = 0
+local function main()
+    local ft = timer.frametime()
+    if ft > 0 then
+        local f = math.floor(1 / ft + 0.5)
+        fpsHist[f] = (fpsHist[f] or 0) + 1
+    end
+    local now = timer.curtime()
+    local ph = ST.phase
+    if ph == "boot" then
+        ST.boot = ST.boot + 1
+        local step = BOOT[ST.boot]
+        if step then
+            local ok, err = pcall(step)
+            if ok and err == true then ST.boot = ST.boot - 1 end -- step wants another frame
+            if not ok then errs[#errs + 1] = "boot" .. ST.boot .. ": " .. string.sub(type(err) == "table" and err.message or tostring(err), 1, 90) end
+        elseif H.rt or ST.boot > #BOOT + 120 then
+            ST.phase = "rounds"
+        end
+    elseif ph == "rounds" then
+        local t = ST.pending
+        if t then
+            -- the hook never fired: give up on this test
+            if now > ST.pendingT + 3 then
+                errs[#errs + 1] = t.name .. ": hook " .. t.hook .. " did not run"
+                ST.pending = nil
+                ST.nextT = now + SPACING
+            end
+            return
+        end
+        if now < ST.nextT or cpuAverage() > cpuMax() * 0.25 then return end
+        if ST.k >= #T * ROUNDS then
+            buildReport()
+            ST.phase = "report"
+            lastLine = 0
+            return
+        end
+        t = T[ST.k % #T + 1]
+        ST.k = ST.k + 1
+        if t.hook == "think" then runTest(t) else ST.pending = t ST.pendingT = now end
+    elseif ph == "report" then
+        if now - lastLine < 0.25 then return end
+        lastLine = now
+        ST.printed = (ST.printed or 0) + 1
+        local l = lines[ST.printed]
+        print(l)
+        if ST.printed >= #lines then
+            local ok, err = pcall(file.write, FILE, table.concat(lines, "\n") .. "\n")
+            if not ok then print("CPUWARN could not write " .. FILE .. ": " .. (type(err) == "table" and err.message or tostring(err))) end
+            ST.phase = "done"
+            cleanup()
+        end
+    end
+end
+ST.main = main
+
+local function pendingHook(hname)
+    local t = ST.pending
+    if t and t.hook == hname then
+        ST.pending = nil
+        runTest(t)
+    end
+end
+
+------------------------------------------------------------------ start
+enableHud(PLY, true)
+hook.add("drawhud", "cpuprobe_hud", function() pendingHook("drawhud") end)
+hook.add("renderoffscreen", "cpuprobe_rt", function()
+    if not H.rt then
+        local ok = pcall(render.createRenderTarget, RT_NAME)
+        if ok then H.rt = true end
+        return
+    end
+    pendingHook("renderoffscreen")
+end)
+hook.add("postdrawtranslucentrenderables", "cpuprobe_3d", function(depth, skybox, skybox3d)
+    if skybox or skybox3d then return end
+    pendingHook("postdrawtranslucentrenderables")
+end)
+-- the entry hooks are the only think hooks while the entry test runs
+for k = 1, ENTRY_K do
+    local nm = "cpuprobe_e" .. k
+    entryHooks[k] = nm
+    hook.add("think", nm, entryHook)
+end

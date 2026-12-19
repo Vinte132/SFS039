@@ -1,0 +1,57 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 70,
+ "players": 2,
+ "fps": 144,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 25,
+  "asserts": [
+   "printed('\"loop_empty\"')",
+   "printed('\"lua_arith\"')",
+   "printed('\"lua_table_rw\"')",
+   "printed('\"lua_closure_call\"')",
+   "printed('\"math_sin\"')",
+   "printed('\"Vector_new\"')",
+   "printed('\"Vector_add\"')",
+   "printed('\"Vector_index\"')",
+   "printed('\"Vector_index_raw\"')",
+   "printed('\"Entity_getPos\"')",
+   "printed('\"Matrix_setTranslation\"')",
+   "printed('\"Holo_setPos\"')",
+   "printed('\"Holo_setPos_same\"')",
+   "printed('\"Holo_setAngles\"')",
+   "printed('\"Holo_setScale\"')",
+   "printed('\"Holo_setColor\"')",
+   "printed('\"holo_create\"')",
+   "printed('\"render_setRGBA\"')",
+   "printed('\"render_drawRect\"')",
+   "printed('\"render_drawSimpleText\"')",
+   "printed('\"render_drawPoly\"')",
+   "printed('\"render_selectRenderTarget\"')",
+   "printed('\"render_clear\"')",
+   "printed('\"rt_blit\"')",
+   "printed('\"render_pushMatrix\"')",
+   "printed('\"Mesh_draw_12\"')",
+   "printed('\"Mesh_draw_1000\"')",
+   "printed('\"hook_entry_billed\"')",
+   "printed('\"hook_entry_wall\"')",
+   "printed('CPUDONE cpuMax=')",
+   "files['client_cpu_probe.txt'] ~= nil and files['client_cpu_probe.txt']:find('CPUDONE', 1, true) ~= nil",
+   "files['client_cpu_probe.txt']:find('\"hook_entry_billed\"', 1, true) ~= nil",
+   "#holos_cl == 0",
+   "#holos == 0",
+   "return (function() local n = 0 for _, l in ipairs(prints) do if tostring(l):find('CPUDONE', 1, true) then n = n + 1 end end return n == 1 end)()"
+  ]
+ }
+}

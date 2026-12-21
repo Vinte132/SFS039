@@ -14,6 +14,13 @@
 --  TE.remove(name)            remove a job (inside item/iter: stops after the current unit)
 --  TE.has(name) -> bool       is a job with this name listed
 --  TE.tick(cap)               run the jobs; stop when this frame's cpuUsed() reaches cap * cpuMax()
+--  TE.run(limit, units) -> counted, spent      (v28.3, for a scheduler such as dt_core) run the jobs; stop when
+--                             cpuUsed() reaches `limit` (seconds, this frame) or `units` counted units are done
+--                             (nil = no unit limit). Returns the counted units done and the CPU time they took.
+--                             job.slice = true: a job that slices its own work with TE.over(); its units are not
+--                             counted and it stops at the limit only. job.min still runs past both.
+--  TE.due() -> pace, backlog  counted jobs only: units per tick at the jobs' own pace (sum of n / ticks), and the
+--                             units they want in the next tick (what TE.run would do with no limit)
 --  TE.over() -> bool          has this frame reached the cap of the last TE.tick (for a job that slices its own work)
 --  TE.stats                   ticks, capped (ticks that hit the cap), errors; job fields: done, units, passes
 local TE = { check = 256, limit = 0, stats = { ticks = 0, capped = 0, errors = 0 } }
@@ -56,10 +63,26 @@ end
 function TE.has(name) return byName[name] ~= nil end
 function TE.over() return cpuUsed() >= TE.limit end
 
-function TE.tick(cap)
+function TE.due()
+    local pace, due = 0, 0
+    for ji = 1, #jobs do
+        local j = jobs[ji]
+        if not j.dead and not j.slice then
+            local n, done, t = j.n, j.done, j.t + 1
+            if done >= n and t > j.ticks then done, t = 0, 1 end
+            pace = pace + ceil(n / j.ticks)
+            due = due + (done < n and min(n, ceil(n * t / j.ticks)) - done or 0)
+        end
+    end
+    return pace, due
+end
+
+function TE.tick(cap) return TE.run(cap * cpuMax()) end
+
+function TE.run(limit, units)
     stats.ticks = stats.ticks + 1
-    local limit = cap * cpuMax()
     TE.limit = limit
+    local left, counted, spent = units or 1e30, 0, 0
     local C0 = TE.check
     local out = false
     local nj = #jobs
@@ -72,11 +95,17 @@ function TE.tick(cap)
             local floorN, ran = j.min or 0, 0
             if done < n and (not out or floorN > 0) then
                 local stop = min(n, ceil(n * t / j.ticks))
-                local run, fin, g, C = j.range, false, j.gen, j.check or C0
+                local run, fin, g, C, cnt = j.range, false, j.gen, j.check or C0, not j.slice
                 while done < stop do
-                    if ran >= floorN and (out or cpuUsed() >= limit) then out = true break end
+                    local c0 = cpuUsed()
+                    if ran >= floorN then
+                        if out or c0 >= limit then out = true break end
+                        if cnt and left <= 0 then break end
+                    end
                     local e = min(stop, done + ((ran < floorN) and min(C, floorN - ran) or C))
+                    if cnt and ran >= floorN and e - done > left then e = done + left end
                     local ok, r = pcall(run, done + 1, e)
+                    if cnt then spent = spent + (cpuUsed() - c0) end
                     if not ok then
                         kill(j)
                         stats.errors = stats.errors + 1
@@ -88,6 +117,7 @@ function TE.tick(cap)
                     if fin and fin ~= true then e = fin end
                     j.units = j.units + (e - done)
                     ran = ran + (e - done)
+                    if cnt then left, counted = left - (e - done), counted + (e - done) end
                     done = e
                     if fin then break end
                 end
@@ -112,6 +142,7 @@ function TE.tick(cap)
         if j.dead then j.listed = false else w = w + 1 jobs[w] = j end
     end
     for ji = w + 1, #jobs do jobs[ji] = nil end
+    return counted, spent
 end
 
 return TE

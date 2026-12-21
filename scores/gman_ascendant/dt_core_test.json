@@ -1,0 +1,24 @@
+{
+ "cpu_profile": "public",
+ "players": 1,
+ "duration": 8,
+ "probes": {
+  "frames": "CG.DT_TEST.frames", "bad": "CG.DT_TEST.bad", "a": "CG.DT_TEST.a", "aHolds": "CG.DT_TEST.aHolds",
+  "b": "CG.DT_TEST.b", "bMin": "CG.DT_TEST.bMin", "bHolds": "CG.DT_TEST.bHolds", "c": "CG.DT_TEST.c", "d": "CG.DT_TEST.d",
+  "eUnits": "CG.DT_TEST.eUnits", "eMaxOver_us": "CG.DT_TEST.eMaxOver * 1e6", "eLate": "CG.DT_TEST.eLate",
+  "slice": "CG.DT_TEST.slice", "fUnits": "CG.DT_TEST.fUnits", "fHolds": "CG.DT_TEST.fHolds", "fLate": "CG.DT_TEST.fLate"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.DT_TEST.frames >= 420",
+   "CG.DT_TEST.bad == 'falsetrue'",
+   "CG.DT_TEST.a >= 990 and CG.DT_TEST.a <= 1000 and CG.DT_TEST.aHolds == 0 and CG.DT_TEST.slice == 100",
+   "CG.DT_TEST.b == 0 and CG.DT_TEST.bMin == 60 and CG.DT_TEST.bHolds == 60",
+   "CG.DT_TEST.c == 0",
+   "CG.DT_TEST.d >= 280 and CG.DT_TEST.d <= 320",
+   "CG.DT_TEST.eUnits > 1000 and CG.DT_TEST.eMaxOver < 0.00008",
+   "CG.DT_TEST.fUnits >= 19 and CG.DT_TEST.fUnits <= 31 and CG.DT_TEST.fLate == CG.DT_TEST.fUnits and CG.DT_TEST.fHolds >= CG.DT_TEST.fUnits"
+  ]
+ }
+}

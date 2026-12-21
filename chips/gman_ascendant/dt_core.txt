@@ -1,0 +1,135 @@
+-- dt_core: the scheduler of "Dynamic Think v2.1 | Tidal Array" (the code between BEGIN CORE and END CORE) as a
+-- module for single-file chips. It returns K. gman_v28_3 carries this text inline as Z.CORE = (function(...) ... end)(CFG.core).
+-- The logic of plan, debit and account is the Tidal Array's, line for line. Differences (spec specs/gman_v28_3.md):
+--   the clock is cpuUsed(), not timer.systime(): every time the core compares lies inside one frame, where both run
+--     the same way, and cpuUsed() is the number StarfallEx limits (and the one sfsim can measure)
+--   the settings come in as a table (bad settings: the defaults below are used and K.bad is set)
+--   K.load, when the chip sets it before plan, is used as the load (the chip's own reading), else total/average
+--   the state the chip shows is in K.stats and K.skips
+-- API:
+--  K.plan(t, start, count, rate) -> steps, deadline    once per frame. t = time now (s), start = cpuUsed() at the
+--        start of the frame's work, count = units that want to run, rate = passes per second.
+--        deadline nil = hold: do no background work this frame. Else run at most `steps` units and stop at cpuUsed() >= deadline.
+--  K.account(done, elapsed)        after the work: units done and the CPU time they took (keeps the cost per unit)
+--  K.drive(TE, t, start, rate) -> ran    plan, TE.run, account and debit for one frame of a te_core pacer
+--  K.debit(deadline, blocked) -> late     end of a frame that was not a hold. blocked = nothing could run.
+--        An overrun is paid back by the next frames; blocked frames make the core skip frames (K.skips) and it
+--        probes its way back after C.probeAfter good frames.
+local C = ...
+local DEF = { smooth = 0.18, light = 0.48, stop = 0.72, resume = 0.56, current = 0.80, share = 0.24, safety = 1.3,
+    maxSeconds = 0.00035, maxSkips = 4, probeAfter = 60, maxBatch = 96, lead = 0.5, maxLead = 0.06, maxDt = 0.05 }
+local min, max, floor = math.min, math.max, math.floor
+local used, cap, avg, total = cpuUsed, cpuMax, cpuAverage, cpuTotalAverage
+local clock = cpuUsed
+local K = { stats = { plans = 0, holds = 0, late = 0, paused = 0 }, skips = 0, lead = 0, bad = false }
+local function ok(c)
+    return type(c) == "table" and c.maxBatch >= 1 and floor(c.maxBatch) == c.maxBatch
+        and c.light >= 0 and c.light < c.resume and c.resume < c.stop and c.stop < c.current and c.current < 1
+        and c.share > 0 and c.share <= 1 and c.smooth > 0 and c.smooth <= 1 and c.safety >= 1 and c.maxSeconds > 0
+        and c.lead >= 0 and c.lead <= 1 and c.maxLead >= 0 and c.maxDt > 0
+        and c.maxSkips >= 0 and floor(c.maxSkips) == c.maxSkips and c.probeAfter >= 1
+end
+do
+    local c = {}
+    for k, v in pairs(DEF) do c[k] = (type(C) == "table" and type(C[k]) == "number") and C[k] or v end
+    if ok(c) then C = c else C, K.bad = DEF, true end
+end
+K.C = C
+local stats = K.stats
+local last, credit, cost, paused = nil, 0, 0, false
+local leadSeconds, frameTime, debt = 0, 0, 0
+local skips, remaining, healthy, baseDeadline = 0, 0, 0, 0
+-- Plan once per Think. Credit is measured in visits, never whole missed frames.
+function K.plan(t, start, count, rate)
+    stats.plans = stats.plans + 1
+    local dt = last and max(0, t - last) or 0
+    last = t
+    if dt > 0 and dt < C.maxDt then
+        frameTime = frameTime == 0 and dt or frameTime + C.smooth * (dt - frameTime)
+    end
+    local limit = cap()
+    if limit <= 0 then credit = 0 return 0, nil end
+    local load = K.load or (total and total() or avg()) / limit
+    if paused then paused = load > C.resume else paused = load >= C.stop end
+    local factor = load >= C.light and 0.5 or 1
+    local headroom = limit * C.current - used()
+    local slice = limit * C.share * factor
+    baseDeadline = start + slice
+    local seconds = min(C.maxSeconds, slice, headroom)
+    if paused then stats.paused = stats.paused + 1 end
+    if paused or seconds <= 0 then credit = 0 return 0, nil end
+    -- If setup cannot fit, skip background work before spending a larger slice.
+    -- Never bank a hold or exceed the absolute ceiling or available headroom.
+    if remaining > 0 then
+        remaining = remaining - 1
+        credit = 0
+        return 0, nil
+    end
+    if skips > 0 then
+        seconds = min(C.maxSeconds, slice * (1 + skips), headroom)
+        remaining = skips
+    end
+    -- An indivisible write may run long. Repay the excess before starting another.
+    if debt >= seconds then debt = debt - seconds credit = 0 return 0, nil end
+    seconds = seconds - debt
+    debt = 0
+    local bound = max(0, floor(min(count, C.maxBatch) * factor))
+    if count > 0 then bound = max(1, bound) end
+    local available = credit + dt * count * rate * factor
+    -- Retain the fractional visit even at exact batch boundaries.
+    local whole = floor(available)
+    credit = min(bound, whole) + (available - whole)
+    local steps = min(bound, whole)
+    local deadline = start + seconds
+    if steps > 0 and cost > 0 then
+        steps = min(steps, max(1, floor((deadline - clock()) / (cost * C.safety))))
+    end
+    -- Predict only the analytical pose, never future input or the root position.
+    local interval = 1 / (rate * factor)
+    if count > bound and bound > 0 then interval = max(interval, frameTime * count / bound) end
+    leadSeconds = min(C.maxLead, C.lead * max(0, interval - frameTime))
+    K.lead = leadSeconds
+    return steps, deadline
+end
+function K.debit(deadline, blocked)
+    if blocked and clock() >= baseDeadline then
+        skips = min(C.maxSkips, skips + 1)
+        remaining = skips
+        healthy = 0
+    elseif skips > 0 then
+        healthy = healthy + 1
+        if healthy >= C.probeAfter then
+            skips = skips - 1
+            remaining = skips
+            healthy = 0
+        end
+    end
+    K.skips = skips
+    local over = clock() - deadline
+    if over > 0 then debt = min(C.maxSeconds, over) stats.late = stats.late + 1 return true end
+    return false
+end
+function K.account(done, elapsed)
+    credit = max(0, credit - done)
+    if done > 0 then
+        local sample = elapsed / done
+        cost = cost == 0 and sample or cost + C.smooth * (sample - cost)
+    end
+    K.cost = cost
+end
+-- One frame of a te_core pacer under this core. rate = frames per second (the jobs carry their own pace).
+-- A hold still runs each job's `min` units (a build is slower under load but never stops). false = hold.
+function K.drive(TE, t, start, rate)
+    local pace, want = TE.due()
+    local steps, deadline = K.plan(t, start, pace, rate)
+    if not deadline then
+        stats.holds = stats.holds + 1
+        TE.run(0, 0)
+        return false
+    end
+    local done, spent = TE.run(deadline, steps)
+    K.account(done, spent)
+    K.debit(deadline, want > 0 and done == 0)
+    return true
+end
+return K

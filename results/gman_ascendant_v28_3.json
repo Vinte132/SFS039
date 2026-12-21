@@ -1,0 +1,15 @@
+{
+ "chip": "gman_ascendant v28.3",
+ "profile": "public",
+ "startup_join_build_2_runs": {
+  "v28_2": {"owner_over3ms": [23, 26], "owner_over4ms": [20, 19], "spectator_over3ms": [3, 3], "owner_avg_us": [1083, 1081]},
+  "v28_3": {"owner_over3ms": [6, 4], "owner_over4ms": [2, 2], "spectator_over3ms": [3, 3], "owner_avg_us": [1169, 1053]}
+ },
+ "fight_public": "PASS errors 0 faults 0 holograms 390, state at 30 s equal to v28.2, core paused 0",
+ "dt_core_test": "PASS",
+ "te_core_test": "PASS",
+ "te_core_edge": "PASS",
+ "fuzz": {"seconds": 90, "runs": 91, "fails": 0, "line_coverage": 0.706},
+ "embed_identical_to_v28_2": true,
+ "not_tested": ["core under real load in the full chip", "mesh build success path and its duration", "real costs", "in game"]
+}

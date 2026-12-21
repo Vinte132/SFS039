@@ -1,0 +1,62 @@
+--@name dt_core_test
+--@client
+--@include gman_ascendant/te_core.txt
+--@include gman_ascendant/dt_core.txt
+if player() ~= owner() then return end
+-- Focused test for dt_core driving te_core, client realm (owner only). Results in DT_TEST
+-- (scores/gman_ascendant/dt_core_test.json). Phases by frame number:
+--   A   1..100  light jobs, idle chip: every due unit runs, no hold
+--   B 101..160  load 0.90 (pause): hold; only the job with min runs
+--   C 161..200  load 0.60: still paused (resume is 0.56)
+--   D 201..260  load 0.50: running again, units halved (load >= light)
+--   E 261..360  load 0.10 + a job with far more work than the budget: stops at the deadline every frame
+--   F 361..420  one unit a frame that alone costs more than the budget: overruns are paid back by holds
+--               (each run is late, the next frame is a hold; the frame after refills the visit credit)
+local CFG = { SHARE = 0.24, MAXS = 0.00035, BIG = 0.0009 }
+local TE = require("gman_ascendant/te_core.txt")
+local K = require("gman_ascendant/dt_core.txt", { share = CFG.SHARE, maxSeconds = CFG.MAXS })
+local BADK = dofile("gman_ascendant/dt_core.txt", { share = 2 })
+DT_TEST = { frames = 0, bad = tostring(K.bad) .. tostring(BADK.bad), a = 0, aHolds = -1, b = 0, bMin = 0, bHolds = 0, c = 0, d = 0,
+    eUnits = 0, eMaxOver = 0, eLate = 0, slice = 0, fUnits = 0, fHolds = 0, fLate = 0, fMaxUs = 0, err = "" }
+local X = DT_TEST
+local f, phase = 0, "A"
+local acc = 0
+TE.add("light", { n = 10, ticks = 1, check = 1, item = function() X[phase == "A" and "a" or phase == "B" and "b" or phase == "C" and "c" or "d"] = X[phase == "A" and "a" or phase == "B" and "b" or phase == "C" and "c" or "d"] + 1 end })
+TE.add("floor", { n = 2, ticks = 1, min = 1, check = 1, item = function() if phase == "B" then X.bMin = X.bMin + 1 end end })
+-- a self-slicing job: not counted, stops at the limit only
+TE.add("slice", { n = 1, ticks = 1, slice = true, range = function() if phase == "A" then X.slice = X.slice + 1 end end })
+local function spin(sec) local c = cpuUsed() while cpuUsed() - c < sec do acc = acc + math.sqrt(acc + 1) end end
+hook.add("think", "dt_test", function()
+    local start = cpuUsed()
+    f = f + 1
+    X.frames = f
+    local h0, l0 = K.stats.holds, K.stats.late
+    if f == 101 then phase = "B" X.aHolds = K.stats.holds end
+    if f == 161 then phase = "C" end
+    if f == 201 then phase = "D" end
+    if f == 261 then
+        phase = "E"
+        TE.remove("light") TE.remove("floor") TE.remove("slice")
+        TE.add("heavy", { n = 1e9, ticks = 1, check = 4, range = function(lo, hi)
+            for i = lo, hi do acc = acc + math.sqrt(i) end
+            X.eUnits = X.eUnits + (hi - lo + 1)
+        end })
+    end
+    if f == 361 then
+        phase = "F"
+        TE.remove("heavy")
+        TE.add("big", { n = 1, ticks = 1, item = function() spin(CFG.BIG) if f <= 420 then X.fUnits = X.fUnits + 1 end end })
+    end
+    K.load = (phase == "B" and 0.90) or (phase == "C" and 0.60) or (phase == "D" and 0.50) or (phase == "A" and 0.05) or 0.10
+    local ran = K.drive(TE, timer.curtime(), start, 1 / math.max(timer.frametime(), 0.001))
+    local usedNow = cpuUsed() - start
+    if phase == "B" and not ran then X.bHolds = X.bHolds + 1 end
+    if phase == "E" and f > 300 then
+        X.eMaxOver = math.max(X.eMaxOver, usedNow - CFG.MAXS)
+        X.eLate = X.eLate + (K.stats.late - l0)
+    end
+    if phase == "F" and f <= 420 then
+        X.fHolds = X.fHolds + (K.stats.holds - h0)
+        X.fLate = X.fLate + (K.stats.late - l0)
+    end
+end)

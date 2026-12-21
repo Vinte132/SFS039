@@ -1,0 +1,10 @@
+{
+ "chip": "gman_ascendant v28.5",
+ "profile": "public",
+ "animate_stage_us_2_runs": {"v28_4": {"blend_or_seq": [110, 108], "root": [31, 30]}, "v28_5": {"blend_or_seq": [71, 65], "root": [27, 27]}},
+ "blend_equal_check": {"weight_sets": 20000, "bone_blends": 380000, "max_difference": 0},
+ "scenarios": "join_build, fight_public, cells_dust, cells_fight: PASS",
+ "fuzz": {"seconds": 75, "fails": 0, "line_coverage": 0.677},
+ "embed_identical_to_v28_4": true,
+ "not_tested": ["in game", "spawn-time calibration (not built)"]
+}

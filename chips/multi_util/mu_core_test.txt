@@ -1,0 +1,75 @@
+--@name mu_core_test
+--@client
+--@include multi_util/mu_core.txt
+if player() ~= owner() then return end
+-- Focused test for mu_core, client realm (owner only). Results in MU_TEST (scores/multi_util/mu_core_test.json).
+--  1 logic on a lane the test controls ("tok"): fits, pick order, spend, reserve, denial and its lane, no-limit meter
+--  2 real meters: a puff is a hologram (path 1) or, when the hologram lane is spent, a particle (path 2), or nothing
+--  3 CPU lane: a job with a learned CPU cost, and a loop that also stops at the cap, never takes the frame past
+--    C.current of the limit by more than one unit
+local CFG = { KEEP = 6, WANT = 3, SPIN = 0.0004 }
+local M = require("multi_util/mu_core.txt")
+MU_TEST = { err = "", a = "", holos = 0, parts = 0, none = 0, thrown = 0, cpuUnits = 0, maxOver = 0, frames = 0, holoLeftEnd = -1,
+    cpuCost = 0, lanes = "" }
+local X = MU_TEST
+local tok, free = 10, false
+M.lane("tok", function() return free and -1 or tok end, 2)
+M.std({ holo = 0 })
+do local n = {} for i = 1, #M.list do n[#n + 1] = M.list[i].name end X.lanes = table.concat(n, ",") end
+-- 1 logic
+M.frame(0)
+local P = { { tok = 3 }, { tok = 1 }, {} }
+local out = {}
+local function note(...) out[#out + 1] = table.concat({ ... }, ":") end
+note(M.fits(P[1], 5))                              -- (10 - 2) / 3 = 2, tightest tok
+local i, n = M.pick(P, 5) note(i, n) M.spend(P[i], n)   -- path 1, 2 units; 2 left
+i, n = M.pick(P, 5) note(i, n) M.spend(P[i], n)         -- path 2, 2 units; 0 left
+i, n = M.pick(P, 5) note(i, n)                          -- path 3 costs nothing: all 5
+i, n = M.pick({ P[1], P[2] }, 5) note(tostring(i), n, select(3, M.pick({ P[1], P[2] }, 5)))   -- nothing fits: nil, 0, tok
+free = true M.frame(1)
+note(M.fits(P[1], 5))                              -- a meter below zero = no limit
+X.a = table.concat(out, " ")
+-- 2 and 3
+local keepHolo = math.max(0, hologram.hologramsLeft() - CFG.KEEP)      -- leave only CFG.KEEP holograms to spend
+M.lane("holo", function() return hologram.hologramsLeft() end, keepHolo)
+local PUFF = { { holo = 1, cpu = 0.00002 }, { tok = 1, cpu = 0.00001 } }   -- (tok has no limit now: it stands for the particle lane, which sfsim does not model)
+local WORK = { cpu = CFG.SPIN }
+local em
+local acc = 0
+local function spin(sec) local c = cpuUsed() while cpuUsed() - c < sec do acc = acc + math.sqrt(acc + 1) end end
+hook.add("think", "mu_test", function()
+    local t = timer.curtime()
+    X.frames = X.frames + 1
+    M.frame(t)
+    if X.frames % 10 == 0 and X.frames <= 200 then
+        local p, k = M.pick(PUFF, CFG.WANT)
+        if p == 1 then
+            for _ = 1, k do
+                local ok = pcall(hologram.create, chip():getPos(), Angle(), "models/hunter/misc/sphere025x025.mdl")
+                if ok then X.holos = X.holos + 1 else X.thrown = X.thrown + 1 end
+            end
+            M.spend(PUFF[1], k)
+        elseif p == 2 then
+            X.parts = X.parts + k
+            M.spend(PUFF[2], k)
+        else
+            X.none = X.none + 1
+        end
+    end
+    if X.frames > 220 then
+        local _, k = M.pick({ WORK }, 1000)
+        local c0, done = cpuUsed(), 0
+        local stop = cpuMax() * M.C.current                -- the count is a forecast: the loop still stops at the cap
+        for _ = 1, k do
+            if cpuUsed() >= stop then break end
+            spin(CFG.SPIN * (0.8 + 0.4 * math.random()))
+            done = done + 1
+        end
+        M.learn(WORK, "cpu", cpuUsed() - c0, done)
+        M.spend(WORK, done)
+        X.cpuUnits = X.cpuUnits + done
+        X.cpuCost = WORK.cpu
+        if X.frames > 260 then X.maxOver = math.max(X.maxOver, cpuUsed() / cpuMax() - M.C.current) end
+    end
+    X.holoLeftEnd = hologram.hologramsLeft()
+end)

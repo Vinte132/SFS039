@@ -1,0 +1,21 @@
+{
+ "cpu_profile": "public",
+ "players": 1,
+ "duration": 7,
+ "probes": {
+  "a": "CG.MU_TEST.a", "lanes": "CG.MU_TEST.lanes", "holos": "CG.MU_TEST.holos", "parts": "CG.MU_TEST.parts", "none": "CG.MU_TEST.none",
+  "thrown": "CG.MU_TEST.thrown", "cpuUnits": "CG.MU_TEST.cpuUnits", "maxOver": "CG.MU_TEST.maxOver", "frames": "CG.MU_TEST.frames",
+  "cpuCost_us": "CG.MU_TEST.cpuCost * 1e6"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.MU_TEST.a == '2:tok 1:2 2:2 3:5 nil:0:tok 5'",
+   "CG.MU_TEST.lanes == 'tok,cpu,ram,holo,net,tris,emit,sound,effect'",
+   "CG.MU_TEST.holos == 6 and CG.MU_TEST.thrown == 0",
+   "CG.MU_TEST.parts == 54 and CG.MU_TEST.none == 0",
+   "CG.MU_TEST.cpuUnits > 500",
+   "CG.MU_TEST.maxOver < 0.08"
+  ]
+ }
+}

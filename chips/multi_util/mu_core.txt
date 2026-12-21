@@ -1,0 +1,127 @@
+-- mu_core: a multi-resource scheduler for StarfallEx chips ("lanes and paths"). It returns M.
+-- A chip has more than one budget: CPU time, RAM, holograms, mesh triangles, net bytes, particle emitters, sounds.
+-- The Dynamic Think core (dt_core) schedules CPU time only. mu_core answers two other questions before work starts:
+--   does this work fit in EVERY budget it touches, and how many units of it?
+--   if not, is there another way to do it (a path) that uses budgets that are free?
+-- Words: a lane is one budget with a meter. A cost is { lane = amount per unit }. A path is one way to do a job, with
+-- its cost; a job lists its paths best first (for example: 3D mesh puff, then sprite particles, then nothing).
+-- API:
+--  M.lane(name, left, reserve, every)   left() -> free amount now (cost units); reserve = amount never spent;
+--                                       every = seconds between meter reads (0 or nil = every frame).
+--                                       A meter that returns a negative number means "no limit".
+--  M.std(set)                           add the standard StarfallEx lanes that exist in this realm (see below);
+--                                       set = { lane = reserve } to change a reserve, or { lane = false } to leave one out
+--  M.frame(t)                           once per frame, before any pick: read the meters that are due
+--  M.fits(cost, units) -> n, lane       how many of `units` fit in every lane of cost; lane = the tightest lane.
+--                                       For cpu this is a forecast from the cost: a loop still stops at its deadline.
+--  M.pick(paths, units) -> i, n, lane   first path with n >= 1; no path fits: nil, 0, the lane that stopped the best path
+--  M.spend(cost, units)                 take units * cost from this frame's budgets (call it when the work is done)
+--  M.learn(cost, lane, amount, units)   move cost[lane] toward a measured amount per unit (for example CPU seconds)
+--  M.left(name) -> amount               what a lane has left this frame, reserve taken off
+--  M.stats                              frames, picks, fallbacks (a path after the first was used), denied, by[lane] = denials
+-- Standard lanes (M.std): cpu (seconds left in this frame below C.current of the limit; 0 while the load average,
+-- own or total, is at C.stop or more), ram (kB), holo (holograms), net (bytes), and on a client: tris (mesh
+-- triangles), emit (particle emitters), sound (sounds), effect (effects).
+local C = ...
+local DEF = { current = 0.80, stop = 0.72, smooth = 0.18 }
+do
+    local c = {}
+    for k, v in pairs(DEF) do c[k] = (type(C) == "table" and type(C[k]) == "number") and C[k] or v end
+    C = c
+end
+local huge, floor, min = math.huge, math.floor, math.min
+local M = { C = C, lanes = {}, list = {}, stats = { frames = 0, picks = 0, fallbacks = 0, denied = 0, by = {} } }
+local lanes, list, stats = M.lanes, M.list, M.stats
+
+function M.lane(name, left, reserve, every)
+    assert(type(name) == "string" and type(left) == "function", "M.lane: name and a meter function")
+    local L = lanes[name]
+    if not L then L = { name = name } lanes[name] = L list[#list + 1] = L end
+    L.meter, L.reserve, L.every, L.next, L.left = left, reserve or 0, every or 0, 0, 0
+    stats.by[name] = stats.by[name] or 0
+    return L
+end
+
+function M.std(set)
+    set = set or {}
+    local function add(name, meter, reserve, every)
+        if set[name] == false or not meter then return end
+        M.lane(name, meter, type(set[name]) == "number" and set[name] or reserve, every)
+    end
+    add("cpu", function()
+        local mx = cpuMax()
+        if mx <= 0 then return 0 end
+        local load = math.max(cpuAverage(), cpuTotalAverage and cpuTotalAverage() or 0) / mx
+        if load >= C.stop then return 0 end
+        return mx * C.current - cpuUsed()
+    end, 0, 0)
+    add("ram", function() return ramMax() - ramUsed() end, 50000, 1)
+    add("holo", hologram and function() return hologram.hologramsLeft() end, 4, 0)
+    add("net", net and function() return net.getBytesLeft() end, 1000, 0)
+    if CLIENT then
+        add("tris", mesh and function() return mesh.trianglesLeft() end, 0, 0.25)
+        add("emit", particle and function() return particle.particleEmittersLeft() end, 1, 0)
+        add("sound", sound and function() return sound.soundsLeft() end, 2, 0)
+        add("effect", effect and function() return effect.effectsLeft() end, 1, 0)
+    end
+end
+
+function M.frame(t)
+    stats.frames = stats.frames + 1
+    for i = 1, #list do
+        local L = list[i]
+        if t >= L.next then
+            L.next = t + L.every
+            local v = L.meter()
+            L.left = (v < 0) and huge or (v - L.reserve)
+        end
+    end
+end
+
+function M.left(name)
+    local L = lanes[name]
+    return L and L.left or huge
+end
+
+function M.fits(cost, units)
+    local n, tight = units, nil
+    for name, per in pairs(cost) do
+        local L = lanes[name]
+        if L and per > 0 then
+            local k = floor(L.left / per)
+            if k < n then n, tight = (k > 0) and k or 0, name end
+        end
+    end
+    return n, tight
+end
+
+function M.pick(paths, units)
+    stats.picks = stats.picks + 1
+    local first
+    for i = 1, #paths do
+        local n, tight = M.fits(paths[i], units)
+        if n >= 1 then
+            if i > 1 then stats.fallbacks = stats.fallbacks + 1 end
+            return i, n, tight
+        end
+        first = first or tight
+    end
+    stats.denied = stats.denied + 1
+    if first then stats.by[first] = stats.by[first] + 1 end
+    return nil, 0, first
+end
+
+function M.spend(cost, units)
+    for name, per in pairs(cost) do
+        local L = lanes[name]
+        if L and L.left ~= huge then L.left = L.left - per * units end
+    end
+end
+
+function M.learn(cost, lane, amount, units)
+    if units <= 0 then return end
+    local sample, old = amount / units, cost[lane]
+    cost[lane] = (not old or old == 0) and sample or old + C.smooth * (sample - old)
+end
+
+return M

@@ -1,0 +1,67 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 44,
+ "players": 2,
+ "capture": false,
+ "events": [
+  {
+   "t": 26,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 28,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 30,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 32,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 34,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 36,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  },
+  {
+   "t": 38,
+   "lua": "GMAN_CS.demo(12) return 'demo'",
+   "realm": "client"
+  }
+ ],
+ "probes": {
+  "visits": "CG.GMAN_CS.visits",
+  "writes": "CG.GMAN_CS.writes",
+  "held": "CG.GMAN_CS.held",
+  "sys": "CG.GMAN_SYS.n"
+ },
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.GMAN_SYS.n == 0",
+   "CG.GMAN_CS.visits > 3000",
+   "CG.GMAN_CS.writes > CG.GMAN_CS.visits",
+   "CG.GMAN_CS.writes < 2.6 * CG.GMAN_CS.visits"
+  ]
+ }
+}

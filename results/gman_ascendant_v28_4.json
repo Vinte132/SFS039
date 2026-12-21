@@ -1,0 +1,14 @@
+{
+ "chip": "gman_ascendant v28.4",
+ "profile": "public",
+ "owner_fight_us_per_frame_3_runs": {
+  "v28_3": {"drawhud": [508, 582, 526], "renderoffscreen": [26, 29, 39]},
+  "v28_4": {"drawhud": [378, 322, 384], "renderoffscreen": [76, 77, 73]}
+ },
+ "hud_cells": {"paints": [506, 533], "draws": 5876, "frames": 3420, "picture_equal_in_sfsim": true},
+ "dust_values_sent": {"v28_3": {"60fps": 23439, "144fps": 53216}, "v28_4": {"60fps": 13333, "144fps": 22606}},
+ "scenarios": "join_build, fight_public, cells_dust, cells_fight, dt_core_test, te_core_test, te_core_edge: PASS",
+ "fuzz": {"seconds": 90, "runs": 85, "fails": 0, "line_coverage": 0.696},
+ "embed_identical_to_v28_3": true,
+ "not_tested": ["look of HUD cells in game", "dust rolls as cells", "real cost of writes and paints", "in game"]
+}

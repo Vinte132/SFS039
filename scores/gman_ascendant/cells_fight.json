@@ -1,0 +1,54 @@
+{
+ "cpu_profile": "public",
+ "world": {
+  "map": "gm_graveltown",
+  "map_offset": 0
+ },
+ "chip_pos": [
+  -2617,
+  -13294,
+  -263.7
+ ],
+ "duration": 60,
+ "players": 3,
+ "join": 3,
+ "capture": false,
+ "events": [
+  {
+   "t": 11,
+   "chat": "!gman auto rival"
+  },
+  {
+   "t": 30,
+   "lua": "return (function() local S=GMAN return string.format(\"ST pos %.0f %.0f %.0f hp %s cnt %s/%s/%s/%s sys %s te %s/%s\", S.px,S.py,S.pz,tostring(S.gHp),tostring(S.punchN%256),tostring(S.teleN%256),tostring(S.kiN%256),tostring(S.hurtN%256), tostring(GMAN_SYS.n), tostring(GMAN_TE and GMAN_TE.capped), tostring(GMAN_TE and GMAN_TE.errors)) end)()",
+   "realm": "client"
+  },
+  {
+   "t": 59.5,
+   "lua": "return (function() local S=GMAN return string.format(\"ST pos %.0f %.0f %.0f hp %s cnt %s/%s/%s/%s sys %s te %s/%s\", S.px,S.py,S.pz,tostring(S.gHp),tostring(S.punchN%256),tostring(S.teleN%256),tostring(S.kiN%256),tostring(S.hurtN%256), tostring(GMAN_SYS.n), tostring(GMAN_TE and GMAN_TE.capped), tostring(GMAN_TE and GMAN_TE.errors)) end)()",
+   "realm": "client"
+  }
+ ],
+ "probes": {
+  "sys": "CG.GMAN_SYS.n",
+  "tier": "CG.GMAN_QUAL.tier",
+  "skip": "G.GMAN_NETQ.skip",
+  "hc_paints": "CG.GMAN_HC.paints",
+  "hc_blits": "CG.GMAN_HC.blits",
+  "hc_fail": "CG.GMAN_HC.fail",
+  "hc_frame": "CG.GMAN_HC.frame",
+  "cs_visits": "CG.GMAN_CS.visits",
+  "cs_writes": "CG.GMAN_CS.writes",
+  "cs_held": "CG.GMAN_CS.held"
+ },
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 60,
+  "asserts": [
+   "CG.GMAN_SYS.n == 0",
+   "CG.GMAN_HC.fail == false",
+   "CG.GMAN_HC.blits > 4000",
+   "CG.GMAN_HC.paints > 100 and CG.GMAN_HC.paints < 0.3 * CG.GMAN_HC.blits"
+  ]
+ }
+}

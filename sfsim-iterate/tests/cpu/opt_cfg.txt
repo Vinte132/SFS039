@@ -1,0 +1,7 @@
+--@name opt_cfg
+--@server
+-- keep comes from the scenario cfg (or --set); tune from opt/sweep --param. Both must reach the chip.
+local CFG = { keep = 1, tune = 1, setk = 1 }
+if CFG.keep ~= 42 then error("scenario cfg lost: keep=" .. tostring(CFG.keep)) end
+if CFG.setk ~= 7 then error("--set lost: setk=" .. tostring(CFG.setk)) end
+if CFG.tune < 5 then error("param lost: tune=" .. tostring(CFG.tune)) end

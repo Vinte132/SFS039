@@ -440,6 +440,13 @@ local function layoutCheck(ops, w, h, label)
   return issues
 end
 
+-- SF instance:prepareRender (libs_cl/render.lua:565) before every render hook: white draw color, color
+-- material (no texture). cleanupRender after it drops the scissor rect. Font is not reset.
+local function prepareRender(r)
+  r.col = { 255, 255, 255, 255 }; r.mat = nil
+  r.mstack = {}; r.scissor = nil
+end
+
 -- Run one client frame of render hooks for instance `inst`. capture=true records display lists.
 function S.renderFrame(inst, capture)
   if inst.dead then return end
@@ -451,7 +458,7 @@ function S.renderFrame(inst, capture)
     if not S.hasHook(inst, hook) then return end
     local c = newCtx(surface, w, h, capture)
     inst.rctx = c; inst.rtPrev = nil; inst.inRenderHook = true
-    inst.rs.mstack = {}; inst.rs.scissor = nil
+    prepareRender(inst.rs)
     S.runHook(inst, hook, ...)
     if #inst.rs.mstack > 0 then S.warn("'" .. hook .. "' ended with " .. #inst.rs.mstack .. " pushed matrices (missing render.popMatrix)", inst) end
     inst.rctx = nil; inst.rtPrev = nil; inst.inRenderHook = false
@@ -488,7 +495,7 @@ function S.renderFrame(inst, capture)
     if S.hasHook(inst, h3) and (can3D or h3 == "hologrammatrix") then
       S.unsim("3D render hooks (" .. h3 .. "): code runs and is checked, output not rasterized")
       inst.in3D = true
-      inst.rctx = newCtx("3d", 512, 512, false); inst.inRenderHook = true; inst.rs.mstack = {}
+      inst.rctx = newCtx("3d", 512, 512, false); inst.inRenderHook = true; prepareRender(inst.rs)
       S.runHook(inst, h3, false, false, false)
       inst.rctx = nil; inst.inRenderHook = false; inst.in3D = false
     end
@@ -513,6 +520,42 @@ function S.renderFrame(inst, capture)
     if inst.camera then frame.camera = { origin = inst.camera.origin, angles = inst.camera.angles, fov = inst.camera.fov } end
     frame.view = { pos = S.eyePos(ply), ang = ply.eye, fov = S.defaultFov() }
     R.report.frames[#R.report.frames + 1] = frame
+  end
+end
+
+-- Functions StarfallEx a631274 guards with `if not renderdata.isRendering then SF.Throw(<text>, 2)`
+-- (libs_cl/render.lua; both texts occur). The guard runs before the sim's own code, so the text is exact.
+-- Functions the sim does not implement get the guard on top of their API stub.
+local GUARDED = {
+  ["Not in rendering hook."] = { "setStencilEnable", "suppressEngineLighting", "setWriteDepthToDestAlpha", "setModelLighting",
+    "resetModelLighting", "pushMatrix", "enableScissorRect", "disableScissorRect", "popMatrix", "getMatrix", "pushViewMatrix",
+    "popViewMatrix", "setLightingMode", "getColor", "setMaterial", "setMaterialEffectAdd", "setMaterialEffectSub",
+    "setMaterialEffectBloom", "setMaterialEffectDownsample", "setMaterialEffectTexturize", "setMaterialEffectColorModify",
+    "drawBlurEffect", "selectRenderTarget", "setRenderTargetTexture", "setTextureFromScreen", "drawRoundedBox", "drawRoundedBoxEx",
+    "drawRectFast", "drawRect", "drawRectRotatedFast", "drawRectRotated", "drawRectOutline", "drawCircle", "drawFilledCircle",
+    "drawTriangle", "drawTexturedRectFast", "drawTexturedRect", "drawTexturedRectUVFast", "drawTexturedRectUV",
+    "drawTexturedRectRotatedFast", "drawTexturedRectRotated", "drawTexturedTriangleUV", "drawPixelsRGB", "drawPixelsRGBA",
+    "drawPixelsSubrectRGB", "drawPixelsSubrectRGBA", "drawLine", "drawText", "drawSimpleText", "drawSimpleTextOutlined",
+    "draw3DSphere", "draw3DWireframeSphere", "draw3DLine", "draw3DBox", "draw3DWireframeBox", "draw3DBeam", "start3DBeam",
+    "add3DBeam", "end3DBeam", "draw3DQuad", "draw3DQuadEasy", "draw3DQuadUV", "draw3DTriangle", "draw3DTriangleUV",
+    "capturePixels", "captureImage", "setViewPort", "readPixel", "readPixelRGBA", "renderView", "enableClipping",
+    "pushCustomClipPlane", "popCustomClipPlane", "setFogMode", "setFogColor", "setFogDensity", "setFogStart", "setFogEnd",
+    "setFogHeight", "depthRange" },
+  ["Not in a rendering hook."] = { "getColorModulation", "setColorModulation", "setCullMode", "clear", "clearRGBA", "enableDepth",
+    "overrideBlend", "getBlend", "setBlend", "clearDepth" },
+}
+for text, names in pairs(GUARDED) do
+  for _, n in ipairs(names) do
+    local s = S.API.libs.render.fn[n]
+    if s then
+      local f = RL[n]
+      if not f then local _, ps, rets = S.sig(s) f = S.makeStub("render." .. n, rets, ps) end
+      RL[n] = function(...)
+        local inst = S.cur
+        if not inst.rctx and not inst.inRenderHook then error(text, 2) end
+        return f(...)
+      end
+    end
   end
 end
 

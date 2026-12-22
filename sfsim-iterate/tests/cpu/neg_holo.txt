@@ -1,0 +1,8 @@
+--@name neg_holo
+--@server
+-- 300 setPos + setAngles per tick with ready Vector/Angle. Fitted charges (-2.1, -2.0 us) made the tick read < 0.
+local h = hologram.create(chip():getPos(), Angle(), "models/holograms/cube.mdl")
+local v, a = Vector(1, 2, 3), Angle(0, 1, 0)
+hook.add("tick", "t", function()
+    for i = 1, 300 do h:setPos(v) h:setAngles(a) end
+end)

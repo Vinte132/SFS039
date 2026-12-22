@@ -1,0 +1,49 @@
+--@name libs
+--@server
+-- json (libs_sh/json.lua over GMod util.TableToJSON / JSONToTable) and timer pause/stop (GMod timer library).
+-- Prints "DIFF <check> game=.. sim=.." per mismatch and "checks N diffs M" at the end (tests/test_types.py reads both).
+local n, bad = 0, 0
+local function chk(name, want, r)
+  n = n + 1
+  if tostring(r) ~= want then bad = bad + 1 print("DIFF " .. name .. " game=" .. want .. " sim=" .. string.sub(tostring(r), 1, 110)) end
+end
+local function try(f, ...) local ok, r = pcall(f, ...) if ok then return r end return "ERR " .. tostring(type(r) == "table" and r.message or r) end
+local function rt(v, ...) return json.decode(json.encode({ a = v }), ...).a end
+chk("Vector round trip", "Vector 1 2 3", type(rt(Vector(1,2,3))) .. " " .. tostring(rt(Vector(1,2,3))))
+chk("Angle round trip", "Angle 1 2 3", type(rt(Angle(1,2,3))) .. " " .. tostring(rt(Angle(1,2,3))))
+chk("Vector text", '{"a":"[1 2 3]"}', json.encode({ a = Vector(1,2,3) }))
+chk("Angle text", '{"a":"{1 2 3}"}', json.encode({ a = Angle(1,2,3) }))
+chk("Color round trip is a plain table", "table 7", type(rt(Color(7,8,9))) .. " " .. tostring(rt(Color(7,8,9)).r))
+chk("number-text keys become numbers", "number", type(next(json.decode('{"5":1}'))))
+chk("ignoreConversions keeps text keys", "string", type(next(json.decode('{"5":1}', true))))
+chk("sparse key round trip", "number", type(next(json.decode(json.encode({ [5] = 1 })))))
+chk("list", "[1,2,3]", json.encode({ 1, 2, 3 }))
+chk("mixed table keeps the named key", "x", json.decode(json.encode({ 1, 2, a = "x" })).a)
+chk("cyclic", "ERR SF:libs.txt:LINE: Cannot encode a table with cyclic references", try(function() local t = {} t.t = t local r = json.encode(t) return r end):gsub("txt:%d+", "txt:LINE"))
+chk("same table twice is fine", "2", (function() local t = { 1 } return #json.decode(json.encode({ t, t })) end)())
+chk("deep table is whole", "ok", (function() local t = "ok" for i = 1, 60 do t = { a = t } end t = json.decode(json.encode(t)) for i = 1, 60 do t = t.a end return t end)())
+chk("encode(5)", "ERR", string.sub(try(json.encode, 5), 1, 3))
+chk("decode bad text", "ERR", string.sub(try(json.decode, "{bad"), 1, 3))
+chk("decode cut-off text", "ERR", string.sub(try(json.decode, '{"a":1'), 1, 3))
+
+local t0 = timer.curtime()
+local fired = {}
+local function mark(k) fired[k] = fired[k] or math.round(timer.curtime() - t0, 1) end
+timer.create("a", 1, 1, function() mark("pause") end)
+timer.simple(0.4, function() chk("pause returns", "true", timer.pause("a")) chk("pause twice", "false", timer.pause("a")) end)
+timer.simple(1.4, function() chk("paused timeleft (negative, frozen)", "-0.6", math.round(timer.timeleft("a"), 1)) end)
+timer.simple(2, function() chk("unpause returns", "true", timer.unpause("a")) chk("unpause twice", "false", timer.unpause("a")) end)
+timer.create("b", 1, 1, function() mark("stop") end)
+timer.simple(0.5, function() timer.stop("b") end)
+timer.simple(1.5, function() timer.start("b") end)
+timer.create("c", 1, 1, function() mark("toggle") end)
+timer.simple(0.4, function() timer.toggle("c") end)
+timer.simple(2, function() timer.toggle("c") end)
+timer.create("d", 1, 1, function() mark("plain") end)
+timer.simple(3.4, function()
+  chk("pause at 0.4, unpause at 2: fires at", "2.6", fired.pause)
+  chk("toggle at 0.4 and 2: fires at", "2.6", fired.toggle)
+  chk("stop at 0.5, start at 1.5: fires at", "2.5", fired.stop)
+  chk("plain timer fires at", "1", fired.plain)
+  print("checks " .. n .. " diffs " .. bad)
+end)

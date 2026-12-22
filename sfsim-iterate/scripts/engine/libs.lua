@@ -251,6 +251,7 @@ function E.setLocalAngles(self, a) local e = getent(self); ckA(a, 1, "setLocalAn
 function E.getForward(self) local _, a = wposOf(self) return a:getForward() end
 function E.getRight(self) local _, a = wposOf(self) return a:getRight() end
 function E.getUp(self) local _, a = wposOf(self) return a:getUp() end
+function E.getQuaternion(self) local _, a = wposOf(self) return a:getQuaternion() end
 function E.localToWorld(self, v) local p, a = wposOf(self) local x, y, z = T.mvec3(T.a2m(a), v.x, v.y, v.z) return V(p.x + x, p.y + y, p.z + z) end
 function E.worldToLocal(self, v) local p, a = wposOf(self) local x, y, z = T.mvec3(T.mT(T.a2m(a)), v.x - p.x, v.y - p.y, v.z - p.z) return V(x, y, z) end
 function E.localToWorldVector(self, v) local _, a = wposOf(self) local x, y, z = T.mvec3(T.a2m(a), v.x, v.y, v.z) return V(x, y, z) end
@@ -986,12 +987,18 @@ end
 function TM.remove(name) local inst = S.cur local t = inst.timerByName[tostring(name)] if t then t.removed = true inst.timerByName[tostring(name)] = nil end end
 function TM.exists(name) return S.cur.timerByName[tostring(name)] ~= nil end
 function TM.adjust(name, delay, reps, fn) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.delay = delay; t.next = R.t + delay if reps then t.reps = reps t.left = reps end if fn then t.fn = fn end return true end
-function TM.start(name) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.next = R.t + t.delay t.left = t.reps t.paused = false return true end
-function TM.stop(name) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.paused = true return true end
-function TM.pause(name) return TM.stop(name) end
-function TM.unpause(name) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.paused = false return true end
-function TM.toggle(name) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.paused = not t.paused return not t.paused end
-function TM.timeleft(name) local t = S.cur.timerByName[tostring(name)] return t and max(0, t.next - R.t) or nil end
+function TM.start(name) local t = S.cur.timerByName[tostring(name)] if not t then return false end t.next = R.t + t.delay t.left = t.reps t.paused, t.stopped = nil return true end
+-- GMod timer states: running, paused (tm.paused = the time that was left), stopped (only start runs it again).
+function TM.stop(name) local t = S.cur.timerByName[tostring(name)] if not t or t.stopped then return false end t.paused = t.paused or t.next - R.t t.stopped = true return true end
+function TM.pause(name) local t = S.cur.timerByName[tostring(name)] if not t or t.paused then return false end t.paused = t.next - R.t return true end
+function TM.unpause(name)
+  local t = S.cur.timerByName[tostring(name)]
+  if not t or not t.paused or t.stopped then return false end
+  t.next = R.t + t.paused t.paused = nil
+  return true
+end
+function TM.toggle(name) local t = S.cur.timerByName[tostring(name)] if not t or t.stopped then return false end if t.paused then return TM.unpause(name) end TM.pause(name) return false end
+function TM.timeleft(name) local t = S.cur.timerByName[tostring(name)] if not t then return nil end if t.paused then return -t.paused end return max(0, t.next - R.t) end
 function TM.repsleft(name) local t = S.cur.timerByName[tostring(name)] return t and t.left or nil end
 function TM.getTimersLeft() local n = 0 for _, t in ipairs(S.cur.timers) do if not t.removed then n = n + 1 end end return (R.cfg.timer_limit or 200) - n end
 
@@ -1335,32 +1342,41 @@ function B.istable(v) return realtype(v) == "table" end
 function B.isfunction(v) return realtype(v) == "function" end
 function B.localToWorld(lp, la, op, oa) return T.localToWorld(lp, la, op, oa) end
 function B.worldToLocal(wp, wa, op, oa) return T.worldToLocal(wp, wa, op, oa) end
+local function optnum(v, d, f) if v == nil then return d end if realtype(v) ~= "number" then error(tmis("number", v, f), 3) end return v end
 function B.Vector(x, y, z)
-  if x == nil then return V(0, 0, 0) end
-  if realtype(x) ~= "number" then error("bad argument #1 to 'Vector' (number expected, got " .. B.type(x) .. ")", 2) end
-  if y == nil and z == nil then return V(x, x, x) end
-  return V(x, y or 0, z or 0)
+  if realtype(x) == "number" and realtype(y) == "number" and realtype(z) == "number" then return V(x, y, z) end -- the usual call: keep it cheap
+  x = optnum(x, 0, "Vector")
+  z = optnum(z, y and 0 or x, "Vector")
+  return V(x, optnum(y, x, "Vector"), z)
 end
 function B.Angle(p, y, r)
-  if p == nil then return A(0, 0, 0) end
-  if realtype(p) ~= "number" then error("bad argument #1 to 'Angle' (number expected, got " .. B.type(p) .. ")", 2) end
-  if y == nil and r == nil then return A(p, p, p) end
-  return A(p, y or 0, r or 0)
+  if realtype(p) == "number" and realtype(y) == "number" and realtype(r) == "number" then return A(p, y, r) end
+  p = optnum(p, 0, "Angle")
+  return A(p, optnum(y, p, "Angle"), optnum(r, p, "Angle"))
+end
+function B.Quaternion(r, i, j, k)
+  return T.newQ(optnum(r, 0, "Quaternion"), optnum(i, 0, "Quaternion"), optnum(j, 0, "Quaternion"), optnum(k, 0, "Quaternion"))
 end
 function B.Color(r, g, b, a)
   if realtype(r) == "string" then
-    local hex = r:gsub("#", "")
-    return C(tonumber(hex:sub(1, 2), 16) or 0, tonumber(hex:sub(3, 4), 16) or 0, tonumber(hex:sub(5, 6), 16) or 0, tonumber(hex:sub(7, 8), 16) or 255)
+    local hex = r:match("^#?(%x+)$") or error("Invalid hexadecimal color", 2)
+    if #hex == 3 or #hex == 4 then hex = hex:gsub("%x", "%0%0") end
+    if #hex ~= 6 and #hex ~= 8 then error("Invalid hexadecimal color length", 2) end
+    local function at(i) return tonumber(hex:sub(i, i + 1), 16) end
+    return C(at(1), at(3), at(5), at(7) or 255)
   end
-  return C(r or 255, g or 255, b or 255, a or 255)
+  return C(optnum(r, 255, "Color"), optnum(g, 255, "Color"), optnum(b, 255, "Color"), optnum(a, 255, "Color"))
 end
-function B.Matrix(t, ang)
+function B.Matrix(t, v)
+  if t ~= nil then ck(t, "table", 1, "Matrix") end
   local m = T.newM()
-  if realtype(t) == "table" and getmetatable(t) == nil then
+  if isA(t) then m:setAngles(t)
+  elseif t ~= nil then
     local o = {}
     for i = 1, 4 do for j = 1, 4 do o[(i - 1) * 4 + j] = (t[i] and t[i][j]) or ((i == j) and 1 or 0) end end
     m = T.newM(o)
-  elseif isA(t) then m:setAngles(t); if isV(ang) then m:setTranslation(ang) end end
+  end
+  if v ~= nil then m:setTranslation(ckV(v, 2, "Matrix")) end
   return m
 end
 local function argstr(...)
@@ -1564,6 +1580,7 @@ function M.easeOutElastic(t) if t == 0 or t == 1 then return t end return 2 ^ (-
 function M.easeOutBounce(t) local n1, d1 = 7.5625, 2.75 if t < 1 / d1 then return n1 * t * t elseif t < 2 / d1 then t = t - 1.5 / d1 return n1 * t * t + 0.75 elseif t < 2.5 / d1 then t = t - 2.25 / d1 return n1 * t * t + 0.9375 end t = t - 2.625 / d1 return n1 * t * t + 0.984375 end
 function M.bezierVector(t, a, b, c) return a * ((1 - t) ^ 2) + b * (2 * (1 - t) * t) + c * (t * t) end
 function M.bezierVectorCubic(t, a, b, c, d) return a * ((1 - t) ^ 3) + b * (3 * (1 - t) ^ 2 * t) + c * (3 * (1 - t) * t * t) + d * (t ^ 3) end
+M.slerpQuaternion, M.nlerpQuaternion = T.slerpQuaternion, T.nlerpQuaternion
 function M.intToBin(n) local s = "" n = floor(n) repeat s = (n % 2) .. s n = floor(n / 2) until n == 0 return s end
 function M.binToInt(s) return tonumber(s, 2) end
 
@@ -1693,8 +1710,17 @@ function Tb.getWinningKey(t) local bk, bv for k, v in pairs(t) do if not bv or v
 function Tb.address(t) return tostring(t):match("0x%x+") or tostring(t) end
 
 local JS = lib("json")
-function JS.encode(t, pretty) return S.J.encode(t) end
-function JS.decode(s) local ok, v = pcall(S.J.decode, s) if not ok then error("json.decode: " .. tostring(v), 2) end return v end
+function JS.encode(t, pretty)
+  ck(t, "table", 1, "encode")
+  local ok, r = pcall(S.J.sfEncode, t, pretty)
+  if not ok then error(r, 2) end
+  return r
+end
+-- SF hands the nil that util.JSONToTable gives for bad text to a table copy, which raises this
+function JS.decode(s, ignoreConversions)
+  ck(s, "string", 1, "decode")
+  return S.J.sfDecode(s, ignoreConversions, V, A) or error("table index is nil (the text is not a JSON object or array)", 2)
+end
 
 local BT = lib("bit")
 if bit then for k, v in pairs(bit) do if API.libs.bit and API.libs.bit.fn[k] then BT[k] = v end end

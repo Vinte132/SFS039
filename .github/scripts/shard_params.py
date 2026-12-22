@@ -1,11 +1,15 @@
 """Print the --param arguments for one sim-farm machine.
 
 Usage: shard_params.py "<params>" <shard> <shards>
-<params> is a ';'-separated list in sfsim's --param form: key=lo:hi[:step] or key=a,b,c.
+<params> is a ';'-separated list in sfsim's --param form: key=lo:hi[:step] or key=a,b,c (items may be JSON: [1,2],[3,4]).
 The FIRST param is split across machines; the others go to every machine whole.
 """
+import pathlib
 import shlex
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "sfsim-iterate" / "scripts"))
+from sfsim import split_top  # noqa: E402  (commas inside [..] {..} and quotes do not split)
 
 spec, k, n = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 params = [p.strip() for p in spec.split(";") if p.strip()]
@@ -14,7 +18,7 @@ if not params:
 
 key, val = params[0].split("=", 1)
 if "," in val:  # list: deal items out round-robin
-    items = val.split(",")[k::n]
+    items = split_top(val)[k::n]
     if not items:
         print("SKIP")  # more machines than list items
         sys.exit()

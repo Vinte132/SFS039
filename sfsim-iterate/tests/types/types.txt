@@ -1,0 +1,114 @@
+--@name types
+--@server
+-- Value types against StarfallEx a631274. "game" values come from the source: libs_sh/{vectors,angles,color,vmatrix,quaternion}.lua.
+-- Prints "DIFF <check> game=.. sim=.." per mismatch and "checks N diffs M" (tests/test_types.py reads both).
+local n, bad = 0, 0
+local function s(v) if v ~= v then return "nan" end return tostring(v) end
+local function near(a, b) for i = 1, #b do if math.abs(a[i] - b[i]) > 1e-4 then return tostring(a) end end return true end
+local function chk(name, want, f)
+  local ok, r = pcall(f)
+  if not ok then r = "ERR " .. tostring(type(r) == "table" and r.message or r) end
+  n = n + 1
+  r = s(r)
+  if want == "ERR" and r:sub(1, 3) == "ERR" then r = "ERR" end
+  if r:gsub("%-nan", "nan") ~= want then bad = bad + 1 print("DIFF " .. name .. " game=" .. want .. " sim=" .. r:sub(1,110)) end
+end
+local V = Vector
+for _, m in ipairs{"add","sub","vmul","vdiv","set"} do chk("Vector:"..m.." return", "nil", function() local v=V(1,2,3) return v[m](v, V(1,1,1)) end) end
+for _, m in ipairs{"mul","div"} do chk("Vector:"..m.." return", "nil", function() local v=V(1,2,3) return v[m](v, 2) end) end
+for _, m in ipairs{"setZero","normalize","round"} do chk("Vector:"..m.." return", "nil", function() local v=V(1,2,3) return v[m](v) end) end
+chk("Vector:rotate return", "nil", function() local v=V(1,2,3) return v:rotate(Angle(0,90,0)) end)
+chk("zero:getNormalized().x", "nan", function() return V(0,0,0):getNormalized().x end)
+chk("zero:normalize().x", "nan", function() local v = V(0,0,0) v:normalize() return v.x end)
+chk("zero:getAngle()", "0 0 0", function() return V(0,0,0):getAngle() end)
+chk("up:getAngle()", "270 0 0", function() return V(0,0,1):getAngle() end)
+chk("getAngleEx uses up", "true", function() return V(1,0,0):getAngleEx(V(0,1,0)) ~= V(1,0,0):getAngle() end)
+chk("rotateAroundAxis(axis,deg,rad): deg wins", "true", function() return V(1,0,0):rotateAroundAxis(V(0,0,1), 90, 0).y > 0.99 end)
+for _, m in ipairs{"set"} do chk("Angle:"..m.." return", "nil", function() local v=Angle(1,2,3) return v[m](v, Angle(1,1,1)) end) end
+for _, m in ipairs{"setZero","round"} do chk("Angle:"..m.." return", "nil", function() local v=Angle(1,2,3) return v[m](v) end) end
+chk("Angle:rotateAroundAxis leaves self", "0 0 0", function() local a=Angle(0,0,0) a:rotateAroundAxis(V(0,0,1), 90) return a end)
+chk("Angle(5) fills", "5 5 5", function() return Angle(5) end)
+chk("Vector(5) fills", "5 5 5", function() return Vector(5) end)
+chk("Vector(5,1)", "5 1 0", function() return Vector(5,1) end)
+chk("2/Angle", "2 1 0.5", function() return 2/Angle(1,2,4) end)
+chk("Angle+Vector ok in SF", "2 4 6", function() return Angle(1,2,3)+Vector(1,2,3) end)
+chk("Vector+Angle ok in SF", "2 4 6", function() return Vector(1,2,3)+Angle(1,2,3) end)
+chk("Vector+{} raw table", "2 3 4", function() return Vector(1,2,3)+{1,1,1} end)
+chk("unpack(Vector)", "1", function() return (unpack(V(1,2,3))) end)
+chk("#Vector", "3", function() return #V(1,2,3) end)
+chk("rawget(V,1)", "1", function() return rawget(V(1,2,3),1) end)
+chk("pairs(Vector) keys", "1,2,3", function() local k={} for i in pairs(V(1,2,3)) do k[#k+1]=tostring(i) end table.sort(k) return table.concat(k, ",") end)
+chk("table.concat(Vector)", "1 2 3", function() return table.concat(V(1,2,3)," ") end)
+chk("Vector == Angle", "false", function() return V(1,2,3)==Angle(1,2,3) end)
+chk("Color:set return", "nil", function() return Color(1,2,3):set(Color(1,1,1)) end)
+chk("Color:round return", "nil", function() return Color(1,2,3):round() end)
+chk("Color.h", "7", function() return Color(7,2,3).h end)
+chk("Color.v set", "9", function() local c=Color(7,2,3) c.v=9 return c.b end)
+chk("Color hex", "255 0 128 255", function() return Color("#ff0080") end)
+chk("Color hex short", "255 0 128 64", function() return Color("ff008040") end)
+chk("Color:toHex()", "ff0080", function() return Color(255,0,128):toHex() end)
+chk("Color:toHex(true)", "ff0080ff", function() return Color(255,0,128):toHex(true) end)
+chk("rgbToHSV alpha", "255", function() return Color(255,0,0,10):rgbToHSV().a end)
+chk("hsvToRGB alpha", "255", function() return Color(0,1,1,10):hsvToRGB().a end)
+chk("hsvToRGB hue 480 wraps", "0 255 0 255", function() return Color(480,1,1):hsvToRGB() end)
+chk("hsvToRGB sat clamps", "255 0 0 255", function() return Color(0,2,1):hsvToRGB() end)
+chk("2/Color(1,2,4,8)", "0.5 1 2 4", function() return 2/Color(1,2,4,8) end)
+for _, m in ipairs{"setIdentity","invertTR"} do chk("VMatrix:"..m.." return", "nil", function() local v=Matrix() return v[m](v) end) end
+for _, m in ipairs{"translate","scale","setTranslation","setScale"} do chk("VMatrix:"..m.." return", "nil", function() local v=Matrix() return v[m](v, V(1,1,1)) end) end
+chk("VMatrix:rotate return", "nil", function() return Matrix():rotate(Angle(0,1,0)) end)
+chk("isRotationMatrix scaled", "false", function() local m=Matrix() m:setScale(V(2,2,2)) return m:isRotationMatrix() end)
+chk("getAxisAngle", "1.5707963267949", function() local m=Matrix(Angle(0,90,0)) local _,a=m:getAxisAngle() return a end)
+chk("setAxisAngle", "true", function() local m=Matrix() m:setAxisAngle(V(0,0,1), math.pi/2) return math.abs(m:getAngles().y-90)<0.01 end)
+chk("getRotatedAroundAxis", "true", function() return math.abs(Matrix():getRotatedAroundAxis(V(0,0,1), math.pi/2):getAngles().y-90)<0.01 end)
+chk("setForward", "true", function() local m=Matrix() m:setForward(V(0,1,0)) return m:getForward().y > 0.99 end)
+chk("scaleTranslation", "2 4 6", function() local m=Matrix(nil,V(1,2,3)) m:scaleTranslation(2) return m:getTranslation() end)
+chk("Quaternion mul i*j=k", "1", function() return (Quaternion(0,1,0,0)*Quaternion(0,0,1,0))[4] end)
+chk("Angle:getQuaternion", "true", function() return math.abs(Angle(0,90,0):getQuaternion()[1]-0.70710678)<0.001 end)
+chk("Quat:getEulerAngle", "true", function() return math.abs(Angle(0,90,0):getQuaternion():getEulerAngle().y-90)<0.01 end)
+chk("Vector*Quat (SF bug: shifted one slot)", "0 0 1", function() local r=V(1,0,0)*Angle(0,90,0):getQuaternion() return math.abs(math.round(r[1],3)).." "..math.abs(math.round(r[2],3)).." "..math.round(r[3],3) end)
+chk("rotate a vector by a quaternion", "true", function() local q=Angle(0,90,0):getQuaternion() return near((q*V(1,0,0)*q:getConjugate()):getVector(), {0,1,0}) end)
+
+chk("Angle(1,2) r = p", "1 2 1", function() return Angle(1,2) end)
+chk("Vector(1,nil,3) y = x", "1 1 3", function() return Vector(1,nil,3) end)
+chk("Vector('1')", "ERR", function() return Vector("1") end)
+chk("Color(1,'2')", "ERR", function() return Color(1,"2") end)
+chk("Color bad hex", "ERR", function() return Color("zz") end)
+chk("Color 3-digit hex", "255 0 136 255", function() return Color("f08") end)
+chk("Vector+nil", "ERR", function() return V(1,2,3)+nil end)
+chk("Vector*nil", "ERR", function() return V(1,2,3)*nil end)
+chk("Vector.x and [1] same slot", "9 9", function() local v=V(1,2,3) v.x=9 return v[1].." "..v.x end)
+chk("Vector swizzle", "3 2 1", function() return V(1,2,3).zyx end)
+chk("Vector swizzle write", "2 1 3", function() local v=V(1,2,3) v.xy=V(2,1,0) return v end)
+chk("Vector extra key", "hi", function() local v=V(1,2,3) v.tag="hi" return v.tag end)
+chk("getAngleEx roll", "0 0 90", function() local a=V(1,0,0):getAngleEx(V(0,-1,0)) return math.round(a.p).." "..math.round(a.y).." "..math.round(a.r) end)
+chk("getBasis", "1 -0 -0", function() return (V(0,0,1):getBasis()) end)
+chk("setRight", "true", function() local m=Matrix() m:setRight(V(1,0,0)) return m:getRight().x > 0.99 end)
+chk("setUp", "true", function() local m=Matrix() m:setUp(V(1,0,0)) return m:getUp().x > 0.99 end)
+chk("isRotationMatrix rotated", "true", function() return Matrix(Angle(10,20,30)):isRotationMatrix() end)
+chk("Matrix(table, v)", "1 2 3", function() return Matrix({{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}}, V(1,2,3)):getTranslation() end)
+chk("Matrix * 5", "ERR", function() return Matrix() * 5 end)
+local Q = Quaternion
+chk("Quaternion()", "0 0 0 0", function() return Q() end)
+chk("Quaternion fields", "1 2 3 4", function() local q=Q(1,2,3,4) return q.r.." "..q.i.." "..q.j.." "..q.k end)
+chk("Quaternion setR chain", "9 2 3 4", function() return Q(1,2,3,4):setR(9) end)
+chk("Quaternion normalize return", "nil", function() return Q(1,2,3,4):normalize() end)
+chk("Quaternion inverse", "true", function() local q=Q(1,2,3,4) return near(q*q:getInverse(), {1,0,0,0}) end)
+chk("Quaternion / self", "true", function() local q=Q(1,2,3,4) return near(q/q, {1,0,0,0}) end)
+chk("Quaternion ^2", "true", function() local q=Angle(10,20,30):getQuaternion() return near(q^2, q*q) end)
+chk("Quaternion exp(log)", "true", function() local q=Q(1,2,3,4) return near(q:getLog():getExp(), q) end)
+for _, a in ipairs{Angle(10,20,30), Angle(-40,170,-60), Angle(5,-90,0)} do
+  chk("Quat round trip "..tostring(a), "true", function() return near(a:getQuaternion():getEulerAngle(), {a[1],a[2],a[3]}) end)
+  chk("Quat fwd "..tostring(a), "true", function() return near(a:getQuaternion():getForward(), a:getForward()) end)
+  chk("Quat right "..tostring(a), "true", function() return near(a:getQuaternion():getRight(), a:getRight()) end)
+  chk("Quat up "..tostring(a), "true", function() return near(a:getQuaternion():getUp(), a:getUp()) end)
+  chk("Quat matrix "..tostring(a), "true", function() return near(a:getQuaternion():getMatrix():getForward(), a:getForward()) end)
+  chk("fwd+up quat "..tostring(a), "true", function() return near(a:getForward():getQuaternion(a:getUp()):getForward(), a:getForward()) end)
+end
+chk("quatFromAxis", "true", function() return near(V(0,0,5):getQuaternionFromAxis(90), Angle(0,90,0):getQuaternion()) end)
+chk("quatFromRotation", "true", function() return near(V(0,0,90):getQuaternionFromRotation(), Angle(0,90,0):getQuaternion()) end)
+chk("getRotationAngle", "90", function() return math.round(Angle(0,90,0):getQuaternion():getRotationAngle(), 3) end)
+chk("getRotationAxis", "true", function() return near(Angle(0,90,0):getQuaternion():getRotationAxis(), {0,0,1}) end)
+chk("slerp half", "true", function() return near(math.slerpQuaternion(Angle(0,0,0):getQuaternion(), Angle(0,90,0):getQuaternion(), 0.5), Angle(0,45,0):getQuaternion()) end)
+chk("nlerp half", "true", function() return near(math.nlerpQuaternion(Angle(0,0,0):getQuaternion(), Angle(0,90,0):getQuaternion(), 0.5), Angle(0,45,0):getQuaternion()) end)
+chk("Entity:getQuaternion", "true", function() return near(chip():getQuaternion(), chip():getAngles():getQuaternion()) end)
+print("checks "..n.." diffs "..bad)

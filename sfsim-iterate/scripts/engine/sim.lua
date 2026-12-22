@@ -372,7 +372,7 @@ local function physStep(dt)
         local av = e.angvel
         if av.x ~= 0 or av.y ~= 0 or av.z ~= 0 then
           local l = sqrt(av.x * av.x + av.y * av.y + av.z * av.z)
-          local m = T.mmul3(T.a2m(e.ang), T.axisMat({ x = av.x, y = av.y, z = av.z }, l * dt))
+          local m = T.mmul3(T.a2m(e.ang), T.axisMat(av, l * dt))
           e.ang = T.m2a(m)
         end
         local x1, y1, z1, x2, y2, z2 = S.obb(e)

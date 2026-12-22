@@ -82,9 +82,15 @@ def main():
     sim = os.path.abspath(a.sim)
     m = json.load(open(a.map))
     rows = [r for r in m["runs"] if not a.only or a.only in r["scenario"] or a.only in r["chip"]]
+    # the map also lists chips that live on other branches: skip those, but say so
+    gone = [r for r in rows if not all(os.path.exists(os.path.join(REPO, r[k])) for k in ("scenario", "chip"))]
+    rows = [r for r in rows if r not in gone]
+    if gone:
+        print(f"skipped, files not on this branch: {len(gone)}", *sorted({r["chip"] for r in gone}), sep="\n  ")
     odir = tempfile.mkdtemp(prefix="regress_")
     out = {"sim": sim, "repeat": a.repeat, "started": time.strftime("%Y-%m-%d %H:%M:%S"),
-           "skipped": m.get("skipped", {}), "rows": []}
+           "skipped": m.get("skipped", {}),
+           "not_on_branch": [[r["scenario"], r["chip"]] for r in gone], "rows": []}
     t0 = time.time()
     for n, row in enumerate(rows, 1):
         runs = [one_run(sim, row, a.timeout, odir) for _ in range(a.repeat)]

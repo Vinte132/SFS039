@@ -114,4 +114,79 @@ dec = function(s, i)
 end
 function J.decode(s) local v = dec(s, 1); return v end
 
+-------------------------------------------------------------------------------- the chip's json library
+-- SF json = GMod util.TableToJSON / JSONToTable. Separate from J.encode/J.decode, which sfsim uses for its own files.
+-- Vector is the text "[x y z]", Angle "{p y r}", and both come back as Vector/Angle; keys that look like numbers become
+-- numbers. NEEDS_IN_GAME: digits printed for fractions, and empty table = [].
+local function num(v)
+  if v == floor(v) and v > -1e15 and v < 1e15 then return fmt("%d", v) end
+  return fmt("%.14g", v)
+end
+local function isList(t)
+  local n = 0
+  for _ in pairs(t) do n = n + 1; if t[n] == nil then return false end end
+  return true
+end
+local COLOR = { "r", "g", "b", "a" }
+local function sfEnc(v, out, pretty, parents, depth)
+  local t = type(v)
+  if t == "string" then out[#out + 1] = estr(v) return
+  elseif t == "number" then out[#out + 1] = (v ~= v or v == huge or v == -huge) and "null" or num(v) return
+  elseif t == "boolean" then out[#out + 1] = tostring(v) return
+  elseif t ~= "table" then out[#out + 1] = "null" return end
+  local mt = getmetatable(v)
+  if mt == "Vector" then out[#out + 1] = '"[' .. num(v[1]) .. " " .. num(v[2]) .. " " .. num(v[3]) .. ']"' return
+  elseif mt == "Angle" then out[#out + 1] = '"{' .. num(v[1]) .. " " .. num(v[2]) .. " " .. num(v[3]) .. '}"' return
+  elseif mt == "Color" then local c = {} for i, k in ipairs(COLOR) do c[k] = v[i] end v = c
+  elseif mt == "Quaternion" then v = { v[1], v[2], v[3], v[4] }
+  elseif type(mt) == "string" then out[#out + 1] = "null" return end
+  if parents[v] then error("Cannot encode a table with cyclic references", 0) end
+  parents[v] = true
+  local list = isList(v)
+  local nl, sep = "", ":"
+  if pretty then nl, sep = "\n" .. ("\t"):rep(depth + 1), ": " end
+  out[#out + 1] = list and "[" or "{"
+  local first = true
+  local function item(k, x)
+    out[#out + 1] = (first and "" or ",") .. nl .. (k and estr(tostring(k)) .. sep or "")
+    first = false
+    sfEnc(x, out, pretty, parents, depth + 1)
+  end
+  if list then for i = 1, #v do item(nil, v[i]) end
+  else
+    for k, x in pairs(v) do
+      if (type(k) == "string" or type(k) == "number") and type(x) ~= "function" then item(k, x) end
+    end
+  end
+  if pretty and not first then out[#out + 1] = "\n" .. ("\t"):rep(depth) end
+  out[#out + 1] = list and "]" or "}"
+  parents[v] = nil
+end
+function J.sfEncode(t, pretty) local out = {} sfEnc(t, out, pretty, {}, 0) return concat(out) end
+
+local N = "(%-?[%d.]+[eE]?[-+]?%d*)"
+local VEC, ANG = "^%[" .. N .. " " .. N .. " " .. N .. "%]$", "^{" .. N .. " " .. N .. " " .. N .. "}$"
+-- nil for text that is not one JSON object or array, like util.JSONToTable
+function J.sfDecode(s, keepKeys, newV, newA)
+  local ok, v, i = pcall(dec, s, 1)
+  if not ok or type(v) ~= "table" or skip(s, i) <= #s then return nil end
+  local function conv(x)
+    if type(x) == "string" then
+      local a, b, c = x:match(VEC)
+      local mk = newV
+      if not a then a, b, c = x:match(ANG); mk = newA end
+      a, b, c = tonumber(a or ""), tonumber(b or ""), tonumber(c or "")
+      if a and b and c then return mk(a, b, c) end
+      return x
+    elseif type(x) ~= "table" then return x end
+    local o = {}
+    for k, y in pairs(x) do
+      if type(k) == "string" and not keepKeys and k:find("^%-?%d+%.?%d*$") then k = tonumber(k) end
+      o[k] = conv(y)
+    end
+    return o
+  end
+  return conv(v)
+end
+
 return J

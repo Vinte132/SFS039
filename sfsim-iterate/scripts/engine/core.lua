@@ -256,6 +256,7 @@ function S.isSFError(e) return type(e) == "table" and getmetatable(e) == SFERR e
 function S.makeSFError(msg, level, uncatchable, userdata)
   level = (level or 1) + 1
   local info = level > 1 and debug.getinfo(level, "Sl")
+  while info and info.short_src:find("cpuprofile.lua", 1, true) do level = level + 1; info = debug.getinfo(level, "Sl") end -- the charge wrapper is not a caller
   local where = ""
   if info then where = info.short_src .. ":" .. (info.currentline or 0) .. ": " end -- SF prepends even "[C]:-1: "
   return setmetatable({ message = where .. (type(msg) == "string" and msg or "(error object is not a string)"),

@@ -1,0 +1,112 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 50
+ },
+ "duration": 12,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    700,
+    200,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    900,
+    -300,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    500,
+    500,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.5,
+   "key": "MOUSE1",
+   "dur": 0.08
+  },
+  {
+   "t": 2,
+   "key": "MOUSE1",
+   "dur": 1.2
+  },
+  {
+   "t": 4,
+   "key": "MOUSE2",
+   "dur": 3
+  },
+  {
+   "t": 7.5,
+   "key": "K",
+   "dur": 1.4
+  }
+ ]
+}

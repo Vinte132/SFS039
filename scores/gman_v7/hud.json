@@ -1,0 +1,68 @@
+{
+ "duration": 18,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 3,
+   "key": "W",
+   "dur": 1
+  }
+ ],
+ "track": {
+  "help": "return CL.HS and CL.HS.helpA or -1",
+  "bad": "return (function() local A=CG.GMAN_AN if not A then return 0 end local bad=0 for _,a in pairs(A.applied) do for i=1,3 do local v=a[i] if v~=v or math.abs(v)>1e4 then bad=bad+1 end end end if A.rv then for _,v in ipairs({A.rv.x,A.rv.y,A.rv.z,A.ra.p,A.ra.y,A.ra.r}) do if v~=v or math.abs(v)>1e6 then bad=bad+1 end end end return bad end)()"
+ },
+ "track_every": 0.016666666666666666,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return maxv(track.bad)==0",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3 and tt<=8 then local v=track.help[i] if not r or v>r then r=v end end end return r or 0 end)()>0.95",
+   "return last(track.help)==0",
+   "return drawn('MACH')",
+   "return not drawn('haymaker')"
+  ],
+  "no_layout": true
+ },
+ "resolution": [
+  1920,
+  1080
+ ]
+}

@@ -1,0 +1,68 @@
+{
+ "duration": 5,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 2,
+   "key": "MOUSE1",
+   "dur": 1.2
+  }
+ ],
+ "track": {
+  "wind": "return (function() local A=CG.GMAN_AN if not A then return 0 end return A.windup or 0 end)()",
+  "tw": "return (function() local A=CG.GMAN_AN if not A then return 0 end local x=A.applied[3] return x and x[3] or 0 end)()",
+  "tw1": "return (function() local A=CG.GMAN_AN if not A then return 0 end local x=A.applied[2] return x and x[3] or 0 end)()",
+  "bad": "return (function() local A=CG.GMAN_AN if not A then return 0 end local bad=0 for _,a in pairs(A.applied) do for i=1,3 do local v=a[i] if v~=v or math.abs(v)>1e4 then bad=bad+1 end end end if A.rv then for _,v in ipairs({A.rv.x,A.rv.y,A.rv.z,A.ra.p,A.ra.y,A.ra.r}) do if v~=v or math.abs(v)>1e6 then bad=bad+1 end end end return bad end)()"
+ },
+ "track_every": 0.016666666666666666,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return maxv(track.bad)==0",
+   "return maxv(track.wind)>0.8 and maxv(track.wind)<=1.001",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=2.8 and tt<=3.18 then local v=track.tw[i] if not r or v>r then r=v end end end return r or 0 end)()>10",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.2 and tt<=3.5 then local v=track.tw[i] if not r or v<r then r=v end end end return r or 0 end)()<-12",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.2 and tt<=3.5 then local v=track.tw1[i] if not r or v<r then r=v end end end return r or 0 end)()<-5",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.5 and tt<=4.4 then local v=track.tw[i] if not r or v>r then r=v end end end return r or 0 end)()>0.5",
+   "return (function() local r=0 for i=2,#track.t do r=max(r,abs(track.tw[i]-track.tw[i-1])) end return r end)()<30",
+   "return abs(last(track.tw))<0.3 and last(track.wind)<0.01"
+  ]
+ }
+}

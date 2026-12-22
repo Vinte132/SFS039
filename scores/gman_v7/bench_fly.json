@@ -1,0 +1,66 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "max_cpu_pct": 50
+ },
+ "duration": 10,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.2,
+   "key": "F",
+   "dur": 0.1
+  },
+  {
+   "t": 1.6,
+   "key": "SPACE",
+   "dur": 1.2
+  },
+  {
+   "t": 3.2,
+   "key": "W",
+   "dur": 4.5
+  },
+  {
+   "t": 3.6,
+   "key": "LSHIFT",
+   "dur": 3.6
+  }
+ ]
+}

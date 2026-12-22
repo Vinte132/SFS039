@@ -1,0 +1,85 @@
+{
+ "duration": 14,
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.2,
+   "key": "F",
+   "dur": 0.1
+  },
+  {
+   "t": 5.5,
+   "key": "W",
+   "dur": 4.5
+  },
+  {
+   "t": 5.9,
+   "key": "LSHIFT",
+   "dur": 4
+  }
+ ],
+ "track": {
+  "cruise": "return (function() local A=CG.GMAN_AN if not A then return 0 end return A.W and A.W.cruise or 0 end)()",
+  "bob": "return (function() local A=CG.GMAN_AN if not A then return 0 end return A.bob or 0 end)()",
+  "roll": "return (function() local A=CG.GMAN_AN if not A then return 0 end return A.rollA or 0 end)()",
+  "tilt": "return (function() local A=CG.GMAN_AN if not A then return 0 end return math.sqrt((A.tiltX or 0)^2+(A.tiltY or 0)^2) end)()",
+  "th": "return (function() local A=CG.GMAN_AN if not A then return 0 end local x=A.applied[14] return x and x[2] or 0 end)()",
+  "boom": "return CG.GMAN and CG.GMAN.boomN or 0",
+  "mode": "return CG.GMAN and CG.GMAN.mode or 0",
+  "spz": "return CG.GMAN and CG.GMAN.vz or 0",
+  "bad": "return (function() local A=CG.GMAN_AN if not A then return 0 end local bad=0 for _,a in pairs(A.applied) do for i=1,3 do local v=a[i] if v~=v or math.abs(v)>1e4 then bad=bad+1 end end end if A.rv then for _,v in ipairs({A.rv.x,A.rv.y,A.rv.z,A.ra.p,A.ra.y,A.ra.r}) do if v~=v or math.abs(v)>1e6 then bad=bad+1 end end end return bad end)()"
+ },
+ "track_every": 0.016666666666666666,
+ "expect": {
+  "max_errors": 0,
+  "max_warnings": 0,
+  "max_cpu_pct": 50,
+  "asserts": [
+   "return maxv(track.bad)==0",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=1.4 and tt<=1.85 then local v=track.cruise[i] if not r or v>r then r=v end end end return r or 0 end)()>0.5",
+   "return last(track.boom)>=1",
+   "return last(track.mode)==2",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.5 and tt<=5.4 then local v=track.bob[i] if not r or v>r then r=v end end end return r or 0 end)()-(function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.5 and tt<=5.4 then local v=track.bob[i] if not r or v<r then r=v end end end return r or 0 end)()>2",
+   "return (function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.5 and tt<=5.4 then local v=track.th[i] if not r or v>r then r=v end end end return r or 0 end)()-(function() local r for i=1,#track.t do local tt=track.t[i] if tt>=3.5 and tt<=5.4 then local v=track.th[i] if not r or v<r then r=v end end end return r or 0 end)()>3",
+   "return maxv(track.roll)>300 and last(track.roll)==0",
+   "return maxv(track.tilt)>0.1",
+   "return last(track.tilt)<0.03",
+   "return (function() local r=0 for i=2,#track.t do r=max(r,abs(track.bob[i]-track.bob[i-1])) end return r end)()<0.6"
+  ]
+ }
+}

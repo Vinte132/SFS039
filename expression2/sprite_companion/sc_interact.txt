@@ -1,0 +1,77 @@
+@name Sprite Companion E2 (interact)
+@persist [SpritePos StayPos]:vector Carried:entity Mode:string
+@persist Cfg:table Greeted:table NextGreet
+@trigger none
+
+#[
+    INTERACT ─ greetings, prop pickup/carry, chat commands.
+]]
+
+function void scInteractTick() {
+    # ── carry steering ──
+    if(Carried:isValid()) {
+        local Hold = SpritePos - vec(0, 0, Cfg["carryHeight", number] * 0.5)
+        local Want = (Hold - Carried:pos()) * 10
+        local Cur = Carried:vel()
+        Carried:applyForce((Want - Cur) * Carried:mass() * 0.4)
+    }
+
+    # ── greet nearby players (throttled) ──
+    if(curtime() >= NextGreet) {
+        NextGreet = curtime() + 0.5
+        foreach(_, P:entity = players()) {
+            if(P:isAlive() & P:pos():distance(SpritePos) < Cfg["greetRange", number]) {
+                local Key = P:steamID()
+                if(Greeted[Key, number] < curtime()) {
+                    Greeted[Key, number] = curtime() + 60
+                    print("[" + Cfg["name", string] + "] Hey " + P:name() + "!")
+                }
+            }
+        }
+    }
+}
+
+function void scPickup() {
+    if(Carried:isValid()) { return }
+    findByClass("prop_physics")
+    findSortByDistance(SpritePos)
+    local P = find()
+    if(P:isValid()
+       & P:pos():distance(SpritePos) < Cfg["pickupRange", number]
+       & P:mass() <= Cfg["pickupMass", number]) {
+        Carried = P
+        print("[" + Cfg["name", string] + "] Got it!")
+    } else {
+        print("[" + Cfg["name", string] + "] No props I can lift nearby.")
+    }
+}
+
+function void scDrop() {
+    if(Carried:isValid()) {
+        print("[" + Cfg["name", string] + "] Dropped.")
+    }
+    Carried = noentity()
+}
+
+function void scHandleChat(Said:string) {
+    local Prefix = Cfg["prefix", string]
+    if(Said:lower():sub(1, Prefix:length()) != Prefix:lower()) { return }
+    hideChat(1)
+
+    local Args = Said:sub(Prefix:length() + 2):explode(" ")
+    local Cmd = Args[1, string]:lower()
+
+    if(Cmd == "come")        { Mode = "follow" print("[Sprite] Coming!") }
+    elseif(Cmd == "stay")    { Mode = "stay"  StayPos = SpritePos print("[Sprite] Staying.") }
+    elseif(Cmd == "guard")   { Mode = "guard" StayPos = SpritePos print("[Sprite] Guarding.") }
+    elseif(Cmd == "passive") { Mode = "passive" print("[Sprite] Standing down.") }
+    elseif(Cmd == "pickup")  { scPickup() }
+    elseif(Cmd == "drop")    { scDrop() }
+    elseif(Cmd == "set")     { scConfigSet(Args[2, string], Args[3, string]) }
+    elseif(Cmd == "help") {
+        print("[Sprite] come|stay|guard|passive|pickup|drop|set <key> <value>")
+    }
+    else {
+        print("[Sprite] Unknown command. Try: " + Prefix + " help")
+    }
+}

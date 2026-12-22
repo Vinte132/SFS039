@@ -2424,7 +2424,8 @@ local function comboControl(t)
     for i = #COMBO.targets, 1, -1 do if not comboValid(COMBO.targets[i]) then table.remove(COMBO.targets, i) end end
     if down then
         if not COMBO.lockT then COMBO.lockT, COMBO.targets = t - 1, {} end
-        if #COMBO.targets < 4 and t - COMBO.lockT >= CFG.lockEvery then
+        if #COMBO.targets < 4 and t - COMBO.lockT >= CFG.lockEvery and t >= (COMBO.scanT or 0) then
+            COMBO.scanT = t + 0.1                    -- nobody in range: search 10x a second, not every frame
             local e = pickTarget()
             if e then
                 COMBO.targets[#COMBO.targets + 1] = e
@@ -3259,6 +3260,7 @@ hook.add("think", "gm_think", function()
         LOOP.was = DRIVE
         AN.stillT = nil
         HS.boardT = t
+        if not COMBO.active then COMBO.lockT, COMBO.targets = nil, {} end      -- leaving with K held must not launch the combo
         pcall(OWNER.setNoDraw, OWNER, DRIVE)
         if DRIVE then
             CAM.init = false

@@ -1,0 +1,114 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "maxv(track.drv)==1",
+   "last(track.drv)==0",
+   "maxv(track.n)>=1",
+   "maxv(track.act)==0",
+   "last(track.n)==0"
+  ]
+ },
+ "duration": 6,
+ "entities": [
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    300,
+    0,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    700,
+    200,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    900,
+    -300,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  },
+  {
+   "class": "npc_zombie",
+   "model": "models/zombie/classic.mdl",
+   "pos": [
+    500,
+    500,
+    0
+   ],
+   "health": 100000,
+   "owner": 1
+  }
+ ],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1.5,
+   "key": "K",
+   "dur": 1.5
+  },
+  {
+   "t": 2.5,
+   "lua": "owner():exitVehicle()",
+   "realm": "server"
+  }
+ ],
+ "track": {
+  "act": "return CG.GMAN_COMBO and CG.GMAN_COMBO.active and 1 or 0",
+  "n": "return CG.GMAN_COMBO and #CG.GMAN_COMBO.targets or 0",
+  "drv": "return CG.GMAN and CG.GMAN.drive and 1 or 0"
+ },
+ "track_every": 0.05
+}

@@ -1,0 +1,63 @@
+{
+ "players": 2,
+ "player_specs": [
+  {
+   "name": "Owner",
+   "pos": [
+    -100,
+    0,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ],
+   "admin": true
+  },
+  {
+   "name": "Viewer",
+   "pos": [
+    -400,
+    300,
+    0
+   ],
+   "ang": [
+    0,
+    0,
+    0
+   ]
+  }
+ ],
+ "cpu_profile": "public",
+ "prop_protection_owneraccess": true,
+ "capture": false,
+ "expect": {
+  "max_errors": 0,
+  "asserts": [
+   "CG.SCANS>=5",
+   "CG.SCANS<=40"
+  ]
+ },
+ "duration": 5,
+ "entities": [],
+ "events": [
+  {
+   "t": 0.5,
+   "chat": "!gman"
+  },
+  {
+   "t": 1,
+   "lua": "SCANS=0 local o=find.inSphere find.inSphere=function(...) SCANS=SCANS+1 return o(...) end",
+   "realm": "client"
+  },
+  {
+   "t": 1.5,
+   "key": "K",
+   "dur": 3
+  }
+ ],
+ "probes": {
+  "scans": "CG.SCANS"
+ }
+}

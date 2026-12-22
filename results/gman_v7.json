@@ -1,0 +1,32 @@
+{
+ "chip": "chips/gman/gman_v7.txt",
+ "bundle": "bundles/gman_v7.txt",
+ "scenarios": {
+  "scores/gman_v7/*.json (10)": "PASS",
+  "scores/gman/*.json (10)": "PASS",
+  "chips/gman/*.json (10)": "PASS (drive.json keeps its known stale-track WARN)"
+ },
+ "fuzz": "final code, 60 s each: anim_fly seed 11 (440 runs), bench_fight seed 12 (193 runs): 0 fails",
+ "bench_vs_v6": {
+  "command": "bench.py chips/gman/gman.txt chips/gman/gman_v7.txt 14",
+  "noise_floor_pct": 6,
+  "median_pct": {
+   "fight": {"owner": -24.6, "viewer": -13.2},
+   "fly": {"owner": -22.0, "viewer": -19.3},
+   "run": {"owner": -21.7, "viewer": -4.7},
+   "idle": {"owner": -7.7, "viewer": -6.3}
+  }
+ },
+ "peak_cpu_pct": 9.8,
+ "holograms_client_peak": {"v6": 45, "v7": 47},
+ "notes": [
+  "Server and net code are identical to v6.",
+  "Owner margins in fly and run (about 2 points past the -20 % target) are smaller than the bench noise floor; three earlier 14-pair fly runs, before the last optimisation, read -19.4 to -19.7 %.",
+  "sfsim prices text by string length, so part of the owner saving (fewer and shorter HUD texts, key help cached in a render target) may be smaller in game.",
+  "In sfsim the rider's eye stays at spawn, so v6 draws almost no vapor / trail sprites for the rider in the fly bench; v7 always draws them.",
+  "A8: added to RA.r as the spec says, the turn would be a flat spin (that axis is the chest). The chest is turned about the flight axis instead: a real corkscrew.",
+  "A6: the lean fades in as the body stands up; flat along the flight path it has no visible effect.",
+  "Kept from v6: the super-speed forward lean has no effect on the body angle and lifts him 3 u; remote viewers see a wall hit in flight as a ground blast; the 0.25 s crouch before F take-off shows only to the owner; leaving the seat while holding K with locked targets starts the combo.",
+  "UNSIMULATED: particles, lights, sounds, model poses; the tiefidget sequence name is not proven."
+ ]
+}

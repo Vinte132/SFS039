@@ -4,6 +4,10 @@ User's words: "Upgrade gman ronan for peak performance and style looks and anima
 Start: `cp chips/gman/gman.txt chips/gman/gman_v7.txt`. **Never edit v6** (`chips/gman/gman.txt`, `bundles/gman.txt`).
 Bump `--@name` / header to v7 and document the changes there. Bundle = plain copy to `bundles/gman_v7.txt`.
 
+## Running the simulator (user's decision, 2026-12-22)
+Do not use the "writer's sim" story: no `story` commands, no story file, do not read or follow `references/writers-sim.md`.
+Run every sfsim command with `--no-story`. Report results as a plain summary: what was done, test output, what is left.
+
 ## Realm
 shared, as v6. Everything here is **client-side only and derived from the existing state + event counters**.
 Server code and the net format do not change. Every viewer must see every animation (not only the owner).

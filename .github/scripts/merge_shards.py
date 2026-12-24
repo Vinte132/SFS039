@@ -3,6 +3,9 @@ import json
 import pathlib
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "sfsim-iterate" / "scripts"))
+from sfsim import distinct_top  # noqa: E402
+
 root = pathlib.Path(sys.argv[1])
 results, metas = [], []
 for d in sorted(root.glob("shard-*")):
@@ -16,6 +19,7 @@ for d in sorted(root.glob("shard-*")):
 ok = [r for r in results if r.get("errors", 0) == 0 and r.get("score") is not None and r.get("expect") is not False]
 over = sum(r.get("expect") is False for r in results)
 ok.sort(key=lambda r: r["score"], reverse=True)
+top = distinct_top(ok, 5)  # the best 5 that are not near-copies of each other
 
 runs = sum(m["runs"] for m in metas)
 cores = sum(m["cores"] for m in metas)
@@ -28,11 +32,11 @@ print(f"- Sim runs: **{runs:,}** (kept as valid: {len(ok):,}; rejected by expect
 print(f"- Slowest machine: {wall:.1f} s · combined speed: **{rate:,.0f} runs/s**\n")
 if ok:
     print("| # | score | cfg | probes |\n|---|---|---|---|")
-    for i, r in enumerate(ok[:5], 1):
+    for i, r in enumerate(top, 1):
         print(f"| {i} | {r['score']:.4g} | `{json.dumps(r['cfg'])}` | `{json.dumps(r.get('probes', {}))}` |")
     print(f"\nBest CFG: `{json.dumps(ok[0]['cfg'])}`")
 else:
     print("No valid result: every config had errors or broke an expect limit.")
 
 pathlib.Path("best.json").write_text(json.dumps(
-    {"best": ok[:5], "machines": len(metas), "runs": runs, "runs_per_sec": rate}, indent=1))
+    {"best": top, "machines": len(metas), "runs": runs, "runs_per_sec": rate}, indent=1))

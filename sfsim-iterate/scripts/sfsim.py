@@ -443,6 +443,36 @@ def rank_key(r, minimize):
     return (1 if feasible else 0, 1 if exp_ok else 0, -s if minimize else s)
 
 
+def distinct_top(ranked, k, near=0.05):
+    """The best k results that are not near-copies of a better one.
+    Near-copy: every number within `near` of that value's searched range, and everything else equal."""
+    vals = {}
+    for r in ranked:
+        for a, b in (r.get("cfg") or {}).items():
+            if isinstance(b, (int, float)) and not isinstance(b, bool):
+                lo, hi = vals.get(a, (b, b))
+                vals[a] = (min(lo, b), max(hi, b))
+
+    def close(x, y):
+        for a in x.keys() | y.keys():
+            p, q = x.get(a), y.get(a)
+            if p == q:
+                continue
+            if a not in vals or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (p, q)):
+                return False
+            if abs(p - q) > near * (vals[a][1] - vals[a][0]) + 1e-9:
+                return False
+        return True
+
+    top = []
+    for r in ranked:
+        if len(top) >= k:
+            break
+        if near <= 0 or not any(close(r.get("cfg") or {}, t.get("cfg") or {}) for t in top):
+            top.append(r)
+    return top
+
+
 def cmd_opt(args, grid_only=False):
     import story
     spath = story.gate(args, args.chip)
@@ -459,6 +489,8 @@ def cmd_opt(args, grid_only=False):
         job["players"] = min(job.get("players", 2), 1) if not args.players else job["players"]
     job["capture"] = False
     jobs = args.jobs or os.cpu_count() or 2
+    if args.seed is None:
+        args.seed = random.SystemRandom().randrange(1, 10 ** 9)
     rng = random.Random(args.seed)
     grid_ok = all(p["kind"] in ("grid", "cat") for p in params)
     combos = 1
@@ -531,7 +563,9 @@ def cmd_opt(args, grid_only=False):
     od = out_dir(args, ("sweep_" if grid_only else "opt_") + entry)
     json.dump(ranked, open(os.path.join(od, "results.json"), "w"), default=str)
     nerr = sum(1 for r in results if r.get("errors"))
-    print(f"sfsim {('sweep' if grid_only else 'opt')} | {len(results)} runs in {dt:.2f}s ({len(results) / max(dt, 1e-9):.0f} runs/s, {jobs} workers) | method: {method}")
+    print(f"sfsim {('sweep' if grid_only else 'opt')} | {len(results)} runs in {dt:.2f}s ({len(results) / max(dt, 1e-9):.0f} runs/s, {jobs} workers) | method: {method} | --seed {args.seed}")
+    scores = {fmt_val(r.get("score")) for r in results}
+    print(f"different scores: {len(scores)} in {len(results)} runs" + (" (the score cannot tell most of these apart)" if len(results) >= 20 and len(scores) * 10 <= len(results) else ""))
     print(f"feasible (0 errors): {len(results) - nerr}/{len(results)}" + (f" | expect pass: {sum(1 for r in results if r.get('expect'))}" if job.get("expect") else ""))
     errs = {}
     for r in results:
@@ -539,8 +573,8 @@ def cmd_opt(args, grid_only=False):
             errs[r["err"]] = errs.get(r["err"], 0) + 1
     for e, n in sorted(errs.items(), key=lambda kv: -kv[1])[:3]:
         print(f"  error x{n}: {e}")
-    top = ranked[: args.top]
-    print("TOP:")
+    top = distinct_top(ranked, args.top, args.near)
+    print("TOP:" if args.near <= 0 else f"TOP (near-copies within {args.near:.0%} of the range left out):")
     for k, r in enumerate(top, 1):
         cfgs = " ".join(f"{a}={fmt_val(b)}" for a, b in (r.get("cfg") or {}).items())
         extra = ""
@@ -686,9 +720,20 @@ def cmd_selftest(args):
         good = not crashed and (nerr == 0 and exp_ok if want == 0 else nerr >= 1)
         print(f"{'ok ' if good else 'BAD'} {name}: errors={nerr} expect={rep.get('expect', {}) and rep['expect'].get('pass')} {rep.get('sim_failure') or ''}")
         ok = ok and good
+    ok = selftest_top() and ok
     ok = selftest_fuzz(lua, ex) and ok
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
+
+
+def selftest_top():
+    """TOP must skip near-copies, keep real alternatives and never drop the best one."""
+    rs = [{"cfg": {"x": x, "font": f}, "score": s} for x, f, s in
+          ((50, "a", 9), (51, "a", 8), (50, "b", 7), (90, "a", 6), (0, "a", 5), (100, "a", 4))]
+    got = [r["score"] for r in distinct_top(rs, 3)]
+    ok = got == [9, 7, 6] and distinct_top(rs, 3, 0) == rs[:3] and distinct_top([], 3) == []
+    print(f"{'ok ' if ok else 'BAD'} distinct top: {got}")
+    return ok
 
 
 def selftest_fuzz(lua, ex):
@@ -1006,7 +1051,8 @@ def main():
         p.add_argument("--top", type=int, default=6)
         p.add_argument("--minimize", action="store_true")
         p.add_argument("--fast", action="store_true", help="opt: 20 fps, 1 player while searching (renders use full settings)")
-        p.add_argument("--seed", type=int, default=1)
+        p.add_argument("--seed", type=int, help="repeat a search: use the seed and -j that it printed (default: a new seed each time)")
+        p.add_argument("--near", type=float, default=0.05, help="leave near-copies out of TOP: how close, as a share of each value's range (0 = show all)")
         p.add_argument("--surface", help="hud|screen|world: which surface to tile on the sheet")
         p.add_argument("--max-render", type=int, default=48)
         p.set_defaults(fn=(lambda a: cmd_opt(a, grid_only=True)) if name == "sweep" else cmd_opt)

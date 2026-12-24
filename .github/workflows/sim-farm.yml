@@ -25,6 +25,9 @@ on:
       shards:
         description: "Machines to use (max 20 on the Free plan)"
         default: "20"
+      seed:
+        description: "Repeat an earlier search: the seed from its summary (blank = new)"
+        default: ""
 
 permissions:
   contents: read
@@ -59,6 +62,7 @@ jobs:
       BUDGET: ${{ inputs.budget }}
       SHARD: ${{ matrix.shard }}
       N: ${{ needs.plan.outputs.n }}
+      SEED: ${{ inputs.seed || github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -70,6 +74,7 @@ jobs:
       - name: Search this machine's share
         run: |
           mkdir -p "out/shard_$SHARD"
+          case "$SEED" in ''|*[!0-9]*) echo "seed must be a whole number"; exit 1;; esac
           args=$(python3 .github/scripts/shard_params.py "$PARAMS" "$SHARD" "$N")
           if [ "$args" = "SKIP" ]; then
             echo "nothing left for machine $SHARD"; echo "[]" > "out/shard_$SHARD/results.json"
@@ -78,8 +83,9 @@ jobs:
           fi
           echo "machine $SHARD of $N, $(nproc) cores: $args"
           start=$(date +%s.%N)
+          # each machine gets its own seed, so no two make the same random picks
           eval python3 sfsim-iterate/scripts/sfsim.py opt '"$CHIP"' -s '"$SCEN"' $args \
-            --budget "$BUDGET" -j "$(nproc)" --top 5 --no-story --no-frames -o "out/shard_$SHARD"
+            --seed "$((SEED * 100 + SHARD))" --budget "$BUDGET" -j "$(nproc)" --top 5 --no-story --no-frames -o "out/shard_$SHARD"
           end=$(date +%s.%N)
           python3 -c "import json;r=json.load(open('out/shard_$SHARD/results.json'));json.dump({'shard':$SHARD,'runs':len(r),'secs':$end-$start,'cores':$(nproc)},open('out/shard_$SHARD/meta.json','w'))"
       - uses: actions/upload-artifact@v4
@@ -98,7 +104,10 @@ jobs:
         with:
           path: shards
       - name: Pick the best result
-        run: python3 .github/scripts/merge_shards.py shards | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          SEED: ${{ inputs.seed || github.run_id }}
+        run: |
+          { python3 .github/scripts/merge_shards.py shards; echo; echo "Seed: $SEED"; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: best

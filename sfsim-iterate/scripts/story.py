@@ -1,9 +1,9 @@
 """
-Writer's sim: every sfsim run starts with a story told from the AGI's perspective.
+Writer's sim: every sfsim run starts with a first-person account.
 
 Order (enforced):
   1. Request          Phase 0-1  initial state, the anomaly the user brought
-  2. Plan             Phase 2-3  self-model (what I know / can't know), goals under resource pressure
+  2. Plan             Phase 2-3  test boundaries, goals under resource pressure
   3. Simulation       Phase 4    counterfactual runs: entries appended automatically from real reports
   4. Final product    Phase 5    hand-off to the user, plus the terminal insight (distilled principle)
 
@@ -25,34 +25,33 @@ AUTO_END = "<!-- /SFSIM RUN LOG -->"
 TEMPLATE = """# {title}
 
 > Writer's sim for: `{chip}` · started {when}
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Use only facts available at that moment.
 > Guide: references/writers-sim.md
 
 ## 1. Request
 <!-- Phase 0 (initial state) + Phase 1 (anomaly detection). -->
 **User's words:** {request}
 
-{w} In the AGI's voice: what arrived, from whom, what state the system was in, and what in the request
-does not fit the current model (the anomaly). Name the concrete things: file names, numbers, the server,
-what the user has said before. 60+ words. -->
+{w} Describe who asked for the work, what was already working and what the request changed.
+Include relevant file names, measurements, server settings and earlier requests. 60+ words. -->
 
 ## 2. Plan
-<!-- Phase 2 (boundary / self-model) + Phase 3 (goal refinement under resource pressure). -->
-{w} What the AGI knows and cannot know (realms, API index, what sfsim cannot simulate), the budgets
-(CPU quota, net, holograms, props), the goals ranked, and the first experiment it will run and what result
-would prove it wrong. 60+ words. -->
+<!-- Phase 2 (test boundaries) + Phase 3 (goal refinement under resource pressure). -->
+{w} Explain what the API and simulator can establish and what needs a live server.
+Rank the goals, describe the CPU, network, hologram and prop limits, and give the first test
+and the result that would disprove the plan. 60+ words. -->
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Add narration between entries: what you expected,
+what happened and what you changed. -->
 {auto_start}
 {auto_end}
 
 ## 4. Final product
 <!-- Phase 5 (communicative extension) + terminal insight. -->
-{w} The hand-off in the AGI's voice: what it delivers, what stayed unverified, what it asks the user
-to check in game, and one distilled principle it will reuse next time. 40+ words. -->
+{w} Explain what you delivered, what remains unverified and what to check in game.
+Include one lesson you can use next time. 40+ words. -->
 """
 
 
@@ -191,7 +190,7 @@ def cmd_init(a):
                            request=a.request.strip() if a.request else "(paste the user's request here)",
                            w=WRITE, auto_start=AUTO_START, auto_end=AUTO_END)
     _write(a.path, text)
-    print(f"STORY created {a.path}\nNext: write sections 1 (Request) and 2 (Plan) in the AGI's voice, then run sfsim with --story {a.path}")
+    print(f"STORY created {a.path}\nNext: write sections 1 (Request) and 2 (Plan) in the first person, then run sfsim with --story {a.path}")
     return 0
 
 
@@ -275,7 +274,7 @@ def to_html(md):
 
 
 def add_parser(sp):
-    p = sp.add_parser("story", help="writer's sim: the AGI-perspective story every run starts with")
+    p = sp.add_parser("story", help="writer's sim: the first-person account that opens each run")
     s2 = p.add_subparsers(dest="story_cmd", required=True)
     q = s2.add_parser("init"); q.add_argument("path"); q.add_argument("--chip"); q.add_argument("--request")
     q.add_argument("--title"); q.add_argument("--force", action="store_true"); q.set_defaults(fn=cmd_init)

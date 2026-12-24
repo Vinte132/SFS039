@@ -1,7 +1,7 @@
 # The Ult Menu01 Run
 
 > Writer's sim for: `Ult_menu01.txt` · started 2026-11-13 17:48
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ sfsim stubs `file.*`, `isNPC` and the gamemode name, so I tested persistence wit
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed the profile Save buttons clipped to "S...", so I widened them. Then the Load buttons clipped, so they now show only the slot number. My first profile test failed on a toast assert because the capture came 5 s after the toast, when it had faded. A track of `S.radar` showed the real sequence: off, on, off, then on after Load. My first autosave test was a wrong experiment. The original passed it too, because sfsim fires `Removed` at the end of the run, and the original saves there. Sampling the file during the run separated them. Ult_menu01 wrote the change 3.5 s after the click with the menu still open. The original wrote nothing.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 17:48:03

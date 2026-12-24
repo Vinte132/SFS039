@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:31
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ The StarfallEx source settled three facts. `material.load` accepts any engine .v
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was a failed prediction. The owner client died at 3.55 s in `postdrawopaquerenderables` with "attempt to yield across C-call boundary". I had called `genMesh` from the draw hook, and `genMesh` yields to the job scheduler every 600 vertices. In game the chip would have died the same way, the first frame the lower floor was on. I moved the build into a background job with its own key. Run 2 passed: the chat line `!floor2 materials/models/props_combine/stasisshield_sheet.vmt` was stripped to the bare path and reached the server. A probe run outside the story showed the mesh at 1,152 triangles, the stasis-shield material loaded, and 761 more mesh draws than the same run with the floor off, so the draw path really ran. Run 3 added those checks to the scenario. Run 5 opened the Build tab with the floor on. It passed, with three LAYOUT lines for rows scrolled under the tab bar; the picture shows the scissor rect hides them, so they are never visible. Runs 6 to 19 repeated the old scenarios: all pass.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:31:57

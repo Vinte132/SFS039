@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-13 17:19
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ sfsim runs the 3D render hooks but does not rasterize them, and it lists mesh cr
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was the default scene. I expected the arcade to build as in v7, and it did: 6 mesh items, 7,124 triangles, halos present. Runs 2 to 5 were a failed prediction. I expected the `cfg` overrides to reach the chip. sfsim rewrites the table named `CFG`, but this chip copies `CFG` from `DEFAULTS` at load, so every override was ignored and every run built the full arcade. I set `cfg_table` to `DEFAULTS`. In runs 6 to 9, no arcade gave 0 items and no pier props, the colonnade gave 3,332 triangles and no halos, and tree off gave 0 items. Run 10 clicked the Build tab. Run 11 clicked the arcade toggle, and the server and the second client received it. The Scene tab was 508 px tall, so it did not scroll, and my scroll assert failed. Run 12 showed one more row, and the tab scrolled 18 px.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 17:20:09

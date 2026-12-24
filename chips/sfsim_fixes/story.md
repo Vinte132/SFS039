@@ -1,7 +1,7 @@
 # Two Lies the Simulator Told
 
 > Writer's sim for: `holo_cost.txt` · started 2026-11-13 10:51
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -20,8 +20,8 @@ What would prove me wrong: if, after the charge, sfsim still predicts the idle r
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 10:52:58
 `sfsim.py run holo_cost.txt -d 5 -p 1 --no-frames --story story.md -v`
@@ -98,5 +98,5 @@ happened, what it changed. -->
 
 ## 4. Final product
 <!-- Phase 5 (communicative extension) + terminal insight. -->
-<!-- WRITE: The hand-off in the AGI's voice: what it delivers, what stayed unverified, what it asks the user
-to check in game, and one distilled principle it will reuse next time. 40+ words. -->
+<!-- WRITE: In the first person, explain what you delivered, what remains unverified, what the user should
+check in game, and one lesson you will apply next time. 40+ words. -->

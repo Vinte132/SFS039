@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Cathedral Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 08:01</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> band looks good, any way to sharpen the stars and image looks blurry a bit [screenshot]</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>Loading the photo at full resolution in four quadrants would work through <code>layout</code> offsets, but each quadrant costs a render target, and Starfall&#x27;s default bank is 20 per player across all chips; this chip already holds 17. I rejected that. The other road is geometry: stars drawn as tiny quads are sharp at any resolution, since the GPU rasterizes their edges at screen pixels. Goals: 1) a static mesh of about 2,500 star quads on the dome, each facing the eye and textured with one round dot from the existing brush atlas (no new render target), fixed seed so every player sees the same stars, denser near the band, magnitudes m = r^4, a few warm and blue tints, the same horizon fade; 2) the photo kept for the glow, dimmed to 0.75; 3) sliders for count, size and photo brightness; 4) both layers mirrored in the floor. Test: with the URL callbacks forced, the sharp mesh must hold 5,000 triangles and both layers must draw with no errors; with sharp stars at 0, the mesh must be gone.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Run 1, Night with the URL callbacks forced, built the photo dome at 736 triangles and the sharp layer at 4,704 triangles: 2,352 of the 2,500 stars, the rest dropped by the horizon fade. One assert failed, and it was mine: I probed <code>CL.BRUSH</code>, but <code>BRUSH</code> is a chip global, so the probe needed <code>CG.BRUSH</code>. Run 2, sharp stars at 0, passed with no sharp mesh and the photo alone. After the probe fix, runs 3 and 4 passed; the owner client peaked at 8.6% with and 8.7% without the sharp layer, so the static mesh costs no measurable Lua time. Runs 5 to 22 were the full regression set: all pass. sfsim cannot show the result, so I rendered a 40 by 25 degree patch at the user&#x27;s screen scale (stars_sharp_preview.png): the photo magnified four times on the left, the photo at 0.75 with crisp dots on the right.</p>
 <h3>Run 1 · run · 08:01:06</h3>
 <p><code>sfsim.py run prof_stars.txt -s scen_night.json --no-frames</code></p>

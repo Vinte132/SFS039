@@ -1,7 +1,7 @@
 # The Amber Prairie Run
 
 > Writer's sim for: `amber_prairie.txt` · started 2026-11-14 08:22
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ Budgets decided the design. Starfall allows 40 materials and 20 render targets p
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was the first experiment, on a test copy that reports a full triangle budget and fires the star texture's callbacks. It passed at once: land ready, near ground 2,552 triangles, far ring 5,104, path 1,176, shell disc 1,098 (drawn 10 times), bushes 204 with 68 for shadows, about 20,000 triangles per frame, the three textures painted, the day moon set up, owner CPU peak 8.5%. Run 2 captured the render targets. The ground streaks drew correctly, but the blade and bush textures showed as sfsim's checkerboard placeholders, because sfsim does not draw brush-stamped quads; the cathedral's clouds use the same stamping and the user has seen those in game. Since sfsim draws no 3D, I wrote preview.py, which ports the chip's land formulas (the same integer hash, height, colour, path and bush placement) and ray-marches the land from eye height. The first preview had the right layout, but the grass was too yellow, the colour patches were round blobs, the path came in from the left and the moon sat above the view. I deepened the amber, stretched the bands sideways, moved the path to the right, narrowed it to 34 u, and lowered the moon to 26 degrees. I also found that an emptied mesh was dropped without being freed, and fixed it. Run 3 repeated the land test after the rebuild: pass, 20,220 triangles. Run 4, the deck test, failed on my own click: tabs are 59 px plus a 6 px gap, not 60. Run 5 passed: the Grass tab opened, the path toggle reached the server, and the land rebuilt with no path. Runs 6 to 9 were the door, send-out and skybox scenarios carried over from the cathedral: all pass.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 08:22:37

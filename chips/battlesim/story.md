@@ -1,7 +1,7 @@
 # The Battlesim Run
 
 > Writer's sim for: `battlesim.txt` · started 2026-11-22 07:13
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ I know the realms: the server runs the fight and sends a 16 Hz snapshot, clients
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:14:01
 `sfsim.py run chips/battlesim/battlesim.txt -s scores/battlesim/spawn.json --no-frames`

@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:45
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ I looked for a reason the floor would vanish with any engine material. Every oth
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Before the runs, a signed-area check on the new grid gave both triangles as clockwise seen from above, and the old first triangle as counter-clockwise. That is the only proof I have for the fix: sfsim draws no 3D, so culling cannot fail or pass in it. Runs 1 to 18 were the full set, with the lower floor on in floor2 and menu_floor2. All passed; they prove the change broke nothing, not that the floor now shows.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:45:26

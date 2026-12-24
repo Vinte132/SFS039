@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Cathedral Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 07:54</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> This will work, can you patch the galaxy nighttime as it square and material isn&#x27;t synced right off set c</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>sfsim does not draw 3D, so the picture had to come from the mapping itself. I wrote a small renderer that looks straight up and samples the texture with the chip&#x27;s old face formulas and with the new ones. Goals: 1) map the photo once over a dome, zenith at the picture&#x27;s centre and the horizon on its inscribed circle (azimuthal equidistant), 12 rings by 32 sectors, so the band runs through the zenith and arcs from horizon to horizon with no seam; 2) keep the horizon fade and brightness in the vertex colours as before; 3) show the stars in the floor reflection with a z-mirrored matrix, because the painted sky already mirrors there and the HD stars did not; 4) a Galaxy direction slider. Test: the before picture must show the seams the user described, the after picture one band; then a Night run must build the star mesh with no errors.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Before any sfsim run, the look-up renderer drew both mappings into galaxy_before_after.png. Before: a square central face with its own vertical band, cut-off bands on the side faces, hard seams at every cube edge, the user&#x27;s &quot;square&quot; and &quot;off set&quot;. After: one band from horizon to horizon at the chosen direction, no seam. My first dome put the band across the Galaxy direction, not along it; I added a quarter turn so the slider points the band. Run 1, Night palette with the owner inside, built the star mesh at 736 triangles, but <code>STARS.ready</code> stayed false: sfsim never fires the texture-download callbacks, so the draw path, the new mirrored draw included, never ran. I made a test copy that grants the URL permission and fires both callbacks after 0.5 s, as the game does. Run 2 failed only on that assert, because I had granted permission without the callbacks; run 3 passed with ready true, so the dome and the mirrored dome were drawn every frame without errors. Runs 4 to 21 were the full regression set: all pass.</p>
 <h3>Run 1 · run · 07:54:17</h3>
 <p><code>sfsim.py run prof_new.txt -s scen_night.json --no-frames</code></p>

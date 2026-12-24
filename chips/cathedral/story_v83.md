@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:05
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ The API index showed that `enableHud(ply, false)` may disconnect a player who is
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was the first experiment and it passed: one visitor on the owner's client at 4 s, zero after player 2 sent "  !Leave ", and player 2's HUD off. The server sent `varc_vis` twice, 26 bytes in total. Run 2 was the Send out button and it failed, but the chip was not at fault: I had counted 13 tabs, there are 12, and my click opened Mist. With the click moved from x 1139 to x 1186, run 3 passed: Door tab, one row "Player2", one `varc_kick` of 14 bytes, HUD off. Runs 4 to 14 were the old set plus the two file scenarios on a rebuilt test copy: all pass. Run 15 was new. It runs prof_new.txt, the copy with a full triangle budget, with the owner inside the world, and it asserts that the six scene passes together stay under 200 us per frame. It passed with the owner client at 8.2% peak.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:05:04

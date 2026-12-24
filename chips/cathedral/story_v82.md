@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 06:54
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ sfsim runs the 3D hooks without rasterizing them, so I could prove the deck, the
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Runs 1 to 9 replayed the old scenarios. The seven that need no files passed, and the server poll fell from 1,004 us to about 50 us. My prediction about scen_slots was wrong for a different reason: persist and slots failed because they need the fake file system that the last session had pasted into a test copy. I rebuilt that copy as test_v82.txt and moved the slot clicks down 114 px. Runs 10 and 11 passed. Run 12, the new undo scenario, failed: the palette ended at 11, not 7. A 0.2 s trace showed the sequence 11, 7, 11, 7, 11. Redo worked, then 0.25 s later the server echoed the undo state back and rolled the deck back. That race was in v8.1 for any two quick edits; undo only exposed it. I made the owner ignore echoes once it has sent its own config. The trace became 11, 7, 11, 7. Runs 13 to 22 repeated the full set: all pass. Run 23 passed with the fixed assert. On the open Sky tab the deck dropped from about 540 to about 170 us per frame.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 06:55:02

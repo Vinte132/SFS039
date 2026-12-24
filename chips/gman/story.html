@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Gman Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>gman.txt</code> · started 2026-11-15 02:45</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> Upgrade G-Man Ascendant: replace effects into actual good textures and realism and overall upgrade to everything, and make sure props on zombies NPCs work, it&#x27;s hit and miss at times</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>What I know: the API index covers every call I plan to use, and sfsim reproduces the leave crash and prop protection exactly. What I cannot know: how particle and effect materials look, since sfsim only checks that those calls do not error and respect limits, and how the real server&#x27;s prop protection words its refusals. Budgets: CPU peak under 50 percent, hologram count no higher than v5, props bounded by prop.canSpawn. Goals in order: stop the crashes, make hits register, deliver blocked NPC hits only through visible owned props aimed at NPCs and never players, then replace the flat effects. First experiment: run every score on the unchanged v5 chip; if the baselines differ from the numbers in the spec, my reading of the scores is wrong.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <h3>Run 1 · run · 02:58:28</h3>
 <p><code>sfsim.py run gman.txt -s ../../scores/gman/leave_drive.json --no-frames --story story.md</code></p>
 <ul>

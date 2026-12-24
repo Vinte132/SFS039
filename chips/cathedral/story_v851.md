@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:38
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ I read `checkregex` in StarfallEx's sflib.lua. It strips escapes, sets and captu
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was the first experiment: v8.5 under the patched sfsim. It failed exactly as in game: `playerchat`, line 5462, "Regex is too complex! 4 ext search length too long (70 max)", already on the first chat line ("hello everyone, how are you today"), not on `!floor2`. On the way there, my first sfsim patch broke sfsim's selftest. The string metatable is shared with sfsim's own engine, and its directive parser hit the new limit. I kept method calls on the raw functions and guarded only the chip's `string.*` library. Run 2 was the fixed chip with five chat lines: plain chat, `!floor2`, `!floor2x nope`, a padded `materials/...vmt` path, and `!floor2 off`. It passed. The on/off trace went 0, then 1 at 1 s, then 0 at 2.5 s, and the path reached the server stripped. My pattern scanner found no other literal pattern with an extender in the chip. Runs 3 to 19 were the full regression set: all pass.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:38:19

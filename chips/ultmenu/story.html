@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Ult Menu01 Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>Ult_menu01.txt</code> · started 2026-11-13 17:48</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> Upgrade ultimate_menu and save it sepreat name Ult_menu01</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>sfsim stubs <code>file.*</code>, <code>isNPC</code> and the gamemode name, so I tested persistence with an in-memory <code>file</code> table, as I did for the cathedral. Goals, ranked: 1) autosave every 3 s, writing only when settings or waypoints change; 2) four settings profiles and a Defaults button in the Settings tab; 3) shorter labels; 4) a type guard on the gamemode value. Lua limits matter here: the client function is near the upvalue limit, so all new state goes into the existing <code>X</code> table. First experiment: the 11-tab tour on the new file. Any error or clipped label proves the layout wrong.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Run 1 toured the 11 tabs on the new file with 0 errors. The Settings shot showed the profile Save buttons clipped to &quot;S...&quot;, so I widened them. Then the Load buttons clipped, so they now show only the slot number. My first profile test failed on a toast assert because the capture came 5 s after the toast, when it had faded. A track of <code>S.radar</code> showed the real sequence: off, on, off, then on after Load. My first autosave test was a wrong experiment. The original passed it too, because sfsim fires <code>Removed</code> at the end of the run, and the original saves there. Sampling the file during the run separated them. Ult_menu01 wrote the change 3.5 s after the click with the menu still open. The original wrote nothing.</p>
 <h3>Run 1 · run · 17:48:03</h3>
 <p><code>sfsim.py run Ult_menu01.txt -s scen_tabs.json --story story.md</code></p>

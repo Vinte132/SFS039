@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:23
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ The source gave the legal path. On a client, the entity permission check passes 
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1 was the first experiment and it passed. The owner's NoDraw state, sampled every 0.5 s, went 0, 0, 1, 1, 1, 1, 1 while player 2 had no HUD, then 0 from the sample after player 2 connected inside at 3 s. Run 2 was the control with the toggle off: NoDraw stayed 0 for the whole run. Runs 3 to 15 were the regression set of thirteen older scenarios, with the file scenarios on a rebuilt test copy and the inside scenario on the full-triangle copy. All passed. The door seat change has no scenario: sfsim has no seat to sit in.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:23:27

@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>Sixty Percent</h1>
 <blockquote>Writer&#x27;s sim for: <code>libs/optimizer.txt</code> · started 2026-11-13 10:26</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> Create a chip optimzer, can decause usage by 60% or more whille keeping compelixities normal or higher. This chip can work on any type of chip its linked up to</p>
@@ -11,8 +11,8 @@
 <p>Where the waste usually sits: HUD and screen hooks redraw the same picture 60 times a second, and hologram rigs call setPos and setAngles with values that did not change. So three tools, each one exact: screens drawn once into a render target and blitted until something changes; HUDs recorded as a list of draw calls and replayed while the camera and the clock say nothing moved; hologram setters skipped when the value is identical and the hologram has no parent.</p>
 <p>Goals in order: zero behaviour change, then the largest saving I can measure, then a report of which chips reach 60 percent and which do not. First experiment: each of the user&#x27;s chips, run twice in sfsim, once plain and once linked. If the linked run draws different text or errors, the optimizer is wrong, whatever the CPU says.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <h3>Run 1 · run · 10:31:30</h3>
 <p><code>sfsim.py run bench/hud_net_opt.txt -s ~/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md -v</code></p>
 <ul>

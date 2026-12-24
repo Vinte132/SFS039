@@ -1,7 +1,7 @@
 # The Rendered Wave
 
 > Writer's sim for: `chips/sfsynth/main.txt` · started 2026-11-20 16:24
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ Known: core.txt is pure Lua, so I can run the same code in LuaJIT and compare it
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 16:24:32
 `sfsim.py run chips/sfsynth/main.txt -s chips/sfsynth/scen.json --no-frames --story chips/sfsynth/story.md`

@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 07:54
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ sfsim does not draw 3D, so the picture had to come from the mapping itself. I wr
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Before any sfsim run, the look-up renderer drew both mappings into galaxy_before_after.png. Before: a square central face with its own vertical band, cut-off bands on the side faces, hard seams at every cube edge, the user's "square" and "off set". After: one band from horizon to horizon at the chosen direction, no seam. My first dome put the band across the Galaxy direction, not along it; I added a quarter turn so the slider points the band. Run 1, Night palette with the owner inside, built the star mesh at 736 triangles, but `STARS.ready` stayed false: sfsim never fires the texture-download callbacks, so the draw path, the new mirrored draw included, never ran. I made a test copy that grants the URL permission and fires both callbacks after 0.5 s, as the game does. Run 2 failed only on that assert, because I had granted permission without the callbacks; run 3 passed with ready true, so the dome and the mirrored dome were drawn every frame without errors. Runs 4 to 21 were the full regression set: all pass.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 07:54:17

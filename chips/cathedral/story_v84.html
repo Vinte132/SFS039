@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Cathedral Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 07:23</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> I would like to put this on maps skybox but I don&#x27;t want other players to see the place or my player walking around like a giant</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>The source gave the legal path. On a client, the entity permission check passes when the entity is the chip owner&#x27;s player, and the viewer&#x27;s client permission for RenderProperty is &quot;Anyone&quot; by default. So the chip&#x27;s client code on each machine can stop drawing the owner there. It cannot do this for a visitor: that check fails, and I would not work around it. Goals, ranked: 1) a <code>hideOwner</code> toggle; clients that are not inside hide the owner and the owner&#x27;s weapon while the owner is in the world&#x27;s box, on a 0.5 s timer; 2) visitors inside still see the owner; 3) the door seat is invisible while it carries a visitor in. sfsim cannot show a sky camera, so I could prove only the NoDraw state. First experiment: owner inside, player 2 without HUD: NoDraw must be true. Then player 2 connects inside: NoDraw must go false.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Run 1 was the first experiment and it passed. The owner&#x27;s NoDraw state, sampled every 0.5 s, went 0, 0, 1, 1, 1, 1, 1 while player 2 had no HUD, then 0 from the sample after player 2 connected inside at 3 s. Run 2 was the control with the toggle off: NoDraw stayed 0 for the whole run. Runs 3 to 15 were the regression set of thirteen older scenarios, with the file scenarios on a rebuilt test copy and the inside scenario on the full-triangle copy. All passed. The door seat change has no scenario: sfsim has no seat to sit in.</p>
 <h3>Run 1 · run · 07:23:27</h3>
 <p><code>sfsim.py run cathedral.txt -s scen_skybox.json --no-frames</code></p>

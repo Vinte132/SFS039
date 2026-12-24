@@ -1,7 +1,7 @@
 # Sixty Percent
 
 > Writer's sim for: `libs/optimizer.txt` · started 2026-11-13 10:26
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -20,8 +20,8 @@ Goals in order: zero behaviour change, then the largest saving I can measure, th
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 10:31:30
 `sfsim.py run bench/hud_net_opt.txt -s ~/Downloads/sfsim-iterate/sfsim-iterate/assets/examples/hud_net.json --story story.md -v`

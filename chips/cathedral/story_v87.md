@@ -1,7 +1,7 @@
 # The Cathedral Run
 
 > Writer's sim for: `cathedral.txt` · started 2026-11-14 08:01
-> Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.
+> Write in the first person and past tense. Include only what you knew at the time.
 > Guide: references/writers-sim.md
 
 ## 1. Request
@@ -16,8 +16,8 @@ Loading the photo at full resolution in four quadrants would work through `layou
 
 ## 3. Simulation
 <!-- Phase 4 (counterfactual simulation and principle extraction). Run entries below are written by sfsim
-from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what
-happened, what it changed. -->
+from the real report; never edit the numbers. Between entries, describe what you expected, what
+happened, and what you changed. -->
 Run 1, Night with the URL callbacks forced, built the photo dome at 736 triangles and the sharp layer at 4,704 triangles: 2,352 of the 2,500 stars, the rest dropped by the horizon fade. One assert failed, and it was mine: I probed `CL.BRUSH`, but `BRUSH` is a chip global, so the probe needed `CG.BRUSH`. Run 2, sharp stars at 0, passed with no sharp mesh and the photo alone. After the probe fix, runs 3 and 4 passed; the owner client peaked at 8.6% with and 8.7% without the sharp layer, so the static mesh costs no measurable Lua time. Runs 5 to 22 were the full regression set: all pass. sfsim cannot show the result, so I rendered a 40 by 25 degree patch at the user's screen scale (stars_sharp_preview.png): the photo magnified four times on the left, the photo at 0.75 with crisp dots on the right.
 <!-- SFSIM RUN LOG (auto) -->
 ### Run 1 · run · 08:01:06

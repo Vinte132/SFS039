@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Cathedral Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 07:38</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> Hook &#x27;playerchat&#x27; errored with: SF:data_cathedral_-_arcade_under_v8_(scene_builder).txt:5462: Regex is too complex! 4 ext search length too long (70 max) ... Player: !floor2</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>I read <code>checkregex</code> in StarfallEx&#x27;s sflib.lua. It strips escapes, sets and captures, counts the <code>+ - *</code> extenders, and throws when the data length times the pattern size passes a limit: 15,000 for one extender, 70 for four. My pattern had four extenders and a size of 13, so any chat line over 5 characters threw, not just <code>!floor2</code>. sfsim had no such check. Goals: 1) teach sfsim the rule, and prove it by reproducing the user&#x27;s exact error on the old line; 2) rewrite the parser with plain <code>string.sub</code> cuts and <code>string.trim</code>, whose default <code>%s*</code> pattern allows 15,000 characters; 3) scan every literal pattern in the chip with the same formula. First experiment: the old chip under the patched sfsim must fail at line 5462 with the user&#x27;s message.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Run 1 was the first experiment: v8.5 under the patched sfsim. It failed exactly as in game: <code>playerchat</code>, line 5462, &quot;Regex is too complex! 4 ext search length too long (70 max)&quot;, already on the first chat line (&quot;hello everyone, how are you today&quot;), not on <code>!floor2</code>. On the way there, my first sfsim patch broke sfsim&#x27;s selftest. The string metatable is shared with sfsim&#x27;s own engine, and its directive parser hit the new limit. I kept method calls on the raw functions and guarded only the chip&#x27;s <code>string.*</code> library. Run 2 was the fixed chip with five chat lines: plain chat, <code>!floor2</code>, <code>!floor2x nope</code>, a padded <code>materials/...vmt</code> path, and <code>!floor2 off</code>. It passed. The on/off trace went 0, then 1 at 1 s, then 0 at 2.5 s, and the path reached the server stripped. My pattern scanner found no other literal pattern with an extender in the chip. Runs 3 to 19 were the full regression set: all pass.</p>
 <h3>Run 1 · run · 07:38:19</h3>
 <p><code>sfsim.py run v85_backup.txt -s scen_chat.json --no-frames</code></p>

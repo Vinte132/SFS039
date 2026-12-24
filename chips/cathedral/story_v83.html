@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>Writer's sim</title><style>body{max-width:68ch;margin:40px auto;padding:0 16px;font:18px/1.6 Georgia,serif;background:#f6f7f9;color:#1b2230}h1,h2,h3{font-family:system-ui,sans-serif}h3{font-size:15px;color:#3d6fd0;margin-top:28px}code{font:13px ui-monospace,monospace;background:#e8ecf2;padding:1px 4px}blockquote{color:#5a6578;margin:0;font-size:15px}@media (prefers-color-scheme:dark){body{background:#0d1220;color:#e3e8f2}code{background:#1d2740}h3{color:#7ea6ff}}</style>
 <h1>The Cathedral Run</h1>
 <blockquote>Writer&#x27;s sim for: <code>cathedral.txt</code> · started 2026-11-14 07:05</blockquote>
-<blockquote>Narrator: the AGI doing the work. First person, past tense. Only facts it could know at that moment.</blockquote>
+<blockquote>Write in the first person and past tense. Include only what you knew at the time.</blockquote>
 <blockquote>Guide: references/writers-sim.md</blockquote>
 <h2>1. Request</h2>
 <p><b>User&#x27;s words:</b> Upgrade, Optmize and Improve</p>
@@ -9,8 +9,8 @@
 <h2>2. Plan</h2>
 <p>The API index showed that <code>enableHud(ply, false)</code> may disconnect a player who is connected to this chip&#x27;s HUD, and that the server has <code>Player:isHUDActive</code>. sfsim simulates HUD connect, chat and net, so the visitor flow could be proved; the real seat and the real fog could not. Goals, ranked: 1) guests type <code>!leave</code> (server <code>PlayerSay</code>), with a 12 s hint after arrival; 2) the owner sees visitors in the Door tab with a Send out button, fed by one small net message only when the list changes; 3) a client whose HUD disconnects removes its fog hook and resets its inside state. Budget: one server poll every 2 s, no new timers. First experiment: connect player 2&#x27;s HUD, expect 1 visitor on the owner&#x27;s client; then <code>!leave</code>, expect 0 and player 2&#x27;s HUD off. If the list stays at 1, the server check is wrong.</p>
 <h2>3. Simulation</h2>
-<p>from the real report; never edit the numbers. Add narration between entries: what the AGI expected, what</p>
-<p>happened, what it changed. --&gt;</p>
+<p>from the real report; never edit the numbers. Between entries, describe what you expected, what</p>
+<p>happened, and what you changed. --&gt;</p>
 <p>Run 1 was the first experiment and it passed: one visitor on the owner&#x27;s client at 4 s, zero after player 2 sent &quot;  !Leave &quot;, and player 2&#x27;s HUD off. The server sent <code>varc_vis</code> twice, 26 bytes in total. Run 2 was the Send out button and it failed, but the chip was not at fault: I had counted 13 tabs, there are 12, and my click opened Mist. With the click moved from x 1139 to x 1186, run 3 passed: Door tab, one row &quot;Player2&quot;, one <code>varc_kick</code> of 14 bytes, HUD off. Runs 4 to 14 were the old set plus the two file scenarios on a rebuilt test copy: all pass. Run 15 was new. It runs prof_new.txt, the copy with a full triangle budget, with the owner inside the world, and it asserts that the six scene passes together stay under 200 us per frame. It passed with the owner client at 8.2% peak.</p>
 <h3>Run 1 · run · 07:05:04</h3>
 <p><code>sfsim.py run cathedral.txt -s scen_leave.json --no-frames</code></p>

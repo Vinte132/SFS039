@@ -124,6 +124,16 @@ def copy_units(units):
     return [{"t": u["t"], "k": u["k"], "evs": [[dt, json.loads(json.dumps(e))] for dt, e in u["evs"]]} for u in units]
 
 
+def split_script_error(errs):
+    """-> (errors to judge, the scripted step's own error or None).
+    Shuffled events can run a scenario `lua` step before its setup exists. That is the test's mistake, not the chip's,
+    and it stops the instance, so what follows is not judged either. An error inside chip code always counts."""
+    for i, e in enumerate(errs):
+        if e.get("hook") == "scenario.lua" and not e.get("where"):
+            return errs[:i], e
+    return errs, None
+
+
 # ----------------------------------------------------------------------------------------- fuzzer
 class Fuzzer:
     def __init__(self, args):
@@ -162,6 +172,7 @@ class Fuzzer:
         self.weights = None
         self.fails = {}
         self.new_warns = {}
+        self.bad_steps = {}
         self.sim_failures = 0
         self.min_runs = 0
 
@@ -221,6 +232,10 @@ class Fuzzer:
         errs = r.get("errs") or []
         if isinstance(errs, dict):
             errs = []
+        errs, step = split_script_error(errs)
+        if step:
+            m = norm_msg(step.get("msg") or "")
+            self.bad_steps[m] = self.bad_steps.get(m, 0) + 1
         has_cpu = False
         for e in errs:
             m, where = e.get("msg") or "", e.get("where") or ""
@@ -234,7 +249,7 @@ class Fuzzer:
             out.append(("growth", "holograms at the end: %d > limit %d" % (c["holos"], sd["lim_holos"]), ""))
         if c.get("ents", 0) > sd["lim_ents"]:
             out.append(("growth", "chip entities at the end: %d > limit %d" % (c["ents"], sd["lim_ents"]), ""))
-        for f in r.get("fails") or []:
+        for f in [] if step else r.get("fails") or []:
             if f.startswith("assert error") and errs:
                 continue
             if f.startswith("assert"):
@@ -291,6 +306,7 @@ class Fuzzer:
                 for sig, *_ in self.fails_of(sd, r):
                     sd["base_sigs"].add(sig)
             self.new_warns.clear()
+            self.bad_steps.clear()
             keys = set()
             for r in pair:
                 keys |= self.cov_keys(r.get("cov"))
@@ -816,6 +832,10 @@ class Fuzzer:
         if self.new_warns:
             top = sorted(self.new_warns.items(), key=lambda kv: -kv[1])[:5]
             print("info: %d new warning kinds (not fails), e.g. " % len(self.new_warns) + "; ".join("x%d %s" % (n, w[:90]) for w, n in top))
+        if self.bad_steps:
+            top = sorted(self.bad_steps.items(), key=lambda kv: -kv[1])[:3]
+            print("info: %d runs stopped at a scripted test step whose setup was missing (not chip fails): " % sum(self.bad_steps.values())
+                  + "; ".join("x%d %s" % (n, m[:90]) for m, n in top))
         if self.sim_failures:
             print("info: %d runs crashed the simulator (SIM FAILURE, not chip bugs)" % self.sim_failures)
         rep = {
@@ -827,7 +847,7 @@ class Fuzzer:
                          "uncovered_top": self.uncovered_ranges()},
             "fails": [{k: f[k] for k in ("kind", "count", "message", "where", "min_events", "events_before", "file", "flaky", "sig", "hash", "child", "found_at_run", "found_at_s")} for f in fails],
             "info": {"new_warnings": [{"msg": w, "count": n} for w, n in sorted(self.new_warns.items(), key=lambda kv: -kv[1])[:30]],
-                     "sim_failures": self.sim_failures},
+                     "bad_steps": self.bad_steps, "sim_failures": self.sim_failures},
         }
         path = os.path.join(self.out, "fuzz_report.json")
         with open(path, "w") as fh:

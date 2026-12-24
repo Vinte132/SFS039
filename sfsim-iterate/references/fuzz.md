@@ -59,6 +59,8 @@ lines reached / probed lines in all included files (`end`/`else` lines and conti
 | `growth` | Chip-made holograms or entities before the final `removed` hooks > (max over all seeds) x 3 + 20. |
 | `rule` | A `--rules` assert is false (an assert that errors only counts when the run had no Lua error). |
 
+A scripted `lua` step that runs before its setup exists (events get shuffled) is counted under `info`, not as a fail.
+An error inside chip code always counts, also when a scripted step set it off.
 New warnings are listed under `info`, never as fails. Not checked: cursor/controls still locked after `remove`.
 StarfallEx's input library releases both in its `deinitialize` hook (`libs_sh/input.lua`), so that can't fail in game.
 

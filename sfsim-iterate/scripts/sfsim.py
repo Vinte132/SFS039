@@ -721,6 +721,7 @@ def cmd_selftest(args):
         print(f"{'ok ' if good else 'BAD'} {name}: errors={nerr} expect={rep.get('expect', {}) and rep['expect'].get('pass')} {rep.get('sim_failure') or ''}")
         ok = ok and good
     ok = selftest_top() and ok
+    ok = selftest_script_step(lua) and ok
     ok = selftest_fuzz(lua, ex) and ok
     print("selftest", "passed" if ok else "FAILED")
     return 0 if ok else 1
@@ -733,6 +734,26 @@ def selftest_top():
     got = [r["score"] for r in distinct_top(rs, 3)]
     ok = got == [9, 7, 6] and distinct_top(rs, 3, 0) == rs[:3] and distinct_top([], 3) == []
     print(f"{'ok ' if ok else 'BAD'} distinct top: {got}")
+    return ok
+
+
+def selftest_script_step(lua):
+    """A scripted step without its setup is the test's mistake; a bug inside the chip that a step sets off is the chip's."""
+    from fuzz import split_script_error
+    src = "--@name step\n--@server\nfunction broken()\n    local x\n    return x.y\nend\n"
+    got = []
+    with tempfile.TemporaryDirectory() as td:
+        chip = os.path.join(td, "step.txt")
+        open(chip, "w").write(src)
+        for step in ("missing.part = 1", "broken()"):
+            sc = os.path.join(td, "s.json")
+            json.dump({"duration": 0.5, "events": [{"t": 0.2, "lua": step, "realm": "server"}]}, open(sc, "w"))
+            a = argparse.Namespace(chip=chip, root=None, scenario=sc, duration=None, players=None, fps=None, cpu_scale=None, set=[])
+            files, entry, root = load_chip(chip)
+            judged, skipped = split_script_error(run_full(lua, build_job(a, files, entry)).get("errors") or [])
+            got.append((len(judged), bool(skipped)))
+    ok = got == [(0, True), (1, False)]
+    print(f"{'ok ' if ok else 'BAD'} scripted step vs chip bug: {got}")
     return ok
 
 

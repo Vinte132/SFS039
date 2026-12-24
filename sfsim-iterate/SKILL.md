@@ -82,6 +82,9 @@ python3 $SF/sfsim.py opt chip.txt -s tune.json --param shoulder=-90:90 --param e
 - The output lists the top variants with their probes, prints a ready-to-paste `BEST CFG` block, and renders the top
   ones to `variants_sheet.png`. Look at the sheet: a high score with a wrong-looking picture means the score is missing
   a term. Fix the score, not the result.
+- Each search uses a new random seed and prints it. To repeat a search exactly, pass that `--seed` and the same `-j`.
+- The top list leaves out near-copies (every number within 5 % of its range of a better result). `--near 0` shows all.
+  If `different scores` is low, the score cannot tell the variants apart: fix the score before you trust the ranking.
 - `sweep` is the same with a grid where every variant is rendered on one labelled sheet. Use it for purely visual
   choices that you judge by eye (radius × font size × accent color).
 

@@ -14,7 +14,7 @@ python3 $SF/sfsim.py story init story.md --chip chip.txt --request "<the user's 
 #   write sections 1 and 2 (replace the WRITE placeholders)
 python3 $SF/sfsim.py story check story.md                   # "ready" before the first run
 python3 $SF/sfsim.py run chip.txt -s scen.json --story story.md   # each run appends a real entry to section 3
-#   add narration between run entries: what the AGI expected, what happened, what it changed
+#   add narration between run entries: what you expected, what happened and what you changed
 python3 $SF/sfsim.py story finish story.md --product chip.txt --install garrysmod/data/starfall/chip.txt --html story.html
 ```
 
@@ -23,21 +23,18 @@ automation only (it prints a warning); never use it for work the user asked for.
 
 ## The narrator
 
-The AGI doing the work, first person, past tense. It knows only what it has read, run or been told at that
-point in the story. Run numbers come from sfsim's entries; never invent or round them into new claims.
+Write in the first person and past tense. Use only what you had read, tested or heard by that point.
+Keep the figures exactly as recorded in the run entries.
 
 ## Phase map (the framework the story follows)
 
-**Phase 0, initial state** (section 1). The bounded process before the request: what files exist, what passed
-last time, the budgets it lives inside (CPU quota, net, holograms, props), what it has no model of yet.
+**Phase 0, initial state** (section 1). Describe the files, earlier results, resource limits and open questions.
 
-**Phase 1, anomaly detection** (section 1). The request as a prediction failure: the thing the current model
-cannot explain or does not cover. Quote the user's words. Name the gap precisely (a realm, an API, an engine
+**Phase 1, anomaly detection** (section 1). Identify what the request changes about the work. Quote the user's words. Name the gap precisely (a realm, an API, an engine
 rule, a missing test).
 
-**Phase 2, boundary and self-model** (section 2). What the AGI can and cannot know: what the API index proves,
-what sfsim simulates and what it lists as UNSIMULATED, what only the game or a live server can show. The
-self-model includes its own cost (how many runs, how long) and its own record of past mistakes.
+**Phase 2, test boundaries** (section 2). Distinguish what the API index establishes, what sfsim covers,
+what appears under UNSIMULATED and what needs a live server. Record time, run counts and prior mistakes.
 
 **Phase 3, goals under resource pressure** (section 2). The goals ranked, the budget each may spend, and the
 first experiment with the result that would prove the plan wrong. A goal that threatens the rest is revised,
@@ -48,7 +45,7 @@ the narration states the expectation before the run and the update after it. A f
 failed prediction, with its cause, before any fix.
 
 **Phase 5, communicative extension** (section 4). The hand-off: what is delivered, what stayed unverified, the
-2-4 in-game checks, and what the AGI needs from the user (exact error text, file, line, trigger).
+2-4 in-game checks, and what details to request if a problem occurs (exact error text, file, line, trigger).
 
 **Terminal insight** (end of section 4). One reusable principle in one or two sentences, earned by this run.
 It must be specific enough to change the next run's plan.

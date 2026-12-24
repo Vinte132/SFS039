@@ -1,9 +1,9 @@
 ---
 name: "sfsim-iterate"
-description: Bundled fast headless StarfallEx (Garry's Mod) simulator for writing, debugging, testing and tuning SF chips without the game. One worker runs a 5-second chip sim in ~5 ms; the built-in optimizer searches CFG values at thousands of runs/second against a score you define, then renders the best variants. Use it whenever you write, fix, port or tune a StarfallEx/Starfall chip (HUDs, screens, holograms, NPC/hologram rigs, wire gates, net sync, props, turrets) — before handing any chip to the user, when a chip "doesn't work in game", when values need tuning (offsets, angles, speeds, layout sizes, colors), or when the user mentions sfsim. Every run starts with the writer's sim: an AGI-perspective story (Request, Plan, sfsim runs, Final product) that sfsim enforces before it will run. Pairs with starfallex-chips (API rules); use both together.
+description: Bundled fast headless StarfallEx (Garry's Mod) simulator for writing, debugging, testing and tuning SF chips without the game. One worker runs a 5-second chip sim in ~5 ms; the built-in optimizer searches CFG values at thousands of runs/second against a score you define, then renders the best variants. Use it whenever you write, fix, port or tune a StarfallEx/Starfall chip (HUDs, screens, holograms, NPC/hologram rigs, wire gates, net sync, props, turrets) — before handing any chip to the user, when a chip "doesn't work in game", when values need tuning (offsets, angles, speeds, layout sizes, colors), or when the user mentions sfsim. Every run starts with the writer's sim: a first-person account (Request, Plan, sfsim runs, Final product) that sfsim enforces before it will run. Pairs with starfallex-chips (API rules); use both together.
 ---
 
-# sfsim: simulate StarfallEx chips at AI speed
+# sfsim: simulate StarfallEx chips offline
 
 sfsim runs a chip outside Garry's Mod in simulated time. The server instance and one client per player run your code
 against an API generated from StarfallEx source, with SF's own realms, hooks, net, CPU quota formula and limits.
@@ -28,14 +28,13 @@ the chip's folder is the starfall root (`--root` overrides).
 
 ## Writer's sim first (enforced)
 
-Every task runs in this order: **1. Request -> 2. Plan -> 3. sfsim runs -> 4. Final product**, told as a story
-from the AGI's perspective. `run`, `opt`, `sweep`, `fuzz` and `bench` exit with code 3 until the story file holds a written
+Every task runs in this order: **1. Request -> 2. Plan -> 3. sfsim runs -> 4. Final product**, written in the first person. `run`, `opt`, `sweep`, `fuzz` and `bench` exit with code 3 until the story file holds a written
 Request and Plan; each run then appends a real entry (result, errors, CPU, probes, score) to the story; `story finish`
 closes it with the product facts. Phases, narrator rules and writing rules: `references/writers-sim.md`.
 
 ```bash
 python3 $SF/sfsim.py story init story.md --chip chip.txt --request "<the user's exact words>"
-#   write section 1 (Request: Phase 0-1) and section 2 (Plan: Phase 2-3) in the AGI's voice
+#   write section 1 (Request: Phase 0-1) and section 2 (Plan: Phase 2-3) in the first person
 python3 $SF/sfsim.py run chip.txt -s scen.json --story story.md        # every run is logged into section 3
 #   narrate between run entries; write section 4 (hand-off + terminal insight)
 python3 $SF/sfsim.py story finish story.md --product chip.txt --install garrysmod/data/starfall/chip.txt --html story.html

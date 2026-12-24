@@ -1,0 +1,3 @@
+{"cpu_profile": "public", "duration": 5, "players": 2, "cfg": {"case": "none"},
+ "probes": {"good": "G.GT.good", "holos": "G.GT.holos", "last": "G.GT.last", "after": "G.GT.after", "ping": "G.GT.ping", "rx": "CG.GT.rx", "drawn": "CG.GT.drawn", "sv_reports": "#G.K.err.ring", "cl_reports": "#CG.K.err.ring"},
+ "expect": {"max_errors": 0, "asserts": ["G.GT.good >= 40", "G.GT.holos == 6", "G.GT.last == true", "G.GT.after == 1", "G.GT.ping == 6", "CG.GT.rx >= 30", "CG.GT.drawn >= 8"]}}

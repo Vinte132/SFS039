@@ -1,0 +1,33 @@
+--@name sfcore_guard_test
+--@shared
+--@include sfcore.txt
+require("sfcore.txt")
+-- One part breaks on purpose (CFG.case). Everything else must keep running, and the break must be reported.
+local CFG = { case = "none" }
+GT = { good = 0, holos = 0, rx = 0, after = 0, drawn = 0 }
+local function boom() local x x.y = 1 end
+K.net.def("gt", { { "a", "i", 16 } })
+K.net.def("gt2", { { "a", "i", 16 } })
+if SERVER then
+    K.job.every("good", 10, function() GT.good = GT.good + 1 K.net.set("gt", "a", GT.good) end)
+    if CFG.case == "every" then K.job.every("bad", 10, function() if timer.curtime() > 1 then boom() end end) end
+    if CFG.case == "visible" then K.job.every("bad", 10, function() end, function() if timer.curtime() > 1 then boom() end return true end) end
+    if CFG.case == "done" then K.job.add("d", function() K.job.wait() end, boom) end
+    if CFG.case == "pump" then timer.simple(1, function() K.net.set("gt2", "a", "text") end) end
+    for i = 1, 6 do
+        K.ent.holo("g", chip():getPos(), Angle(), "models/hunter/blocks/cube025x025x025.mdl", nil, function()
+            GT.holos = GT.holos + 1
+            if CFG.case == "spawn" and i == 2 then boom() end
+        end)
+    end
+    K.job.add("late", function() K.job.wait() GT.after = 1 end)
+    if CFG.case == "badmodel" then K.ent.holo("g", nil, Angle(), "models/hunter/blocks/cube025x025x025.mdl") end
+    timer.simple(2, function() K.ent.holo("g", chip():getPos(), Angle(), "models/hunter/blocks/cube025x025x025.mdl", nil, function() GT.last = true end) end)
+    K.net.recv("gt_ping", function() GT.ping = (GT.ping or 0) + 1 if CFG.case == "recv" and GT.ping == 1 then boom() end end)
+else
+    K.net.on("gt", function() GT.rx = GT.rx + 1 if CFG.case == "netcb" and GT.rx == 2 then boom() end end)
+    timer.create("gt_ping", 1, 3, function() net.start("gt_ping") net.send() end)
+    local bad = K.bake.rt("bad", 64, 64, function() if CFG.case == "draw" then boom() end end)
+    local ok = K.bake.rt("ok", 64, 64, function() GT.drawn = GT.drawn + 1 end)
+    timer.create("gt_dirty", 0.5, 0, function() bad.dirty, ok.dirty = true, true end)
+end

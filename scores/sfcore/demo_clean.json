@@ -31,6 +31,7 @@
  },
  "expect": {
   "max_errors": 0,
+  "asserts": ["#G.K.err.ring == 0", "#CG.K.err.ring == 0"],
   "max_cpu_pct": 50,
   "holograms": 0
  },

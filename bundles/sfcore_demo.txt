@@ -7,6 +7,8 @@
 --  K.err.msg(e) -> string                  decode pcall error (library errors are tables)
 --  K.err.try(fn, ...) -> ok, result|msg    pcall + decode
 --  K.err.note(code, msg)                   rate-limited (10 s per code) print + ring K.err.ring (32)
+--  An error in your code is reported there. A repeating part (K.job.every, K.bake) is switched off, the rest runs on.
+--  In sfsim tests, assert "#G.K.err.ring == 0" (server) and "#CG.K.err.ring == 0" (client): these errors no longer stop the chip.
 --  K.job.add(name, fn, onDone)             coroutine job, resumed in Think while cpuUsed() < cpuMax()*jobFrac
 --  K.job.step(n)                           inside a job: yield when over budget (checked every stepEvery ops)
 --  K.job.wait()                            inside a job: yield until the next tick
@@ -66,7 +68,17 @@ function E.note(code, msg)
     local ring = E.ring
     ring[#ring + 1] = code .. ": " .. msg
     if #ring > 32 then table.remove(ring, 1) end
-    if printSizeLeft() > 200 then print("[sfcore] " .. code .. ": " .. msg) end
+    if CLIENT or printSizeLeft() > 200 then print("[sfcore] " .. code .. ": " .. msg) end
+end
+
+-- Every call into the chip's own code goes through here, so one broken part cannot stop the rest.
+-- part: a table for something that repeats (switched off after an error), or nil for a one-time event (only reported).
+local function guard(part, code, fn, ...)
+    if part and part.off then return end
+    local ok, r = pcall(fn, ...)
+    if ok then return r end
+    if part then part.off = true end
+    E.note(code, (part and "switched off: " or "") .. E.msg(r))
 end
 
 -- K.job ---------------------------------------------------------------------
@@ -110,7 +122,7 @@ local function runJobs()
                 table.remove(jobs, rr)
             elseif coroutine.status(j.co) == "dead" then
                 table.remove(jobs, rr)
-                if j.done then j.done() end
+                if j.done then guard(nil, "done:" .. j.n, j.done) end
             else
                 rr = rr + 1
             end
@@ -126,11 +138,11 @@ function J.every(name, hz, fn, visible)
         rates[name] = r
         timer.create("sfcore_" .. name, 1 / hz, 0, function()
             for i = 1, #r do
-                if not r[i][2] or r[i][2]() then r[i][1]() end
+                guard(r[i], r[i].code, r[i].run)
             end
         end)
     end
-    r[#r + 1] = { fn, visible }
+    r[#r + 1] = { code = "every:" .. name .. "#" .. #r + 1, run = visible and function() if visible() then fn() end end or fn }
 end
 
 -- K.ent ---------------------------------------------------------------------
@@ -157,8 +169,8 @@ local function spawnJob()
             J.wait()
         else
             local e
-            if r.holo then e = hologram.create(r.pos, r.ang, r.model, r.scale)
-            else e = prop.create(r.pos, r.ang, r.model, r.frozen) end
+            if r.holo then e = guard(nil, "spawn:" .. r.tag, hologram.create, r.pos, r.ang, r.model, r.scale)
+            else e = guard(nil, "spawn:" .. r.tag, prop.create, r.pos, r.ang, r.model, r.frozen) end
             queue[qh] = nil
             qh = qh + 1
             spawned = spawned + 1
@@ -166,7 +178,7 @@ local function spawnJob()
                 local l = listOf(r.tag)
                 l[#l + 1] = e
                 tagOf[e] = r.tag
-                if r.cb then r.cb(e) end
+                if r.cb then guard(nil, "spawned:" .. r.tag, r.cb, e) end
             end
         end
     end
@@ -276,6 +288,7 @@ if SERVER then
     hook.add("playerdisconnected", "sfcore_net", function(ply) readyset[ply] = nil end)
     function T.set(name, key, val)
         local s = schemas[name]
+        if s.num[key] and type(val) ~= "number" then return E.note("net:" .. name .. "." .. key, "needs a number, got " .. type(val)) end
         if s.vals[key] ~= val then s.vals[key] = val s.dirty[key] = true end
     end
     local function pump(s)
@@ -303,7 +316,7 @@ if SERVER then
     end
     function T.recv(name, fn)
         net.receive(name, function(len, ply)
-            if readyset[ply] and isValid(ply) then fn(len, ply) end
+            if readyset[ply] and isValid(ply) then guard(nil, "recv:" .. name, fn, len, ply) end
         end)
     end
     function T.blob(name, str, targets)
@@ -335,21 +348,22 @@ else
                     else s.vals[f[1]] = net.readInt(f[3]) * f[4] end
                 end
             end
-            if s.cb then s.cb(s.vals, ply) end
+            if s.cb then guard(nil, "on:" .. s.name, s.cb, s.vals, ply) end
         end)
     end
     T.reader = reader
     function T.onblob(name, fn)
         net.receive(name, function(_, ply)
-            if net.readBit() == 1 then net.readStream(function(str) fn(str, ply) end)
-            else fn(net.readString(), ply) end
+            if net.readBit() == 1 then net.readStream(function(str) guard(nil, "onblob:" .. name, fn, str, ply) end)
+            else guard(nil, "onblob:" .. name, fn, net.readString(), ply) end
         end)
     end
 end
 function T.def(name, fields, opts)
     assert(#fields <= 32, "sfcore net: max 32 fields")
-    for _, f in ipairs(fields) do f[3] = f[2] == "b" and 1 or f[3] f[4] = f[4] or 1 end
-    local s = { name = name, f = fields, vals = {}, dirty = {}, full = -1e9 }
+    local num = {}
+    for _, f in ipairs(fields) do num[f[1]] = f[2] ~= "b" f[3] = f[2] == "b" and 1 or f[3] f[4] = f[4] or 1 end
+    local s = { name = name, f = fields, num = num, vals = {}, dirty = {}, full = -1e9 }
     schemas[name] = s
     if startNet then local f = startNet startNet = nil f() end -- net timer only once a schema exists
     if CLIENT then T.reader(s) end
@@ -379,7 +393,7 @@ if CLIENT then
                 w.dirty = false
                 render.enableScissorRect(w.x, w.y, w.x + w.w, w.y + w.h)
                 render.clear(CLR)
-                w.draw(w.x, w.y, w.w, w.h)
+                guard(w, "bake:" .. w.name, w.draw, w.x, w.y, w.w, w.h)
                 render.disableScissorRect()
             end
         end

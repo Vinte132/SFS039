@@ -24,7 +24,7 @@ A scenario is one JSON file passed with `-s`. Every key is optional. CLI flags (
   "screen_pos": [0,200,48],   // only if the chip traces/finds its screen; otherwise the screen is non-solid
   "entities": [{"class": "prop_physics", "model": "models/props_junk/wood_crate001a.mdl", "pos": [80,0,20], "frozen": false, "mass": 40, "owner": 2},
                {"class": "npc_zombie", "pos": [300,0,0], "health": 50, "vel": [20,0,0], "owner": "world"}],  // see Entities: NPCs and ownership
-  "prop_protection": true,    // entity provider (CPPI-like): ent=1 privileges refuse entities the chip owner doesn't own. false = off, "admin" = admins bypass. Default true
+  "prop_protection": true,    // entity provider (CPPI-like): ent=1 permissions refuse entities the chip owner doesn't own. false = off, "admin" = server admins may edit anything, as on a real server. Default true
   "prop_protection_level": "owner",   // refusal text: "owner" (You're not the owner of this prop), "tool" (You can't toolgun this entity), "physgun"
   "prop_protection_owneraccess": false, // sf_permissions_entity_owneraccess: let the owner touch their own player entity (default false, like the convar)
   "models": {"models/my/thing.mdl": {"mins": [-10,-10,0], "maxs": [10,10,40]}},   // or [sx,sy,sz] centered
@@ -88,7 +88,7 @@ Each event has `t` (seconds) and acts for `player` (1-based, default 1 = owner).
 - `"owner"`: `"world"` (default for every scenario entity) or a player index (1 = the chip owner). Props the chip creates are owned by the chip owner.
   `getOwner()` returns the player (or a NULL entity for the world).
 
-Prop protection (`permissions/providers_sh/entity.lua`): functions whose privilege has `ent=1` (applyDamage, applyForce*, setVelocity, setPos, remove,
+Prop protection (`permissions/providers_sh/entity.lua`): functions whose permission has `ent=1` (applyDamage, applyForce*, setVelocity, setPos, remove,
 ignite, setHealth, setMass, setRenderProperty on non-players, Player setHealth/setPos, ...) throw
 `Permission entities.applyDamage: You're not the owner of this prop` when the target isn't owned by the chip owner, including the owner's own
 player entity (convar default). Superadmin owners (`player_specs[1].superadmin`) always pass, as in SF; `admin` passes only with `"prop_protection": "admin"`.

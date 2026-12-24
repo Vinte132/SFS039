@@ -10,6 +10,9 @@ against an API generated from StarfallEx source, with SF's own realms, hooks, ne
 Unknown or wrong-realm names fail exactly the way they do in game. Everything is in this skill's `scripts/` folder;
 it needs only Python 3 with Pillow and a Lua.
 
+**What it is for:** checking the user's own Garry's Mod chips for mistakes before they go in game. Everything runs offline
+in a simulator. It never connects to a game server or to another player.
+
 Why this matters: a chip that "looks right" usually isn't. The fast loop is: run, read the report, fix, run again.
 For tuning, let the optimizer run thousands of variants instead of guessing values one edit at a time.
 
@@ -60,8 +63,8 @@ Deliver the story (or its HTML) with the chip.
    into PASS/FAIL. Keep the scenario next to the chip and re-run it after every change as a regression test.
 6. **Tune with the optimizer instead of hand-editing numbers** (see below).
 7. **Keep CPU in budget**: each instance's `peak % of quota` should stay under ~50%. The `hot:` list names the costly hooks.
-8. **Fuzz before hand-off**: `python3 $SF/sfsim.py fuzz chip.txt -s scenario.json --time 60` tries action orders you
-   didn't script and writes each bug it finds as a minimal failing scenario (see Fuzz below).
+8. **Try random actions before hand-off**: `python3 $SF/sfsim.py fuzz chip.txt -s scenario.json --time 60` tries action orders you
+   didn't script and writes each bug it finds as a minimal failing scenario (see Random action test below).
 
 ## Tuning: opt and sweep
 
@@ -98,9 +101,9 @@ hologram/entity states (`holos`, `holo(i)`, `ents`, `chip`), `wire` outputs, `pr
 minv last std clamp`. Full list in `references/scenario.md`. Check the score once with `run` (it prints SCORE and
 PROBES) before launching a big search.
 
-## Fuzz: find the action orders nobody scripted
+## Random action test (`fuzz`): find the action orders nobody scripted
 
-`fuzz` mutates the events of your scenarios (clicks, keys, chat commands found in the chip, leave, remove...) guided by
+`fuzz` is the usual name for testing a program with random input. Here it varies the events of your scenarios (clicks, keys, chat commands found in the chip, leave, remove...) guided by
 chip line coverage, and flags Lua errors, CPU over quota, net errors, hangs, hologram/entity growth and `--rules`
 asserts. Each new fail is minimized to the fewest events and written as `fuzz_out/fuzz_<hash>.json`, a scenario that
 fails now and passes once fixed. Run it on a finished chip before hand-off. Details: `references/fuzz.md`.
@@ -182,4 +185,4 @@ For checks sfsim can't do (the real server realm, many chips at once, mesh previ
   addon folder) regenerates `engine/sfapi.lua`, `sfperms.lua`, `api_index.tsv` and the bundled middleclass.
 - Engine layout, if you need to read or fix it: `engine/core.lua` (instances, sandbox, CPU, hints), `libs.lua` (entities,
   holograms, props, traces, net, wire, builtins), `render.lua` (2D render, RTs, layout checks), `rules.lua` (permission requests, limits, file system, http, sounds, meshes), `sfperms.lua` (generated permission rules), `sim.lua` (scheduler,
-  events, physics, probes), `main.lua` (run/serve), `raster.py` (PNG output), `sfsim.py` (CLI, worker pool, optimizer), `fuzz.py` (fuzzer).
+  events, physics, probes), `main.lua` (run/serve), `raster.py` (PNG output), `sfsim.py` (CLI, worker pool, optimizer), `fuzz.py` (random action test).

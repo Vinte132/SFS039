@@ -1,0 +1,55 @@
+name: Dynamic scheduler discovery
+on:
+  push:
+    branches: [lab/dynamic-discovery]
+    paths: [.github/workflows/dynamic-discovery.yml, tools/dynamic/search.py]
+permissions:
+  contents: read
+jobs:
+  design:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama:0.6.8
+          curl --retry 15 --retry-all-errors --max-time 5 --retry-delay 2 -fsS http://127.0.0.1:11434/
+          docker exec model ollama pull qwen2.5-coder:3b >/dev/null 2>&1 || docker exec model ollama pull qwen2.5-coder:3b
+          docker exec model ollama list
+          python3 tools/dynamic/search.py design ${{ matrix.slot }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: design-${{ matrix.slot }}
+          path: out/design-*.json
+          retention-days: 7
+          overwrite: true
+  trial:
+    needs: design
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: design-*
+          path: out
+          merge-multiple: true
+      - run: python3 tools/dynamic/search.py trial ${{ matrix.slot }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.slot }}
+          path: out/trial-*.json
+          retention-days: 7
+          overwrite: true

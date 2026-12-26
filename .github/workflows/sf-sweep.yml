@@ -1,0 +1,58 @@
+name: GMan snapshot sweep
+on:
+  push:
+    branches: [lab/gman-snapshot-sweep]
+    paths: [.github/workflows/sf-sweep.yml, tools/sflab/sweep.py, tools/sflab/replay.lua]
+permissions:
+  contents: read
+jobs:
+  simulate:
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y luajit
+      - name: Start coding model on four representative jobs
+        if: matrix.slot == 0 || matrix.slot == 5 || matrix.slot == 10 || matrix.slot == 19
+        run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama:0.6.8
+          curl --retry 15 --retry-all-errors --max-time 5 --retry-delay 2 -fsS http://127.0.0.1:11434/
+          docker exec model ollama pull qwen2.5-coder:3b >/dev/null 2>&1 || docker exec model ollama pull qwen2.5-coder:3b
+          echo MODEL_FLAG=--model >> "$GITHUB_ENV"
+      - run: python3 tools/sflab/sweep.py worker --index ${{ matrix.slot }} $MODEL_FLAG
+      - uses: actions/upload-artifact@v4
+        with:
+          name: case-${{ matrix.slot }}
+          path: out/case-*.json
+          overwrite: true
+          retention-days: 2
+  compare:
+    needs: simulate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y luajit
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: case-*
+          path: out
+          merge-multiple: true
+      - run: |
+          python3 tools/sflab/sweep.py verify
+          python3 tools/sflab/sweep.py collect
+          python3 -c 'import json; print(json.dumps({i["role"]:i["advice"] for i in json.load(open("out/results.json")) if "advice" in i}))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweep
+          path: out/results.json
+          overwrite: true
+          retention-days: 7

@@ -35,3 +35,9 @@ Append telemetry.txt starting at line 3 to a disposable copy of chips/gman/gman.
 The sampler reads the owner client's moving-average CPU fraction and frame delta every quarter second. It prints approximately every five seconds. At 80% CPU load it defers logging and network sampling. maxAvg is the highest sampled moving average, maxFrame is the largest sampled delta and minFreeB is the lowest sampled remaining net allowance (-1 if unavailable). These are sampled observations. No file writes or telemetry transmission. Remove the appended block after measurement. The chip's original permissions still apply.
 
 RF-01 through RF-10 coverage is partial. LuaJIT execution covers syntax and the exercised paths. The API index, owner realm guard, quota check, existing entity scenarios, network guard, feature checks and teardown hooks provide targeted coverage. A long-session memory soak and restricted-server tests in Garry's Mod remain outstanding.
+
+### Review disposition
+
+The network and visual reviews suggested testing dropped packets and resuming movement. test_packet_loss_and_wake extracts the real send gate. With synthetic calls every 10 ms, dropping heartbeat two produced exactly 1.0 and 1.5 second gaps respectively. Both allowed movement to send 100 ms after a prior update with 400 B available and blocked it with 399 B. This covers the sender only. Receiver smoothness remains unmeasured.
+
+Discard the quota review's invented CPU numbers and the regression review's impossible time range. No CPU limit was changed. A late join requires separate coverage of the existing last-state path. Model-generated measurement claims require independent reproduction.

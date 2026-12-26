@@ -1,0 +1,70 @@
+--@name SF Lab owner telemetry
+--@shared
+-- Append to a disposable copy of G-Man v6 to sample its client instance.
+-- 1. CONFIGURATION
+if not CLIENT then return end
+;(function()
+    local C = { id="sflab.sample", interval=0.25, window=5, skip=0.8,
+        zero=0, one=1, scale=100, ms=1000, missing=-1 }
+    -- 2. LOCAL CACHING
+    local now, frame = timer.curtime, timer.frametime
+    local avg, cap = cpuAverage, cpuMax
+    local bytes = net and net.getBytesLeft
+    local add, remove = hook.add, hook.remove
+    local protect, safe, log, fmt = xpcall, pcall, print, string.format
+    local maximum, minimum = math.max, math.min
+    local trace = debug and debug.traceback
+    -- 3. STATE
+    local nextAt, deadline = C.zero, now()+C.window
+    local high, worst, low = C.zero, C.zero, C.missing
+    local samples, stopped = C.zero, false
+    -- 4. VALIDATION
+    if player() ~= owner() or not (avg and cap and protect) then return end
+    -- 5. ERROR HANDLING
+    local function cleanup()
+        stopped=true
+        safe(remove,"think",C.id)
+        safe(remove,"removed",C.id)
+    end
+    local function failure(err,stack)
+        if stack then return stack end
+        if trace then return trace() end
+        return err
+    end
+    -- 6. QUOTA MANAGEMENT
+    local function loadRatio()
+        local limit=cap()
+        if not limit or limit<=C.zero then return nil end
+        return avg()/limit
+    end
+    -- 7. CORE LOGIC
+    local function sample(t)
+        local load=loadRatio()
+        if not load then return end
+        samples=samples+C.one
+        high=maximum(high,load)
+        worst=maximum(worst,frame())
+        if load>=C.skip then return end
+        if bytes then
+            local ok,value=safe(bytes)
+            if ok and value then low=low==C.missing and value or minimum(low,value) end
+        end
+        if t<deadline then return end
+        log(fmt("SFLAB n=%d maxAvg=%.2f%% maxFrame=%.2fms minFreeB=%.0f",
+            samples,high*C.scale,worst*C.ms,low))
+        high,worst,low,samples=C.zero,C.zero,C.missing,C.zero
+        deadline=t+C.window
+    end
+    -- 8. HOOK HANDLERS
+    local function tick()
+        if stopped then return end
+        local t=now()
+        if t<nextAt then return end
+        nextAt=t+C.interval
+        local ok=protect(sample,failure,t)
+        if not ok then cleanup() end
+    end
+    -- 9. INITIALIZATION
+    add("removed",C.id,cleanup)
+    add("think",C.id,tick)
+end)()

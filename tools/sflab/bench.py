@@ -45,7 +45,7 @@ def simulate(text, case, folder):
                 lua=r["stats"]["lua"], ticks=r["stats"]["ticks"], errors=r.get("errors", []),
                 warnings=r.get("warnings", []), checks=r.get("expect"), probes=r.get("probes"),
                 msgs=net.get("msgs", 0), bytes=net.get("bytes", 0),
-                telemetry=r.get("prints", []) if not isinstance(case, Path) else [])
+                telemetry=[row for row in r.get("prints", []) if "SFLAB " in str(row) or not isinstance(case, Path)])
 
 
 def bench(dynamic=None):

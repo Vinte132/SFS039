@@ -1,0 +1,77 @@
+name: StarfallEx scheduling pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/sf-lab.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y luajit
+          mkdir out
+          python3 tools/sflab/bench.py out/bench.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark
+          path: out/bench.json
+          overwrite: true
+          retention-days: 7
+  review:
+    needs: benchmark
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [network, visual, quota, regression]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: benchmark
+          path: out
+      - name: Start local inference
+        run: |
+          docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama:0.6.8
+          curl --retry 15 --retry-all-errors --max-time 5 --retry-delay 2 -fsS http://127.0.0.1:11434/
+          docker exec model ollama pull qwen2.5-coder:3b > /dev/null 2>&1 || docker exec model ollama pull qwen2.5-coder:3b
+          docker exec model ollama list
+      - run: python3 tools/sflab/review.py ${{ matrix.role }} out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: review-${{ matrix.role }}
+          path: out/review-*.json
+          overwrite: true
+          retention-days: 1
+  collect:
+    needs: review
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "*"
+          path: out
+          merge-multiple: true
+      - run: python3 tools/sflab/review.py collect out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sf-report
+          path: out/report.json
+          overwrite: true
+          retention-days: 7
